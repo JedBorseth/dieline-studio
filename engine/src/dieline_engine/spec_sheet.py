@@ -23,13 +23,13 @@ content streams.
 
 from __future__ import annotations
 
-import importlib
 import io
 import math
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from xml.sax.saxutils import escape as _xml_escape
 
 from pypdf import PdfWriter
@@ -105,10 +105,21 @@ def extract_rl_number(*candidates: str | None) -> str | None:
 
 
 @dataclass(frozen=True, slots=True)
+class FoldedPoly:
+    """One painter's-ordered shaded 3D face projected into [0, 1] x [0, 1]."""
+
+    pts: list[Point]
+    holes: list[list[Point]]
+    fill_rgb: tuple[float, float, float]
+    edges: list[tuple[Point, Point, str]]  # (p0, p1, "cut"|"crease")
+
+
+@dataclass(frozen=True, slots=True)
 class FoldedSketch:
-    """2D projected edges of an optional 3D folded view (normalized to [0, 1] x [0, 1])."""
+    """2D projected 3D folded view (normalized to [0, 1] x [0, 1])."""
 
     edges: list[tuple[Point, Point, str]]  # (p0, p1, style: "outer"|"crease")
+    polys: list[FoldedPoly] = field(default_factory=list)
     note: str | None = None
 
 
@@ -140,33 +151,114 @@ def _normalize_2d_edges(raw: list[tuple[Point, Point, str]]) -> FoldedSketch | N
     return FoldedSketch(edges=norm)
 
 
-def extract_fold_view(dieline: Dieline, fold_hook: FoldHook | None = None) -> FoldedSketch | None:
-    """Optional hook for the 3D fold preview (built by a parallel worker).
+def _project_fold3d_scene(scene: dict[str, object], fold: float = 1.0) -> FoldedSketch | None:
+    """Project a `fold3d.fold_scene` dict into painter's-ordered shaded 2D vector polygons."""
+    from . import fold3d, render  # noqa: PLC0415
+
+    polys3d = render._folded_polygons(scene, fold)
+    if not polys3d:
+        return None
+    # Front-right isometric view from above (same camera as render.render_folded_png).
+    cam = (1.0, -1.35, 1.05)
+    cn = math.sqrt(fold3d.dot(cam, cam))
+    c = (cam[0] / cn, cam[1] / cn, cam[2] / cn)
+    r = fold3d.cross((0.0, 0.0, 1.0), c)
+    rl = math.sqrt(fold3d.dot(r, r))
+    r = (r[0] / rl, r[1] / rl, r[2] / rl)
+    u = fold3d.cross(c, r)
+
+    raw_pts = [(fold3d.dot(p, r), fold3d.dot(p, u)) for poly in polys3d for p in poly["pts"]]
+    xs, ys = [p[0] for p in raw_pts], [p[1] for p in raw_pts]
+    xmin, xmax = min(xs), max(xs)
+    ymin, ymax = min(ys), max(ys)
+    span = max(xmax - xmin, ymax - ymin, 1e-6)
+    ox = (span - (xmax - xmin)) / 2.0
+    oy = (span - (ymax - ymin)) / 2.0
+
+    def proj(p: tuple[float, float, float]) -> Point:
+        return ((fold3d.dot(p, r) - xmin + ox) / span, (fold3d.dot(p, u) - ymin + oy) / span)
+
+    light = (0.35, -0.55, 0.76)
+    bias = 0.2 * max(xmax - xmin, ymax - ymin)
+
+    def order(q: dict[str, object]) -> float:
+        pts_q = q["pts"]
+        depth = sum(fold3d.dot(p, c) for p in pts_q) / len(pts_q)  # type: ignore[arg-type,operator]
+        layer = int(q["layer"])  # type: ignore[arg-type]
+        if layer:
+            facing_out = fold3d.dot(q["normal"], c) * int(q["outside_sign"]) > 0  # type: ignore[arg-type]
+            depth += bias * layer * (1 if facing_out else -1)
+        return depth
+
+    folded_polys: list[FoldedPoly] = []
+    all_edges: list[tuple[Point, Point, str]] = []
+    for poly in sorted(polys3d, key=order):
+        facing = fold3d.dot(poly["normal"], c)
+        base = poly["front"] if facing > 0 else poly["back"]
+        shade = 0.68 + 0.32 * abs(fold3d.dot(poly["normal"], light))
+        rgb = (
+            min(1.0, (base[0] * shade) / 255.0),
+            min(1.0, (base[1] * shade) / 255.0),
+            min(1.0, (base[2] * shade) / 255.0),
+        )
+        pts2 = [proj(p) for p in poly["pts"]]
+        holes2 = [[proj(p) for p in hole] for hole in poly["holes"]]
+        edges2 = [(proj(a), proj(b), str(kind)) for a, b, kind in poly["edges"]]
+        for hole in holes2:
+            for i in range(len(hole)):
+                edges2.append((hole[i], hole[(i + 1) % len(hole)], "cut"))
+        folded_polys.append(FoldedPoly(pts=pts2, holes=holes2, fill_rgb=rgb, edges=edges2))
+        all_edges.extend(edges2)
+
+    return FoldedSketch(edges=all_edges, polys=folded_polys)
+
+
+def extract_fold_view(
+    dieline: Dieline,
+    fold_hook: FoldHook | None = None,
+    params: object | None = None,
+) -> FoldedSketch | None:
+    """Build the 3D folded view for the spec sheet's FOLDED VIEW (3D) box.
 
     Checks, in order:
     1. Explicit `fold_hook(dieline)` callable if provided.
     2. `dieline.extras.get("fold_scene")` if already attached to the dieline.
-    3. Optional `dieline_engine.fold_scene` module if installed/merged later.
+    3. `fold3d.fold_scene` (built from `dieline.faces`, using `params` when supplied
+       or a minimal board/style shim otherwise).
 
-    Never depends on 3D code being present; returns None cleanly when unavailable.
+    Falls back cleanly to None when the part has no face map or can't be folded.
     """
     scene: object | None = None
     if fold_hook is not None:
         scene = fold_hook(dieline)
     if scene is None:
         scene = dieline.extras.get("fold_scene")
-    if scene is None:
+    if scene is None and dieline.faces is not None:
         try:
-            mod = importlib.import_module("dieline_engine.fold_scene")
-            for fn_name in ("build_fold_scene", "fold_scene", "scene_for"):
-                fn = getattr(mod, fn_name, None)
-                if callable(fn):
-                    scene = fn(dieline)
-                    break
+            from . import fold3d  # noqa: PLC0415
+
+            fold_params = params
+            if fold_params is None:
+                board_code = dieline.meta.get("board")
+                if isinstance(board_code, str) and board_code:
+                    # Without PartitionParams.set, fold the single piece rather than requesting assembly.
+                    st = dieline.meta.get("style")
+                    fold_params = SimpleNamespace(board=board_code, style="piece" if st == "partition-slotted" else st)
+            if fold_params is not None:
+                scene = fold3d.fold_scene(fold_params, dieline)
         except Exception:
             scene = None
     if not isinstance(scene, dict):
         return None
+
+    # Native `fold3d.fold_scene` payload (has "faces" and "hinges").
+    if isinstance(scene.get("faces"), list) and isinstance(scene.get("hinges"), list):
+        try:
+            sketch = _project_fold3d_scene(scene)
+            if sketch is not None:
+                return sketch
+        except Exception:
+            return None
 
     raw_2d: list[tuple[Point, Point, str]] = []
     # Shape 1: pre-projected 2D segments {"segments_2d": [[[x0,y0],[x1,y1]], ...]}
@@ -304,22 +396,27 @@ def _score_chains(d: Dieline) -> list[DimChain]:
 
 
 def _face_labels(d: Dieline) -> list[tuple[Point, str]]:
-    """Extract clean panel labels (GL, P1..P4) from the dieline's FaceMap when present."""
+    """Extract clean panel labels (GL, P1..P4, base/top/walls) from the dieline's FaceMap."""
     fm = d.faces
     if fm is None or not hasattr(fm, "faces"):
         return []
     out: list[tuple[Point, str]] = []
     for fid, face in fm.faces.items():  # type: ignore[attr-defined]
+        kind = getattr(face, "kind", "")
         if fid == "glue_lug":
             lbl = "GL"
-        elif fid in ("P1", "P2", "P3", "P4", "base", "piece"):
+        elif kind in ("body", "base") or fid in ("P1", "P2", "P3", "P4", "base", "top", "piece"):
             lbl = fid
         else:
             continue
-        if hasattr(face, "frame") and hasattr(face, "assembled_centre"):
-            cx, cy = face.assembled_centre
-            pt = face.frame.to_flat((cx, cy))
-            out.append((pt, lbl))
+        poly = getattr(face, "polygon", None)
+        if isinstance(poly, list) and len(poly) >= 3:
+            cx = sum(p[0] for p in poly) / len(poly)
+            cy = sum(p[1] for p in poly) / len(poly)
+            out.append(((cx, cy), lbl))
+        elif hasattr(face, "to_flat") and hasattr(face, "width") and hasattr(face, "height"):
+            cx = getattr(face, "centre_x", 0.0) or (face.width / 2.0)
+            out.append((face.to_flat((cx, face.height / 2.0)), lbl))
     return out
 
 
@@ -358,6 +455,7 @@ def build_spec_drawing(
     revision: int | None = None,
     piece_no: str | None = None,
     fold_hook: FoldHook | None = None,
+    params: object | None = None,
 ) -> SpecDrawing:
     """Assemble all dimensions, metadata, notices and layout geometry for one part's spec sheet."""
     meta = dieline.meta
@@ -374,6 +472,12 @@ def build_spec_drawing(
     if meta.get("style") == "partition-slotted":
         role = str(meta.get("role") or "piece")
         style_name = f"Slotted Partition ({role})"
+    elif meta.get("style") == "builder":
+        preset = meta.get("preset")
+        preset_id = preset.get("id") if isinstance(preset, dict) else None
+        style_name = f"Panel Builder ({preset_id})" if preset_id else "Panel Builder"
+    if meta.get("modified_from"):
+        style_name = f"{style_name} (modified)"
 
     board_code = str(meta.get("board") or "Unspecified")
     cal_in = meta.get("cal_in")
@@ -396,6 +500,13 @@ def build_spec_drawing(
     elif isinstance(meta.get("piece_in"), dict):
         pc = meta["piece_in"]
         inside_dims = f"Piece {fmt_frac16(float(pc['length']), 'in')} x {fmt_frac16(float(pc['height']), 'in')}"  # type: ignore[index]
+    elif isinstance(meta.get("outside_in"), dict) and {"x", "y", "z"} <= meta["outside_in"].keys():  # type: ignore[union-attr]
+        out_in = meta["outside_in"]
+        inside_dims = (
+            f"Outside {fmt_frac16(float(out_in['x']), 'in')} x "  # type: ignore[index]
+            f"{fmt_frac16(float(out_in['y']), 'in')} x "  # type: ignore[index]
+            f"{fmt_frac16(float(out_in['z']), 'in')}"  # type: ignore[index]
+        )
     else:
         inside_dims = "N/A (custom)"
 
@@ -413,8 +524,15 @@ def build_spec_drawing(
     if board_src and board_src != "artioscad":
         notices.append(f"Board {board_code} values are {board_src}; confirm in ArtiosCAD.")
 
-    # Features & artwork list.
+    # Overrides, features & artwork list.
     features_list: list[str] = []
+    for ov in dieline.extras.get("overrides") or []:  # type: ignore[union-attr]
+        od = ov.to_dict() if hasattr(ov, "to_dict") else (ov if isinstance(ov, dict) else {})
+        oid = od.get("id", "")
+        lbl = od.get("label") or od.get("kind", "override")
+        summ = od.get("summary") or od.get("reason") or ""
+        tag = " [STALE]" if od.get("status") == "stale" else ""
+        features_list.append(f"{oid} {lbl}{tag}: {summ}".strip(": "))
     for f in dieline.extras.get("features") or []:  # type: ignore[union-attr]
         fd = f.to_dict() if hasattr(f, "to_dict") else (f if isinstance(f, dict) else {})
         fid = fd.get("id", "")
@@ -480,7 +598,7 @@ def build_spec_drawing(
 
     chains = _score_chains(dieline)
     faces = _face_labels(dieline)
-    folded = extract_fold_view(dieline, fold_hook=fold_hook)
+    folded = extract_fold_view(dieline, fold_hook=fold_hook, params=params)
 
     return SpecDrawing(
         dieline=dieline,
@@ -602,6 +720,21 @@ class _PdfCanvas:
     def rect(self, x: float, y: float, w: float, h: float, *, fill: bool = False, stroke: bool = True) -> None:
         op = "B" if (fill and stroke) else ("f" if fill else "S")
         self.ops.append(f"{x:.2f} {y:.2f} {w:.2f} {h:.2f} re {op}")
+
+    def fill_polygon(self, outer: list[Point], holes: list[list[Point]] | None = None) -> None:
+        if len(outer) < 3:
+            return
+        parts = [f"{outer[0][0]:.2f} {outer[0][1]:.2f} m"]
+        parts.extend(f"{p[0]:.2f} {p[1]:.2f} l" for p in outer[1:])
+        parts.append("h")
+        for hole in holes or ():
+            if len(hole) < 3:
+                continue
+            parts.append(f"{hole[0][0]:.2f} {hole[0][1]:.2f} m")
+            parts.extend(f"{p[0]:.2f} {p[1]:.2f} l" for p in hole[1:])
+            parts.append("h")
+        parts.append("f*")
+        self.ops.append(" ".join(parts))
 
     def arc(self, cx: float, cy: float, r: float, a0: float, sweep: float) -> None:
         sx, sy = cx + r * math.cos(a0), cy + r * math.sin(a0)
@@ -818,21 +951,36 @@ def render_spec_pdf(drawing: SpecDrawing) -> bytes:
     c.fill_rgb(0.30, 0.30, 0.30)
     c.text(sx + 5, fold_y0 + fold_h - 11, "FOLDED VIEW (3D)", 6.8, bold=True)
     if drawing.folded is not None:
-        inner_pad = 12.0
+        inner_pad = 10.0
         box_w = fold_w - 2 * inner_pad
-        box_h = fold_h - 22.0
+        box_h = fold_h - 20.0
         side_len = min(box_w, box_h)
         fx0 = sx + (fold_w - side_len) / 2.0
-        fy0 = fold_y0 + 6.0
-        c.line_width(0.75)
-        for a, b, kind in drawing.folded.edges:
-            if kind == "crease":
-                c.stroke_rgb(0.12, 0.35, 0.85)
-                c.dash((2.5, 1.5))
-            else:
-                c.stroke_rgb(0.10, 0.10, 0.10)
-                c.dash()
-            c.line(fx0 + a[0] * side_len, fy0 + a[1] * side_len, fx0 + b[0] * side_len, fy0 + b[1] * side_len)
+        fy0 = fold_y0 + 5.0
+        c.line_width(0.65)
+        if drawing.folded.polys:
+            for poly in drawing.folded.polys:
+                c.fill_rgb(*poly.fill_rgb)
+                outer = [(fx0 + p[0] * side_len, fy0 + p[1] * side_len) for p in poly.pts]
+                holes = [[(fx0 + p[0] * side_len, fy0 + p[1] * side_len) for p in h] for h in poly.holes]
+                c.fill_polygon(outer, holes)
+                for a, b, kind in poly.edges:
+                    if kind == "crease":
+                        c.stroke_rgb(0.12, 0.35, 0.85)
+                        c.dash((2.2, 1.4))
+                    else:
+                        c.stroke_rgb(0.16, 0.13, 0.11)
+                        c.dash()
+                    c.line(fx0 + a[0] * side_len, fy0 + a[1] * side_len, fx0 + b[0] * side_len, fy0 + b[1] * side_len)
+        else:
+            for a, b, kind in drawing.folded.edges:
+                if kind == "crease":
+                    c.stroke_rgb(0.12, 0.35, 0.85)
+                    c.dash((2.5, 1.5))
+                else:
+                    c.stroke_rgb(0.10, 0.10, 0.10)
+                    c.dash()
+                c.line(fx0 + a[0] * side_len, fy0 + a[1] * side_len, fx0 + b[0] * side_len, fy0 + b[1] * side_len)
         c.dash()
     else:
         c.fill_rgb(0.50, 0.50, 0.50)
@@ -1174,18 +1322,50 @@ def render_spec_svg(drawing: SpecDrawing) -> str:
         f'<text x="{sx + 5:.1f}" y="{svg_y(fold_y0 + fold_h - 11):.1f}" font-size="6.8" font-weight="bold" fill="#4d4d4d">FOLDED VIEW (3D)</text>'
     )
     if drawing.folded is not None:
-        inner_pad = 12.0
-        side_len = min(fold_w - 2 * inner_pad, fold_h - 22.0)
+        inner_pad = 10.0
+        side_len = min(fold_w - 2 * inner_pad, fold_h - 20.0)
         fx0 = sx + (fold_w - side_len) / 2.0
-        fy0 = fold_y0 + 6.0
-        for a, b, kind in drawing.folded.edges:
-            col = "#1f59d9" if kind == "crease" else "#1a1a1a"
-            da = ' stroke-dasharray="2.5,1.5"' if kind == "crease" else ""
-            el.append(
-                f'<line x1="{fx0 + a[0] * side_len:.2f}" y1="{svg_y(fy0 + a[1] * side_len):.2f}" '
-                f'x2="{fx0 + b[0] * side_len:.2f}" y2="{svg_y(fy0 + b[1] * side_len):.2f}" '
-                f'stroke="{col}" stroke-width="0.75"{da}/>'
-            )
+        fy0 = fold_y0 + 5.0
+        if drawing.folded.polys:
+            for poly in drawing.folded.polys:
+                if len(poly.pts) >= 3:
+                    d_parts = [
+                        "M "
+                        + " L ".join(
+                            f"{fx0 + p[0] * side_len:.2f} {svg_y(fy0 + p[1] * side_len):.2f}" for p in poly.pts
+                        )
+                        + " Z"
+                    ]
+                    for hole in poly.holes:
+                        if len(hole) >= 3:
+                            d_parts.append(
+                                "M "
+                                + " L ".join(
+                                    f"{fx0 + p[0] * side_len:.2f} {svg_y(fy0 + p[1] * side_len):.2f}" for p in hole
+                                )
+                                + " Z"
+                            )
+                    r_i, g_i, b_i = (int(round(v * 255)) for v in poly.fill_rgb)
+                    el.append(
+                        f'<path d="{" ".join(d_parts)}" fill="rgb({r_i},{g_i},{b_i})" fill-rule="evenodd" stroke="none"/>'
+                    )
+                for a, b, kind in poly.edges:
+                    col = "#1f59d9" if kind == "crease" else "#28221c"
+                    da = ' stroke-dasharray="2.2,1.4"' if kind == "crease" else ""
+                    el.append(
+                        f'<line x1="{fx0 + a[0] * side_len:.2f}" y1="{svg_y(fy0 + a[1] * side_len):.2f}" '
+                        f'x2="{fx0 + b[0] * side_len:.2f}" y2="{svg_y(fy0 + b[1] * side_len):.2f}" '
+                        f'stroke="{col}" stroke-width="0.65"{da}/>'
+                    )
+        else:
+            for a, b, kind in drawing.folded.edges:
+                col = "#1f59d9" if kind == "crease" else "#1a1a1a"
+                da = ' stroke-dasharray="2.5,1.5"' if kind == "crease" else ""
+                el.append(
+                    f'<line x1="{fx0 + a[0] * side_len:.2f}" y1="{svg_y(fy0 + a[1] * side_len):.2f}" '
+                    f'x2="{fx0 + b[0] * side_len:.2f}" y2="{svg_y(fy0 + b[1] * side_len):.2f}" '
+                    f'stroke="{col}" stroke-width="0.75"{da}/>'
+                )
     else:
         el.append(
             f'<text x="{sx + 8:.1f}" y="{svg_y(fold_y0 + fold_h / 2 - 3):.1f}" font-size="6.5" fill="#808080">'

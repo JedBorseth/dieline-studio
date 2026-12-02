@@ -137,37 +137,141 @@ def test_spec_sheet_for_partition_piece():
     assert "Qty: 2" in text
 
 
-def test_fold_scene_hook_optional_and_renders_when_supplied():
+def test_fold_scene_auto_wires_fold3d_and_falls_back_safely():
+    from dieline_engine.geometry import Dieline, LineType, Operation
+
     params = BoxParams(style="reg-glio-nx", length=12, width=8, depth=6, units="in", board="32 B KR")
     d = designs.build(params)
 
-    # Without fold_scene: clean placeholder, no dependency error.
-    svg_no_fold = spec_sheet.write_spec_svg(d)
+    # 1. Built part with face map automatically renders live fold3d vector polygons in PDF and SVG.
+    drawing_auto = spec_sheet.build_spec_drawing(d, params=params)
+    assert drawing_auto.folded is not None
+    assert len(drawing_auto.folded.polys) >= 4
+    svg_auto = spec_sheet.render_spec_svg(drawing_auto)
+    assert "Available when 3D fold scene is attached" not in svg_auto
+    root_auto = ET.fromstring(svg_auto)
+    fold_g_auto = next(el for el in root_auto.iter() if el.attrib.get("id") == "folded-view")
+    assert any(c.tag.endswith("path") for c in fold_g_auto)
+    pdf_auto = spec_sheet.render_spec_pdf(drawing_auto)
+    assert "Available when 3D fold scene is attached" not in (
+        PdfReader(io.BytesIO(pdf_auto)).pages[0].extract_text() or ""
+    )
+
+    # 2. Dieline without a face map (e.g. raw CF2) safely falls back to the placeholder without error.
+    raw = Dieline(name="Raw Blank", units="in", meta={"board": "32 B KR"})
+    raw.add_op(Operation("outline", "outline", closed=True))
+    raw.add_polyline([(0, 0), (10, 0), (10, 8), (0, 8)], LineType.CUT, closed=True, op="outline")
+    svg_no_fold = spec_sheet.write_spec_svg(raw)
     assert "Available when 3D fold scene is attached" in svg_no_fold
 
-    # With fold_hook returning 3D panels (as a future fold_scene module would):
+    # 3. Explicit fold_hook override still works cleanly.
     mock_scene = {
         "panels": [
             {"name": "bottom", "vertices": [[0, 0, 0], [12, 0, 0], [12, 8, 0], [0, 8, 0]]},
             {"name": "front", "vertices": [[0, 0, 0], [12, 0, 0], [12, 0, 6], [0, 0, 6]]},
         ]
     }
-    svg_with_hook = spec_sheet.write_spec_svg(d, fold_hook=lambda _dl: mock_scene)
+    svg_with_hook = spec_sheet.write_spec_svg(raw, fold_hook=lambda _dl: mock_scene)
     assert "Available when 3D fold scene is attached" not in svg_with_hook
     root = ET.fromstring(svg_with_hook)
     fold_g = next(el for el in root.iter() if el.attrib.get("id") == "folded-view")
     assert len([c for c in fold_g if c.tag.endswith("line")]) == 8
 
-    # Also picked up automatically from dieline.extras["fold_scene"]!
-    d.extras["fold_scene"] = {
+    # 4. Also picked up from dieline.extras["fold_scene"] when attached.
+    raw.extras["fold_scene"] = {
         "edges": [
             {"a": [0, 0, 0], "b": [10, 0, 0], "kind": "outer"},
             {"a": [0, 0, 0], "b": [0, 8, 0], "kind": "crease"},
         ]
     }
-    pdf_with_extras = spec_sheet.write_spec_pdf(d)
+    pdf_with_extras = spec_sheet.write_spec_pdf(raw)
     reader = PdfReader(io.BytesIO(pdf_with_extras))
     assert "Available when 3D fold scene is attached" not in (reader.pages[0].extract_text() or "")
+
+
+def test_spec_sheet_all_part_types_on_main():
+    from dieline_engine.builder import BuilderParams
+    from dieline_engine.designstore import with_overrides
+
+    # 1. New slotted & telescope standards (PR #5)
+    for style in ("reg-taped", "rsc-gs-nx", "reg-gli-ext-2pc", "tel-body-side-sl", "tel-lid-side-sl"):
+        p = BoxParams(style=style, length=10, width=8, depth=5, units="in", board="32 B KR")
+        d = designs.build(p)
+        drw = spec_sheet.build_spec_drawing(d, params=p)
+        assert drw.folded is not None and drw.folded.polys
+        pdf = spec_sheet.render_spec_pdf(drw)
+        assert pdf.startswith(b"%PDF-")
+
+    # 2. Overridden standard (PR #6): U-cut + tapered flap documented on spec sheet
+    base = BoxParams(style="reg-glio-nx", length=12, width=10, depth=8, units="in", board="32 B KR")
+    ov_params, _ = with_overrides(
+        base,
+        [
+            {"kind": "cut_down", "face": "P2", "remaining_height": 4, "mode": "u_cut", "shoulder": 2},
+            {"kind": "flap_profile", "face": "top_flap_P3", "profile": "tapered", "angle_deg": 15},
+        ],
+    )
+    d_ov = designs.build(ov_params)
+    drw_ov = spec_sheet.build_spec_drawing(d_ov, params=ov_params)
+    assert "(modified)" in drw_ov.style_name
+    assert drw_ov.folded is not None and drw_ov.folded.polys
+    ov_text = PdfReader(io.BytesIO(spec_sheet.render_spec_pdf(drw_ov))).pages[0].extract_text() or ""
+    assert "modified" in ov_text.lower()
+
+    # 3. Partition piece with PartitionParams renders assembled 3D partition set
+    spec = partitions.spec_from_inputs(
+        "box_cells",
+        {"length": 12, "width": 8, "depth": 6, "cells_long": 3, "cells_short": 2, "board": "32 B KR"},
+    )
+    plan = partitions.plan_set(spec)
+    pp = partitions.PartitionParams(units="in", board=plan.pieces[0].board, role=plan.pieces[0].role, set=spec)
+    d_part = designs.build(pp)
+    drw_part = spec_sheet.build_spec_drawing(d_part, params=pp)
+    assert drw_part.folded is not None and len(drw_part.folded.polys) >= 4
+    assert spec_sheet.render_spec_pdf(drw_part).startswith(b"%PDF-")
+
+    # 4. Panel-builder parts (PR #7): pad, 5pw preset, and horizontal-flute reverse-crease part
+    bp_pad = BuilderParams(preset={"id": "pad", "params": {"L": 12, "W": 8}}, board="32 B KR")
+    d_pad = designs.build(bp_pad)
+    drw_pad = spec_sheet.build_spec_drawing(d_pad, params=bp_pad)
+    assert "Panel Builder (pad)" in drw_pad.style_name
+    assert drw_pad.folded is not None and drw_pad.folded.polys
+
+    bp_5pw = BuilderParams(preset={"id": "5pw", "params": {"L": 12, "W": 8, "D": 2}}, board="32 B KR")
+    d_5pw = designs.build(bp_5pw)
+    drw_5pw = spec_sheet.build_spec_drawing(d_5pw, params=bp_5pw)
+    assert "5pw" in drw_5pw.style_name
+    assert drw_5pw.folded is not None and drw_5pw.folded.polys
+    assert spec_sheet.render_spec_pdf(drw_5pw).startswith(b"%PDF-")
+
+    bp_rev = BuilderParams(
+        board="32 B KR",
+        structure={
+            "units": "in",
+            "flute": "x",
+            "dims": {"L": 10, "W": 6, "D": 2},
+            "root": {"name": "base", "w": "L", "h": "W", "dims": "inside"},
+            "attach": [
+                {
+                    "to": "base",
+                    "edge": "front",
+                    "name": "lip",
+                    "kind": "panel",
+                    "depth": "D",
+                    "fold": "reverse_crease",
+                    "angle": 90,
+                }
+            ],
+        },
+    )
+    d_rev = designs.build(bp_rev)
+    drw_rev = spec_sheet.build_spec_drawing(d_rev, params=bp_rev)
+    assert drw_rev.flute_axis == "x"
+    assert "reverse crease" in drw_rev.unverified_rules
+    rev_text = PdfReader(io.BytesIO(spec_sheet.render_spec_pdf(drw_rev))).pages[0].extract_text() or ""
+    assert "FLUTE (X)" in rev_text
+    assert "UNVERIFIED FOR CF2/DXF PRODUCTION" in rev_text
+    assert "reverse crease" in rev_text
 
 
 def test_spec_pdf_manifest_export_and_unverified_rule_allowance(tmp_path: Path):

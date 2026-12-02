@@ -248,14 +248,21 @@ def resolve_press(name: str, machines: list[Machine] = MACHINES) -> Machine:
 def part_flute_axis(d: Dieline) -> str:
     """Flat-blank flute axis ('x' or 'y') of a part.
 
-    Standards and vertical partitions default to 'y' (DESIGN-SYSTEM.md, "Design and parts").
-    Horizontal partitions have flute 'x'. Builder parts carry 'x' or 'y' directly.
+    Checks `meta['flute_axis']` (builder parts & partitions), `meta['flute']`, and
+    `meta['options']['flute']` (slotted & telescope standards). Defaults to 'y'.
     """
-    raw = str(d.meta.get("flute") or "").strip().lower()
-    if raw in ("x", "horizontal"):
-        return "x"
-    if raw in ("y", "vertical"):
-        return "y"
+    opts = d.meta.get("options")
+    candidates = [
+        d.meta.get("flute_axis"),
+        d.meta.get("flute"),
+        opts.get("flute") if isinstance(opts, dict) else None,
+    ]
+    for val in candidates:
+        raw = str(val or "").strip().lower()
+        if raw in ("x", "horizontal"):
+            return "x"
+        if raw in ("y", "vertical"):
+            return "y"
     return "y"
 
 
@@ -759,9 +766,14 @@ def build_sheet_dieline(
     up_outline_lines: list[list[Line]] = []
     other_segments: list[Segment] = []
 
+    from . import rules as _rules  # noqa: PLC0415
+
     # Hoist outer-polygon tracing and bounding sizes once per distinct part rather than per up.
     part_polys = {pid: extract_outer_polygon(src)[0] for pid, src in parts_in.items()}
     part_sizes = {pid: src.size() for pid, src in parts_in.items()}
+    used_pointages = {float(parts_in[up.part_id].meta.get("pointage", _rules.DEFAULT_POINTAGE)) for up in placements}
+    if len(used_pointages) == 1:
+        out.meta["pointage"] = next(iter(used_pointages))
 
     for up in placements:
         src = parts_in[up.part_id]
@@ -770,6 +782,7 @@ def build_sheet_dieline(
         up_polys.append(_transform_poly(poly, bw, bh, up.rotation_deg, up.x, up.y))
 
         prefix = f"up{up.index}"
+        src_pt = float(src.meta.get("pointage", _rules.DEFAULT_POINTAGE))
         # Copy operations scoped to this up so topology checks know per-up declared contacts.
         src_ops = dict(src.ops)
         if not src_ops:
@@ -797,6 +810,19 @@ def build_sheet_dieline(
             new_op_id = f"{prefix}.{oid}"
             if new_op_id not in out.ops:
                 out.ops[new_op_id] = Operation(new_op_id, "cut", open_ends="free", ends_on=("*",))
+            # Preserve non-default part pointage on ops without an explicit RuleSpec so mixed/non-2pt blocks CF2.
+            if out.ops[new_op_id].rule is None and src_pt != _rules.DEFAULT_POINTAGE:
+                existing = out.ops[new_op_id]
+                out.ops[new_op_id] = Operation(
+                    id=existing.id,
+                    kind=existing.kind,
+                    closed=existing.closed,
+                    open_ends=existing.open_ends,
+                    ends_on=existing.ends_on,
+                    crosses=existing.crosses,
+                    clearance=existing.clearance,
+                    rule=_rules.rule_of(src, s),
+                )
             tseg = _transform_segment(s, bw, bh, up.rotation_deg, up.x, up.y, new_op_id)
             if isinstance(tseg, Line) and tseg.type == LineType.CUT and out.ops[new_op_id].kind == "outline":
                 outlines_here.append(tseg)
@@ -1106,7 +1132,9 @@ def check_layout(
                 )
         # Die-cut capability notice for slotter.
         needs_die = any(
-            int(d.meta.get("die_cut_features", 0) or 0) > 0 or d.meta.get("style") == "partition-slotted"
+            int(d.meta.get("die_cut_features", 0) or 0) > 0
+            or bool(d.meta.get("die_cut_required"))
+            or d.meta.get("style") == "partition-slotted"
             for d in parts_in.values()
         )
         if needs_die and m.die_cut is not True:

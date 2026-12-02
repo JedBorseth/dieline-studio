@@ -564,3 +564,126 @@ def test_design_from_parts_validates_sheet_layouts_and_set_replaces_unordered():
     )
     assert len(s2.sheet_layouts) == 1
     assert s2.sheet_layouts[0]["id"] == "sl_b"
+
+
+def test_sheet_layouts_across_all_part_types_and_unconfirmed_rule_blocking(tmp_path: Path):
+    from dieline_engine import rules
+    from dieline_engine.builder import BuilderParams
+    from dieline_engine.designstore import with_features, with_overrides
+    from dieline_engine.exports import ExportPart
+
+    # 1. New slotted & telescope standards (PR #5)
+    for style in ("reg-taped", "rsc-gs-nx", "reg-gli-ext-2pc", "tel-body-side-sl", "tel-lid-side-sl"):
+        p = BoxParams(style=style, length=8, width=6, depth=4, units="in", board="32 B KR")
+        d = designs.build(p)
+        cands = sheet_layout.compute_candidates([("p1", d)], press="Flatbed 60 x 46", max_ups=4)
+        assert cands, f"expected layout candidates for {style}"
+        assert validate(cands[0][0].dieline).ok
+
+    # 2. Overridden standard (PR #6): U-cut + tapered flap
+    base = BoxParams(style="reg-glio-nx", length=8, width=6, depth=4, units="in", board="32 B KR")
+    ov_params, _ = with_overrides(
+        base,
+        [
+            {"kind": "cut_down", "face": "P2", "remaining_height": 2.5, "mode": "u_cut", "shoulder": 1.5},
+            {"kind": "flap_profile", "face": "top_flap_P3", "profile": "tapered", "angle_deg": 15},
+        ],
+    )
+    d_ov = designs.build(ov_params)
+    cands_ov = sheet_layout.compute_candidates([("p1", d_ov)], press="Flatbed 60 x 46", max_ups=4)
+    assert cands_ov
+    assert validate(cands_ov[0][0].dieline).ok
+
+    # 3. Panel-builder parts (PR #7): pad, 5pw, and horizontal-flute builder part
+    bp_pad = BuilderParams(preset={"id": "pad", "params": {"L": 10, "W": 8}}, board="32 B KR")
+    d_pad = designs.build(bp_pad)
+    cands_pad = sheet_layout.compute_candidates([("p1", d_pad)], press="Flatbed 60 x 46", max_ups=6)
+    assert cands_pad
+    assert cands_pad[0][1]["common_line"] is True
+    assert validate(cands_pad[0][0].dieline).ok
+
+    bp_5pw = BuilderParams(preset={"id": "5pw", "params": {"L": 10, "W": 6, "D": 2}}, board="32 B KR")
+    d_5pw = designs.build(bp_5pw)
+    cands_5pw = sheet_layout.compute_candidates([("p1", d_5pw)], press="Pioneer 120 x 100", max_ups=4)
+    assert cands_5pw
+    assert validate(cands_5pw[0][0].dieline).ok
+
+    # Horizontal-flute builder part MUST rotate 90/270 onto a sheet_flute="y" board!
+    bp_horiz = BuilderParams(
+        board="32 B KR",
+        structure={
+            "units": "in",
+            "flute": "x",
+            "dims": {"L": 8, "W": 6, "D": 2},
+            "root": {"name": "base", "w": "L", "h": "W", "dims": "inside"},
+            "attach": [
+                {
+                    "to": "base",
+                    "edge": "front",
+                    "name": "lip",
+                    "kind": "panel",
+                    "depth": "D",
+                    "fold": "reverse_crease",
+                    "angle": 90,
+                }
+            ],
+        },
+    )
+    d_horiz = designs.build(bp_horiz)
+    assert sheet_layout.part_flute_axis(d_horiz) == "x"
+    cands_horiz = sheet_layout.compute_candidates([("p1", d_horiz)], press="Flatbed 60 x 46", max_ups=4)
+    assert cands_horiz
+    for p_up in cands_horiz[0][1]["placements"]:
+        assert p_up["rotation_deg"] in (90, 270)
+    assert validate(cands_horiz[0][0].dieline).ok
+
+    # 4. Unconfirmed rules (reverse crease on builder part, perforation on RSC, 3pt pointage)
+    #    MUST block multi-up CF2 and DXF exports while allowing PDF spec sheet export.
+    rev_spec = {**cands_horiz[0][0].spec, "id": "sl_rev"}
+    out_dir = tmp_path / "blocked_out"
+    plan_rev = exports.plan(
+        [ExportPart("p1", "rev_part", bp_horiz)],
+        out_dir,
+        "REV-BLOCK",
+        ["cf2", "dxf", "pdf"],
+        None,
+        sheet_layouts=[rev_spec],
+    )
+    assert plan_rev["formats"]["cf2"]["ready"] is False
+    assert plan_rev["formats"]["dxf"]["ready"] is False
+    assert plan_rev["formats"]["pdf"]["ready"] is True
+    with pytest.raises(designs.TargetBlocked):
+        exports.export_design(
+            [ExportPart("p1", "rev_part", bp_horiz)], out_dir, "REV-BLOCK", ["cf2"], sheet_layouts=[rev_spec]
+        )
+    with pytest.raises(designs.TargetBlocked):
+        exports.export_design(
+            [ExportPart("p1", "rev_part", bp_horiz)], out_dir, "REV-BLOCK", ["dxf"], sheet_layouts=[rev_spec]
+        )
+
+    perf_params, _ = with_features(
+        base,
+        [
+            {
+                "kind": "perforation",
+                "route": {"faces": ["P2"], "direction": "horizontal", "at": {"from": "bottom_score", "distance": 2}},
+            }
+        ],
+    )
+    d_perf = designs.build(perf_params)
+    cands_perf = sheet_layout.compute_candidates([("p1", d_perf)], press="Flatbed 60 x 46", max_ups=2)
+    perf_spec = {**cands_perf[0][0].spec, "id": "sl_perf"}
+    with pytest.raises(designs.TargetBlocked):
+        exports.export_design(
+            [ExportPart("p1", "perf_box", perf_params)], out_dir, "PERF-BLOCK", ["cf2"], sheet_layouts=[perf_spec]
+        )
+    with pytest.raises(designs.TargetBlocked):
+        exports.export_design(
+            [ExportPart("p1", "perf_box", perf_params)], out_dir, "PERF-BLOCK", ["dxf"], sheet_layouts=[perf_spec]
+        )
+
+    # Non-2pt part pointage preserved on composed multi-up dieline also blocks CF2.
+    heavy = _rect_part(8.0, 6.0)
+    heavy.meta["pointage"] = 3.0
+    cands_heavy = sheet_layout.compute_candidates([("p1", heavy)], press="Flatbed 60 x 46", max_ups=2)
+    assert rules.blocks(cands_heavy[0][0].dieline, "cf2")

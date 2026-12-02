@@ -155,6 +155,7 @@ def _build(
                         rl_number=extract_rl_number(filename, p.piece_no, dieline.name),
                         revision=revision,
                         piece_no=p.piece_no,
+                        params=p.params,
                     )
                     outputs[f] = pdf_bytes
                     blobs[f] = pdf_bytes
