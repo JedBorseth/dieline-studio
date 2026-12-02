@@ -16,7 +16,7 @@ How the app is put together. For the reasons behind it see [CONTEXT.md](CONTEXT.
 │  Tauri shell (app/src-tauri/src/engine.rs)                                  │
 │                           │ JSON-RPC lines on stdin/stdout                  │
 │  Python sidecar: dieline-engine (engine/)                                   │
-│    rpc.py ─ designs.py ─ styles/ ─ features.py ─ artwork.py ─ cf2/dxf ─ checks│
+│    rpc.py ─ designs.py ─ styles/ ─ builder/ ─ features.py ─ artwork.py ─ cf2/dxf│
 │       └─ agent.py ── HTTPS ──► OpenRouter (user's API key) ──► model provider│
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -61,6 +61,21 @@ Slotted partition sets (`partitions.py`, drawn by `styles/partitions.py`). Every
 `partsets.py` holds the design changes (add a set, `replace_set` keeping the group id and matching pieces by role, fit links, stacks, removing a set). `layouts.py` keeps product-mode candidates per chat, each tied to the design revision, board values and rule version it was made from. `expressions.py` evaluates typed length expressions (`D - 1/2`, `2 * CAL`) for partition values.
 
 The design's own checks (`fit.py`, run with every payload): each set's crossings (interlock, reciprocity, small cells), each fit link (container inside vs contained outside), stacks (tiers plus pads against the depth), two sets in one box without a stack, and the "not checked" notes.
+
+## Panel builder
+
+One-off parts described as panels and how they join (`builder/`, phase 5 of [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md); readings in its "Builder as built"). A builder part's parameters (`BuilderParams`, style `builder`) are its structure, or a preset and its inputs, plus features and artwork like a standard's.
+
+- `structure.py`: reads and checks the structure JSON (units, flute, dims, params, root, attachments, chains, corners, sequence) through `expressions.py`, and refuses anything outside the vocabulary, naming what is supported. Bounded: 40 panels, 8 profile parameters.
+- `kinds/`: the attachment kinds, one module each, registered by name with hooks (fields, faces, allowance terms, finish, checks). `panel` is built; the roadmap kinds parse and are refused as not yet supported.
+- `allowance.py`: the allowance policy: requested inside, outside or score sizes to score-to-score sizes, once, recording each term (IL or OG per fold, one CAL per wrapped layer).
+- `layout.py` and `geom.py`: the flat blank: panels placed in their frames, corners (slot, relief, mitre, none) between neighbouring attachments, and the outline, holes, creases and slits as the union of the panels (a piece one panel has is outline, a piece a parent and child share is their hinge, a piece two others share is a slit).
+- `fold.py`: the hinge tree in 3D with the bend offsets, the measurements that check every requested size, the layer stacks, the constraint graph and the assembly sweep in `sequence`.
+- `facemap.py`: the face map (a builder base measured from the box's sides; attached panels seen from outside, free edge up), so features, artwork and `list_faces` work unchanged.
+- `presets.py`: named functions from a few inputs to a structure (`pad`, `layer_pad`, `five_panel_wrap`, `5pw`). A preset part reopens by running the preset again.
+- `pipeline.py`: parse, solve (twice: the fold model finds the layers), draw, measure, assemble, face map, summary, checks and the read-back.
+
+`builder_tools.py` is the chat's `build_part` (structure or preset, `replace_design | add | replace_part`, `dry_run`), through the same mutation pipeline as every other tool. Fit links use what the fold model measures.
 
 ## Styles, boards and units
 
