@@ -172,7 +172,7 @@ don't hide it.
 - Examples:
   - Shop tray: build_part {preset: "dc_tray_2_rollovers", preset_params: {L: 12, W: 8, D: 3, rollovers: "end"}, board: "32 B KR"}.
   - Shop mailer: build_part {preset: "brake_shoe_wing_locks", preset_params: {L: 10, W: 6, D: 3}, board: "32 B KR"}.
-  - Meat box: build_part {preset: "meatbox_wl_df_1sl", preset_params: {L: 5.5, W: 5.75, D: 2.5}, board: "32 B KR"}.
+  - Meat box: build_part {preset: "meatbox_wl_df_1sl", preset_params: {L: 12, W: 8, D: 3}, board: "32 B KR"}.
   - 4-corner glued tray: build_part {preset: "4cnr_gl", preset_params: {L: 20, W: 10, D: 2.5, slots: "side"}}.
   - Custom tray rolled at the back: root {name: base, w: L, h: W, dims: inside}; attach wall_left, wall_right, wall_back (depth D); {to: wall_back, edge: free, name: roll_back, kind: rollover, traps: [dust_left_back, dust_right_back]}; {to: wall_left, edge: left, name: dust_left_back, kind: dust_flap, length: "W/2 - 1/4"} and the right one on wall_right's right edge; {to: roll_back, edge: free, name: locks_back, kind: lock_tab, tabs: {pair: {inset: 1, length: 2}}, mates: {face: base, near: back}}; sequence [wall_left, dust_left_back, wall_right, dust_right_back, wall_back, roll_back, locks_back].
   - Custom glued sleeve: attach {to: "P4", edge: "free", name: "glue", kind: "glue_flap", width: "1.25in", mate: "P1", seam: "inside"}.

@@ -1208,6 +1208,8 @@ register(
             "FoldModel measures bottom.w as its raw score L + 4*CAL + 3*IL because side_left/right hinge off "
             "wall_back rather than bottom; the 3D fold preview measures between the inner rollover walls "
             "(L - IL on 32 B KR); the front-wall 1/2 in thumb notch can be added via set_features",
+            "slot_length (SL) is accepted for parity with the standard, while the tuck currently uses a "
+            "friction catch without a front-wall slot cut until calibrated",
         ),
     )
 )
