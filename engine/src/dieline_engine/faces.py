@@ -275,8 +275,13 @@ class FaceMap:
                 "size_in": f"{size(f.width)} x {size(f.height)}",
                 "orientation": f.up,
             }
-            entry["edges"] = {side: f.lines[side].kind for side in ("top", "bottom", "left", "right")}
-            entry["lines"] = sorted(n for n in f.lines if n not in ("top", "bottom", "left", "right"))
+            edge_keys = (
+                ("top", "bottom", "left", "right")
+                if "top" in f.lines
+                else tuple(k for k in ("front_edge", "back_edge", "left_edge", "right_edge") if k in f.lines)
+            )
+            entry["edges"] = {side: f.lines[side].kind for side in edge_keys}
+            entry["lines"] = sorted(n for n in f.lines if n not in edge_keys)
             if abs(f.centre_x - f.width / 2) > 1e-9:
                 entry["centre_x_in"] = size(f.centre_x)
             for k in f.keepouts:
@@ -287,13 +292,34 @@ class FaceMap:
             if f.parent:
                 entry["hinged_to"] = f.parent
             faces.append(entry)
+        if "base" in self.faces or "top" in self.faces:
+            center_name = "top" if "top" in self.faces else "base"
+            folding = (
+                f"Side-slotted telescope {'lid' if center_name == 'top' else 'tray'}: four walls fold 90 deg from "
+                f"the {center_name} panel (wall_front, wall_back, wall_left, wall_right), and four corner flaps "
+                "hinged off the end walls fold inside behind wall_front and wall_back."
+            )
+        elif "P3" not in self.faces and "P1" in self.faces:
+            folding = (
+                "Two-piece half-blank (quantity 2 per box): two identical blanks join at two inside glue joints "
+                "(each P2's glue lug glues to the other blank's P1 free edge)."
+            )
+        elif "P1" in self.faces and "glue_lug" not in self.faces:
+            folding = (
+                "Folded, the body panels go round the box in order P1, P2, P3, P4; P4's free edge meets P1's free "
+                "edge at the taped butt joint (no glue lug). No panel is the front unless the user says so."
+            )
+        else:
+            folding = (
+                "Folded, the body panels go round the box in order P1, P2, P3, P4; P4's glue lug glues to "
+                "P1's free edge. No panel is the front unless the user says so."
+            )
         return {
             "units": "in",
             "viewing": "Faces are seen from OUTSIDE the folded box. Sizes are width x height in the face's own frame "
             "(x right, y up from its bottom-left corner). Each face's orientation says which way is up "
             "and what is on its sides.",
-            "folding": "Folded, the body panels go round the box in order P1, P2, P3, P4; P4's glue lug glues to "
-            "P1's free edge. No panel is the front unless the user says so.",
+            "folding": folding,
             "faces": faces,
             "selectors": dict(self.selectors),
             "unavailable_selectors": dict(self.unavailable),
@@ -403,26 +429,29 @@ def slotted_faces(
     glue_taper: float,
     lap: tuple[float, float] = (0.0, 0.0),
 ) -> FaceMap:
-    """The face map of a glued slotted blank, built from the `Blank` slotted.draw uses.
+    """The face map of a slotted blank (2 or 4 panels, glued or taped), built from the `Blank` slotted.draw uses.
 
-    raw: the standard's raw panels P1A..P4A (W or L). closure: inside | outside.
+    raw: the standard's 4 raw panels P1A..P4A (W or L). closure: inside | outside.
     use: for an HSC, tray (flaps at the bottom of the folded box) or lid; None otherwise.
     """
     p = blank.panels
+    n = len(p)
     xs = [0.0]
     for w in p:
         xs.append(xs[-1] + w)
-    c4 = xs[4]
-    x_end = c4 + blank.glue
+    c_last = xs[n]
+    has_lug = blank.glue > 0
+    x_end = c_last + blank.glue
     e = blank.lug_extension
     y1 = max(max(blank.bottom) if blank.bottom else 0.0, e)
     y2 = y1 + blank.body
     h, t = half_slot, glue_taper
-    X = lambda x: x_end - x  # noqa: E731  mirror: the glue lug on the left, panel 1 at the free edge
+    X = lambda x: x_end - x  # noqa: E731  mirror: the glue lug (or panel n) on the left, panel 1 at the free edge
 
     tray = use == "tray"
     up = -1 if tray else 1  # an HSC tray's body is up toward flat -y (its flap row points down)
-    roles = ["end", "side", "end", "side"] if order == "eses" else ["side", "end", "side", "end"]
+    roles4 = ["end", "side", "end", "side"] if order == "eses" else ["side", "end", "side", "end"]
+    roles = roles4[:n]
     faces: dict[str, Face] = {}
     hinges: dict[str, Hinge] = {}
 
@@ -433,13 +462,14 @@ def slotted_faces(
         return {"free_edge": "free_edge", "glue_score": "glue_score"}.get(kind, f"{side}_score")
 
     # --- body panels: P(i+1) spans flat X in [X(xs[i+1]), X(xs[i])]
-    a1, a4 = raw[0] + board.cal, raw[3] + board.cal
-    delta = board.il if closure == "outside" else 0.0
-    for i in range(4):
+    a1, a_last = raw[0] + board.cal, raw[n - 1] + board.cal
+    delta = board.il if (has_lug and closure == "outside") else 0.0
+    p1_trim = 0.125 if has_lug else 0.0625
+    for i in range(n):
         fid = f"P{i + 1}"
         f = _rect_face(fid, "body", roles[i], X(xs[i + 1]), X(xs[i]), y1, y2, up=up, mirror=True)
         high = "free_edge" if i == 0 else "score"  # the flat side at the larger X
-        low = "glue_score" if i == 3 else "score"  # the flat side at the smaller X
+        low = ("glue_score" if has_lug else "free_edge") if i == n - 1 else "score"  # the flat side at the smaller X
         left, right = (high, low) if f.x_axis[0] < 0 else (low, high)
         flat_top = "score" if blank.top else "open_edge"
         flat_bottom = "score" if blank.bottom else "open_edge"
@@ -475,66 +505,69 @@ def slotted_faces(
         if i == 0:  # measured from the P1/P2 score, the side that isn't the free edge
             at, dirn = (w, -1) if left == "free_edge" else (0.0, 1)
             _centre(f, at + dirn * a1 / 2)
-            f.material_centre_x = at + dirn * (a1 - 0.125 - delta) / 2
-        elif i == 3:  # measured from the P3/P4 score, the side that isn't the glue score
-            at, dirn = (w, -1) if left == "glue_score" else (0.0, 1)
-            _centre(f, at + dirn * a4 / 2)
-            f.material_centre_x = at + dirn * (a4 + delta) / 2
+            f.material_centre_x = at + dirn * (a1 - p1_trim - delta) / 2
+        elif i == n - 1:  # measured from the non-joint score (P3/P4 on 4-panel, P1/P2 on 2-panel)
+            joint_side = "glue_score" if has_lug else "free_edge"
+            at, dirn = (w, -1) if left == joint_side else (0.0, 1)
+            _centre(f, at + dirn * a_last / 2)
+            f.material_centre_x = at + dirn * (a_last + delta if has_lug else a_last - 0.0625) / 2
         else:
             _centre(f, w / 2)
             f.material_centre_x = w / 2
         f.polygon = f.corners_flat()
         faces[fid] = f
-    # The chain P1 → P2 → P3 → P4 → glue lug: each child is at smaller flat X, so the
+    # The chain P1 → P2 (→ P3 → P4) → glue lug: each child is at smaller flat X, so the
     # axis runs up (+y) to keep it on the left.
-    for i in range(3):
+    for i in range(n - 1):
         xb = X(xs[i + 1])
         hid = f"hinge_P{i + 1}_P{i + 2}"
         hinge(hid, f"P{i + 1}", f"P{i + 2}", (xb, y1), (xb, y2))
         faces[f"P{i + 2}"].parent, faces[f"P{i + 2}"].hinge = f"P{i + 1}", hid
 
-    # --- glue lug: from the glue score to its free end
-    lug = _rect_face("glue_lug", "lug", "lug", X(x_end), X(c4), y1, y2, up=up, mirror=True)
-    # The glue score is at the larger flat X, which is the face's left when x runs opposite flat x.
-    score_side = "left" if lug.x_axis[0] < 0 else "right"
-    other_side = "left" if score_side == "right" else "right"
-    lug_tb = (("top_score", "score"), ("bottom_score", "score")) if e else (("top", "datum"), ("bottom", "datum"))
-    _edges(
-        lug,
-        {
-            "top": lug_tb[0],
-            "bottom": lug_tb[1],
-            score_side: ("glue_score", "glue_score"),
-            other_side: ("free_edge", "free_edge"),
-        },
-    )
-    lug.up = (
-        f"glue lug seen from outside; +y is up on the box; its {score_side} side is the glue score, its "
-        f"{other_side} side the free edge; it glues to P1's free edge (inside or outside, per the joint)"
-    )
-    _centre(lug, lug.width / 2)
-    lug.material_centre_x = lug.width / 2
-    lug.parent, lug.hinge = "P4", "hinge_glue"
-    if e:
-        lug.polygon = lug.corners_flat()
-    else:  # tapered corners at the free end
-        lug.polygon = [
-            (X(c4), y1),
-            (X(c4 + h), y1),
-            (X(x_end), y1 + t),
-            (X(x_end), y2 - t),
-            (X(c4 + h), y2),
-            (X(c4), y2),
-        ]
-    faces["glue_lug"] = lug
-    hinge("hinge_glue", "P4", "glue_lug", (X(c4), y1), (X(c4), y2))
+    # --- glue lug: from the glue score to its free end (absent on taped blanks)
+    if has_lug:
+        last_panel = f"P{n}"
+        lug = _rect_face("glue_lug", "lug", "lug", X(x_end), X(c_last), y1, y2, up=up, mirror=True)
+        # The glue score is at the larger flat X, which is the face's left when x runs opposite flat x.
+        score_side = "left" if lug.x_axis[0] < 0 else "right"
+        other_side = "left" if score_side == "right" else "right"
+        lug_tb = (("top_score", "score"), ("bottom_score", "score")) if e else (("top", "datum"), ("bottom", "datum"))
+        _edges(
+            lug,
+            {
+                "top": lug_tb[0],
+                "bottom": lug_tb[1],
+                score_side: ("glue_score", "glue_score"),
+                other_side: ("free_edge", "free_edge"),
+            },
+        )
+        lug.up = (
+            f"glue lug seen from outside; +y is up on the box; its {score_side} side is the glue score, its "
+            f"{other_side} side the free edge; it glues to P1's free edge (inside or outside, per the joint)"
+        )
+        _centre(lug, lug.width / 2)
+        lug.material_centre_x = lug.width / 2
+        lug.parent, lug.hinge = last_panel, "hinge_glue"
+        if e:
+            lug.polygon = lug.corners_flat()
+        else:  # tapered corners at the free end
+            lug.polygon = [
+                (X(c_last), y1),
+                (X(c_last + h), y1),
+                (X(x_end), y1 + t),
+                (X(x_end), y2 - t),
+                (X(c_last + h), y2),
+                (X(c_last), y2),
+            ]
+        faces["glue_lug"] = lug
+        hinge("hinge_glue", last_panel, "glue_lug", (X(c_last), y1), (X(c_last), y2))
 
-    # --- REG_GLI_EXT: the lug runs past each body score and folds there
-    if e:
+    # --- REG_GLI_EXT / Reg_Gli_Ext_2pc: the lug runs past each body score and folds there
+    if has_lug and e:
         for end, ya, yb in (("bottom", y1 - e, y1), ("top", y2, y2 + e)):
             fid = f"glue_lug_ext_{end}"
             f = _rect_face(
-                fid, "lug_ext", "lug_ext", X(x_end), X(c4 + h), ya, yb, up=1 if end == "top" else -1, mirror=True
+                fid, "lug_ext", "lug_ext", X(x_end), X(c_last + h), ya, yb, up=1 if end == "top" else -1, mirror=True
             )
             _edges(
                 f,
@@ -552,7 +585,7 @@ def slotted_faces(
             f.polygon = f.corners_flat()
             faces[fid] = f
             y = y2 if end == "top" else y1
-            lo, hi = sorted((X(c4 + h), X(x_end)))
+            lo, hi = sorted((X(c_last + h), X(x_end)))
             # Child above (top): walk +X. Child below (bottom): walk -X.
             hinge(f.hinge, "glue_lug", fid, *(((lo, y), (hi, y)) if end == "top" else ((hi, y), (lo, y))))
 
@@ -562,8 +595,9 @@ def slotted_faces(
             continue
         end = {"top": "bottom", "bottom": "top"}[flat_end] if tray else flat_end
         style = top_style if flat_end == "top" else bottom_style
-        for i in range(4):
-            lo_x, hi_x = (xs[i] + h if i else 0.0, xs[i + 1] - h)
+        for i in range(n):
+            lo_x = xs[i] + h if i else 0.0
+            hi_x = xs[i + 1] if (i == n - 1 and not has_lug) else xs[i + 1] - h
             depth = row[i % 2]
             fid = f"{end}_flap_P{i + 1}"
             ya, yb = (y, y + depth) if flat_end == "top" else (y - depth, y)
@@ -582,7 +616,7 @@ def slotted_faces(
             body = faces[f"P{i + 1}"]
             # Which of the flap's own edges is which, from the flap's own two ends (exact, however
             # narrow): its lo end is toward the previous panel (P1: the free edge), its hi end
-            # toward the next panel (P4: the glue score). The body's matching sides follow the same flat X.
+            # toward the next panel (last panel: the glue score or free edge). The body's matching sides follow the same flat X.
             lo_flat, hi_flat = X(lo_x), X(hi_x)
             body_high = "left" if body.x_axis[0] < 0 else "right"  # the body side at the larger flat X
             body_low = "right" if body_high == "left" else "left"
@@ -608,48 +642,49 @@ def slotted_faces(
             lo, hi = sorted((X(lo_x), X(hi_x)))
             hinge(f.hinge, f"P{i + 1}", fid, *(((lo, y), (hi, y)) if flat_end == "top" else ((hi, y), (lo, y))))
 
-    # --- keep-out: where the glue lug lands on P1 when folded
-    p1 = faces["P1"]
-    gw = blank.glue
-    side = "outside" if closure == "outside" else "inside"
-    free_left = p1.lines["left"].kind == "free_edge"
-    x0, x1 = (0.0, gw) if free_left else (p1.width - gw, p1.width)
-    _keep(
-        p1,
-        "glue_landing",
-        (x0, 0.0, x1, p1.height),
-        side,
-        f"the glue lug lands here ({side} face), {gw:g} in wide along the free edge",
-    )
-    if e:  # the extended lug also lands on P1's flaps, up from their hinges
-        free_flat_x = p1.to_flat((0.0, 0.0) if free_left else (p1.width, 0.0))[0]
-        for end in ("top", "bottom"):
-            fl = faces.get(f"{end}_flap_P1")
-            if fl is None:
-                continue
-            fx = fl.from_flat((free_flat_x, fl.origin[1]))[0]
-            strip = min(gw, fl.width)  # the extension's outer edge is flush with the lug's
-            gx0, gx1 = (0.0, strip) if abs(fx) <= abs(fx - fl.width) else (fl.width - strip, fl.width)
-            _keep(
-                fl,
-                "glue_landing",
-                (gx0, 0.0, gx1, e),
-                side,
-                f"the extended glue lug lands here, {e:g} in up from the hinge",
-            )
+    # --- keep-out: where the glue lug lands on P1 when folded (none on taped blanks)
+    if has_lug:
+        p1 = faces["P1"]
+        gw = blank.glue
+        side = "outside" if closure == "outside" else "inside"
+        free_left = p1.lines["left"].kind == "free_edge"
+        x0, x1 = (0.0, gw) if free_left else (p1.width - gw, p1.width)
+        _keep(
+            p1,
+            "glue_landing",
+            (x0, 0.0, x1, p1.height),
+            side,
+            f"the glue lug lands here ({side} face), {gw:g} in wide along the free edge",
+        )
+        if e:  # the extended lug also lands on P1's flaps, up from their hinges
+            free_flat_x = p1.to_flat((0.0, 0.0) if free_left else (p1.width, 0.0))[0]
+            for end in ("top", "bottom"):
+                fl = faces.get(f"{end}_flap_P1")
+                if fl is None:
+                    continue
+                fx = fl.from_flat((free_flat_x, fl.origin[1]))[0]
+                strip = min(gw, fl.width)  # the extension's outer edge is flush with the lug's
+                gx0, gx1 = (0.0, strip) if abs(fx) <= abs(fx - fl.width) else (fl.width - strip, fl.width)
+                _keep(
+                    fl,
+                    "glue_landing",
+                    (gx0, 0.0, gx1, e),
+                    side,
+                    f"the extended glue lug lands here, {e:g} in up from the hinge",
+                )
 
     # --- flaps over flaps when the box is closed, worked out in the assembled plane (nominal,
     # from the score lines; each flap reaches its depth less IL in from its wall, and the walls are
     # the raw inside dimensions apart).
-    delta_j = board.il if closure == "outside" else 0.0
+    delta_j = board.il if (has_lug and closure == "outside") else 0.0
 
     def setback(j: int, toward_next: bool) -> float:
-        """How far flap j stops short of the corner it shares with the next or previous panel.
-        Half a slot at every panel score. At the joint corner (P4 → P1) it depends on the joint:
-        P1's flap is flush with P1's free edge, which falls 1/8 (+ IL on an outside joint) short of
-        the corner; P4's flap stops half a slot short of the glue score, which is on the corner
-        (inside joint) or IL beyond it (outside)."""
-        if toward_next and j == 3:
+        """How far flap j stops short of the corner it shares with the next or previous panel."""
+        if not has_lug:
+            if (toward_next and j == n - 1) or (not toward_next and j == 0):
+                return 0.0625
+            return h
+        if toward_next and j == n - 1:
             return h - delta_j
         if not toward_next and j == 0:
             return 0.125 + delta_j
@@ -660,12 +695,12 @@ def slotted_faces(
             continue
         end = {"top": "bottom", "bottom": "top"}[flat_end] if tray else flat_end
         style = top_style if flat_end == "top" else bottom_style
-        ids = [f"{end}_flap_P{i + 1}" for i in range(4)]
-        reach = [row[i % 2] - board.il for i in range(4)]
-        for i in range(4):
+        ids = [f"{end}_flap_P{i + 1}" for i in range(n)]
+        reach = [row[i % 2] - board.il for i in range(n)]
+        for i in range(n):
             A = faces[ids[i]]
-            # The opposite flap: where the two overlap, either may be on top.
-            o = (i + 2) % 4
+            # The opposite flap: on a 4-panel blank it's (i+2)%4; on a 2-panel half-blank it's the other half's P(i+1).
+            o = (i + 2) % n
             B = faces[ids[o]]
             lap_ = reach[i] + reach[o] - raw[(i + 1) % 4]
             if lap_ > 1e-9:
@@ -684,7 +719,7 @@ def slotted_faces(
                 continue
             next_right = A.x_axis[0] < 0  # x runs toward smaller flat X, where the next panel is
             half = raw[i] / 2  # the side walls are the inside width apart, about the assembled centre
-            for j, toward in (((i + 1) % 4, "next"), ((i - 1) % 4, "previous")):
+            for j, toward in (((i + 1) % n, "next"), ((i - 1) % n, "previous")):
                 on_right = (toward == "next") == next_right
                 wall = A.centre_x + half if on_right else A.centre_x - half
                 x0, x1 = (wall - reach[j], wall) if on_right else (wall, wall + reach[j])
@@ -699,14 +734,14 @@ def slotted_faces(
                 )
 
     fm = FaceMap(faces, hinges)
-    body_ids = [f"P{i}" for i in range(1, 5)]
+    body_ids = [f"P{i}" for i in range(1, n + 1)]
     fm.selectors = {
         "body_panels": body_ids,
         "end_panels": [f for f in body_ids if faces[f].role == "end"],
         "side_panels": [f for f in body_ids if faces[f].role == "side"],
     }
     for end in ("top", "bottom"):
-        flaps = [f"{end}_flap_P{i}" for i in range(1, 5) if f"{end}_flap_P{i}" in faces]
+        flaps = [f"{end}_flap_P{i}" for i in range(1, n + 1) if f"{end}_flap_P{i}" in faces]
         if not flaps:
             why = f"this part has no {end} flaps"
             for name in (f"{end}_flaps", f"{end}_outer_flaps", f"{end}_inner_flaps"):
@@ -720,6 +755,19 @@ def slotted_faces(
             why = "outer and inner flaps aren't defined for full-overlap or CSSC flaps; name the flaps"
             fm.unavailable[f"{end}_outer_flaps"] = fm.unavailable[f"{end}_inner_flaps"] = why
     return fm
+
+
+def side_line(f: Face, side: str) -> RefLine | None:
+    """The reference line lying along a face's rectangular side ('top', 'bottom', 'left', 'right'),
+    whether named generically or by box-side names (front_edge, back_edge, left_edge, right_edge)."""
+    if side in f.lines:
+        return f.lines[side]
+    for ln in f.lines.values():
+        if ln.inward is None:
+            continue
+        if _side_of(f, ln.start, ln.end) == side:
+            return ln
+    return None
 
 
 def attach_edges(fm: FaceMap, d: Any, tol: float = 1e-6) -> None:
@@ -763,13 +811,14 @@ def attach_edges(fm: FaceMap, d: Any, tol: float = 1e-6) -> None:
                 spans.append(EdgeSpan(_side_of(f, pa, pb), kind, pa, pb, sg.op, across))
         f.edges = spans
         for side in ("top", "bottom", "left", "right"):
+            primary = side_line(f, side)
+            if primary is None:
+                continue
             mine = [e for e in spans if e.side == side]
             creases = [e for e in mine if e.kind == "crease"]
             cuts = [e for e in mine if e.kind == "cut"]
-            for ln in [f.lines[side]] + [
-                x
-                for x in f.lines.values()
-                if x is not f.lines[side] and x.start == f.lines[side].start and x.end == f.lines[side].end
+            for ln in [primary] + [
+                x for x in f.lines.values() if x is not primary and x.start == primary.start and x.end == primary.end
             ]:
                 if creases and ln.kind in ("score", "glue_score"):
                     c = max(creases, key=lambda e: math.dist(e.start, e.end))
@@ -800,10 +849,12 @@ def _same_dir(ln: RefLine, a: Point, b: Point) -> bool:
 
 
 def opposite_pairs(fm: FaceMap) -> list[tuple[str, str]]:
-    """Opposite faces on the folded box, for mirrored placements: P1↔P3, P2↔P4, and their flaps."""
+    """Opposite faces on the folded box, for mirrored placements: P1↔P3, P2↔P4,
+    their flaps, and telescope wall pairs."""
     if fm.pairs is not None:
         return list(fm.pairs)
-    pairs = [("P1", "P3"), ("P2", "P4")]
+    candidates = [("P1", "P3"), ("P2", "P4"), ("wall_left", "wall_right"), ("wall_front", "wall_back")]
+    pairs = [(a, b) for a, b in candidates if a in fm.faces and b in fm.faces]
     for end in ("top", "bottom"):
         for a, b in (("1", "3"), ("2", "4")):
             fa, fb = f"{end}_flap_P{a}", f"{end}_flap_P{b}"

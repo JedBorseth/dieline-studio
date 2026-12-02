@@ -1289,6 +1289,8 @@ def _fmt_value(v: Any) -> str:
         return " / ".join(_fmt_value(x) for x in v)
     if isinstance(v, dict) and {"width", "height"} <= v.keys():
         return f"{_fmt_value(v['width'])} x {_fmt_value(v['height'])}"
+    if isinstance(v, dict) and {"length", "width"} <= v.keys():
+        return f"{_fmt_value(v['length'])} x {_fmt_value(v['width'])}"
     return str(v)
 
 
@@ -1302,6 +1304,9 @@ _COMPARED = (
     "bottom_depth_in",
     "top_flaps_in",
     "bottom_flaps_in",
+    "center_panel_in",
+    "wall_depth_in",
+    "pieces_per_box",
     "blank_in",
     "piece_in",
     "slots_in",

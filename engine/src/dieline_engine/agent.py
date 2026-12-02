@@ -25,7 +25,7 @@ import httpx
 import openai
 from pydantic import ValidationError
 
-from . import artwork_tools, builder_tools, designs, exports, files, models, partition_tools, render, web
+from . import artwork_tools, builder_tools, designs, exports, files, models, partition_tools, render, telescope_tools, web
 from .designs import BoxParams
 from .designstore import (
     DesignChanged,
@@ -81,15 +81,16 @@ these, ask which.
 - Boards are ArtiosCAD board codes such as 32 B KR, 32 C KR, 44 C KR, 48 BC KR \
 (ECT, flute, liner). The shop default is 32 B KR. Ask if the board matters and \
 isn't given; don't silently swap boards.
-- Styles are named after the shop standard they replicate: reg-glio-nx \
-(RSC family: regular, full overlap, CSSC, gap/lap flaps; joint inside or \
-outside), reg-gli-ext (the same with an extended, square-ended glue lug), \
-hsc-gl (half slotted: one flap row and one open edge; its use option says \
-whether it's a tray, flaps at the bottom, or a lid), tube-glued (sleeve). Pads, \
-inserts, wraps, folders and simple trays that no style covers come from the \
-panel builder (build_part, below). If the user asks for a construction neither \
-covers (mailers, trays with locks or rollovers, tucks), say so plainly and \
-suggest building it in ArtiosCAD; don't approximate it with another style.
+- Styles are named after the shop standard they replicate:
+  - reg-glio-nx: R&L's main glued RSC standard (regular, full overlap, CSSC, gap/lap flaps; joint inside or outside). Default choice for a standard glued RSC.
+  - rsc-gs-nx: older glued/stitched non-extended RSC (regular flaps only, inside or outside joint, no 1/16 rounding). Pick when a customer/precedent specifies RSC-GS-NX.
+  - reg-gli-ext: glued RSC with an extended, square-ended glue lug (1 1/4" past each body score, inside joint).
+  - reg-taped: taped-joint RSC (no glue lug, butt joint at P1/P4; regular, full overlap, gap/lap, CSSC flaps). Pick for a "taped box" or "taped joint".
+  - reg-gli-ext-2pc: two-piece RSC for oversized boxes that exceed sheet/press limits (one half-blank with 2 panels + extended glue lug, inside joint; emitted as one part with quantity 2 per box). Pick for a "two-piece box" or when a 1-piece RSC is too big for the sheet limits.
+  - hsc-gl: half slotted container (one flap row and one open edge; use option says tray, flaps at the bottom, or lid).
+  - tube-glued: glued four-panel sleeve/tube (no flaps).
+  - tel-body-side-sl and tel-lid-side-sl: side-slotted telescoping tray (base) and matching lid (open-top tray / open-bottom cover with 4 walls and 4 corner flaps). For a telescope pair ("telescope / lid and base"), prefer create_telescope so the lid is sized from the body's outside envelope plus clearance with a fit link and fit check.
+  Pads, inserts, wraps, folders and simple trays that no style covers come from the panel builder (build_part, below). If the user asks for a construction neither covers (mailers, trays with locks or rollovers, tucks), say so plainly and suggest building it in ArtiosCAD; don't approximate it with another style.
 - Design numbers look like RL26-0771 (R&L) or FD26-0123 (Fusion Dies). Use the \
 design number as the export file name when the user gives one.
 
@@ -179,6 +180,7 @@ After creating a design, give the blank size (in fractions) and any failed or \
 warning checks in a sentence or two. Export only when the user asks.\
 """
     + partition_tools.PROMPT
+    + telescope_tools.PROMPT
     + artwork_tools.PROMPT
     + builder_tools.PROMPT
 )
@@ -188,8 +190,10 @@ OPTIONS_SCHEMA = {
     "type": "object",
     "description": "Style options by id (see list_options); omitted options use the standard's defaults. "
     "reg-glio-nx: order (eses|sese), closure (inside|outside), top_flaps/bottom_flaps (regular|"
-    "full_overlap|gap_lap|cssc), top_lap/bottom_lap (inches). reg-gli-ext: order, top_flaps, "
-    "bottom_flaps, top_lap, bottom_lap. hsc-gl: order, closure, use (tray|lid). tube-glued: order.",
+    "full_overlap|gap_lap|cssc), top_lap/bottom_lap (inches), flute. reg-gli-ext / reg-taped / "
+    "reg-gli-ext-2pc: order, top_flaps, bottom_flaps, top_lap, bottom_lap, flute. rsc-gs-nx: order, "
+    "closure, flute. hsc-gl: order, closure, use (tray|lid), flute. tube-glued: order, flute. "
+    "tel-body-side-sl / tel-lid-side-sl: flute.",
 }
 PART_ARG = {"type": "string", "description": "Part id (p1, p2, ...) or label; needed when the design has several parts"}
 
@@ -686,7 +690,15 @@ def tools_for(cfg: Settings, private: bool = False) -> list[dict[str, Any]]:
 
     Private reference results can end up in URLs or search queries, so
     both web tools are disabled after a reference call."""
-    out = [*_tools(), *partition_tools.TOOLS, *artwork_tools.TOOLS, *builder_tools.TOOLS, *INSPECT_TOOLS, *FILE_TOOLS]
+    out = [
+        *_tools(),
+        *partition_tools.TOOLS,
+        *telescope_tools.TOOLS,
+        *artwork_tools.TOOLS,
+        *builder_tools.TOOLS,
+        *INSPECT_TOOLS,
+        *FILE_TOOLS,
+    ]
     if cfg.search_provider != "off" and not private:
         out += WEB_TOOLS
     return out
@@ -1456,6 +1468,8 @@ class Agent:
             return designs.catalog()
         if name in partition_tools.NAMES:
             return partition_tools.dispatch(self, s, name, args, call_id)
+        if name in telescope_tools.NAMES:
+            return telescope_tools.dispatch(self, s, name, args, call_id)
         if name in artwork_tools.NAMES:
             return artwork_tools.dispatch(self, s, name, args, call_id)
         if name in builder_tools.NAMES:
@@ -1482,7 +1496,7 @@ class Agent:
                     raise ValueError("features must be a list of features")
                 params, touched = with_features(params, args["features"], None)
             action = args.get("action", "replace_design")
-            label, quantity, dry = _label_arg(args), _quantity_arg(args, 1), _bool_arg(args, "dry_run")
+            label, quantity, dry = _label_arg(args), _quantity_arg(args, None), _bool_arg(args, "dry_run")
             cur = self.store.current(s.id)
             if action == "add":
 

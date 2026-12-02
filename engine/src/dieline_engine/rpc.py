@@ -222,7 +222,11 @@ class Server:
                 "parameters",
             )
         params = designs.parse_params(raw)
-        return [exports.ExportPart("p1", params.style, params)], {}
+        from .styles import STYLES  # noqa: PLC0415
+
+        st = STYLES.get(getattr(params, "style", ""))
+        qty = st.default_quantity if st is not None else 1
+        return [exports.ExportPart("p1", params.style, params, qty)], {}
 
     def _export_args(self, p: dict[str, Any]) -> tuple[str | None, list[str]]:
         filename = p.get("filename")

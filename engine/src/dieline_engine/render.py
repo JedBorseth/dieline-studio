@@ -503,7 +503,7 @@ def _face_labels(draw, d: Dieline, px, font) -> None:
     if not faces:
         return
     for f in faces.values():
-        if f.kind not in ("body", "lug"):
+        if f.kind not in ("body", "lug", "base"):
             continue
         cx = sum(p[0] for p in f.polygon) / len(f.polygon)
         top = max(p[1] for p in f.polygon)

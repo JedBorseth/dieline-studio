@@ -283,26 +283,30 @@ def check_preflight(d: Dieline) -> list[CheckResult]:
     """Two checks from the shop's ArtiosCAD Preflight profile (ServerLib
     'Corrugated - Inch' parameter set) that the engine can evaluate itself."""
     meta = d.meta
-    if "panels_in" not in meta:
+    if "cal_in" not in meta or ("panels_in" not in meta and "center_panel_in" not in meta):
         return []
     out: list[CheckResult] = []
     cal = float(meta["cal_in"])  # type: ignore[arg-type]
-    p = [float(x) for x in meta["panels_in"]]  # type: ignore[union-attr]
-    # Checks 10/11 "Width/Length panel difference": flag when matching panels
-    # differ by more than CAL x 1 + 0.79375 mm (1/32").
-    limit = cal + 1 / 32
-    diffs = [abs(p[0] - p[2]), abs(p[1] - p[3])]
-    if max(diffs) > limit + 1e-9:
-        out.append(
-            CheckResult(
-                "preflight_panels",
-                "warn",
-                f"matching panels differ by {fmt_in(max(diffs))} in; Preflight flags more than CAL + 1/32 "
-                f"({fmt_in(limit)} in)",
-            )
-        )
-    else:
-        out.append(CheckResult("preflight_panels", "pass", "matching panels within Preflight's CAL + 1/32"))
+    if "panels_in" in meta:
+        p = [float(x) for x in meta["panels_in"]]  # type: ignore[union-attr]
+        if len(p) == 4:
+            # Checks 10/11 "Width/Length panel difference": flag when matching panels
+            # differ by more than CAL x 1 + 0.79375 mm (1/32").
+            limit = cal + 1 / 32
+            diffs = [abs(p[0] - p[2]), abs(p[1] - p[3])]
+            if max(diffs) > limit + 1e-9:
+                out.append(
+                    CheckResult(
+                        "preflight_panels",
+                        "warn",
+                        f"matching panels differ by {fmt_in(max(diffs))} in; Preflight flags more than CAL + 1/32 "
+                        f"({fmt_in(limit)} in)",
+                    )
+                )
+            else:
+                out.append(CheckResult("preflight_panels", "pass", "matching panels within Preflight's CAL + 1/32"))
+        elif len(p) == 2:
+            out.append(CheckResult("preflight_panels", "pass", "two identical half-blanks; matching panels are equal"))
     # Checks 15/16 "Crease/Knife pointage allowed by caliper", corrugated rows:
     # 2 pt up to 4.7625 mm (3/16"), 3 pt from 0.79375 to 9.525 mm,
     # and 5 pt from 4.7625 to 25.4 mm.

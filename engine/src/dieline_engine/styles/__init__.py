@@ -14,7 +14,7 @@ from typing import Any
 from ..boards import Board
 from ..faces import attach_edges, slotted_faces
 from ..geometry import Dieline, LineType
-from . import slotted
+from . import slotted, telescope
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,10 +70,12 @@ class Style:
     name: str
     standard: str  # the ServerLib standard it replicates
     description: str
-    build: Callable[..., tuple[slotted.Blank, dict[str, object]]]
+    build: Callable[..., tuple[slotted.Blank | telescope.TelescopeBlank, dict[str, object]]]
     options: list[StyleOption] = field(default_factory=list)
     # True once checked against an ArtiosCAD rebuild of the standard.
     calibrated: bool = False
+    # Default quantity per design (2 for two-piece half-blank standards such as Reg_Gli_Ext_2pc).
+    default_quantity: int = 1
 
     def resolve_options(self, given: dict[str, Any]) -> dict[str, Any]:
         known = {o.id: o for o in self.options}
@@ -90,23 +92,29 @@ class Style:
         build_opts = {k: v for k, v in opts.items() if k not in ("use", "flute")}
         blank, extra = self.build(dims.length, dims.width, dims.depth, board, **build_opts)
         name = f"{self.standard} {_f(dims.length)}x{_f(dims.width)}x{_f(dims.depth)} {board.id}"
-        d = slotted.draw(name, blank)
-        d.faces = slotted_faces(
-            blank,
-            slotted.raw_panels(dims.length, dims.width, opts.get("order", "eses")),
-            board,
-            order=opts.get("order", "eses"),
-            closure=opts.get("closure", "inside"),
-            top_style=opts.get("top_flaps", "regular" if blank.top else None),
-            bottom_style=opts.get("bottom_flaps", "regular" if blank.bottom else None),
-            use=opts.get("use"),
-            half_slot=slotted.HALF_SLOT,
-            glue_taper=slotted.GLUE_TAPER,
-            lap=(
-                opts.get("top_lap", 0.0) if opts.get("top_flaps") == "gap_lap" else 0.0,
-                opts.get("bottom_lap", 0.0) if opts.get("bottom_flaps") == "gap_lap" else 0.0,
-            ),
-        )
+        if isinstance(blank, telescope.TelescopeBlank):
+            d = telescope.draw(name, blank)
+            d.faces = telescope.telescope_faces(blank, board)
+            geom_meta = telescope.blank_meta(blank, d)
+        else:
+            d = slotted.draw(name, blank)
+            d.faces = slotted_faces(
+                blank,
+                slotted.raw_panels(dims.length, dims.width, opts.get("order", "eses")),
+                board,
+                order=opts.get("order", "eses"),
+                closure=opts.get("closure", "inside"),
+                top_style=opts.get("top_flaps", "regular" if blank.top else None),
+                bottom_style=opts.get("bottom_flaps", "regular" if blank.bottom else None),
+                use=opts.get("use"),
+                half_slot=slotted.HALF_SLOT,
+                glue_taper=slotted.GLUE_TAPER,
+                lap=(
+                    opts.get("top_lap", 0.0) if opts.get("top_flaps") == "gap_lap" else 0.0,
+                    opts.get("bottom_lap", 0.0) if opts.get("bottom_flaps") == "gap_lap" else 0.0,
+                ),
+            )
+            geom_meta = slotted.blank_meta(blank, d)
         attach_edges(d.faces, d)
         d.meta = {
             "style": self.id,
@@ -122,7 +130,7 @@ class Style:
             "corrugated": board.corrugated,
             "options": opts,
             "calibrated": self.calibrated,
-            **slotted.blank_meta(blank, d),
+            **geom_meta,
             **extra,
             "pointage": 2.0,  # the standards draw every rule `poi 2`
             "rule_length_in": {
@@ -134,7 +142,7 @@ class Style:
         return d
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "id": self.id,
             "name": self.name,
             "standard": self.standard,
@@ -142,6 +150,9 @@ class Style:
             "calibrated": self.calibrated,
             "options": [o.to_dict() for o in self.options],
         }
+        if self.default_quantity != 1:
+            out["default_quantity"] = self.default_quantity
+        return out
 
 
 def _f(x: float) -> str:
@@ -155,6 +166,22 @@ ORDER = StyleOption(
     "The glue lug is always on the last panel.",
     "eses",
     slotted.PANEL_ORDERS,
+)
+TAPED_ORDER = StyleOption(
+    "order",
+    "Panel arrangement",
+    "Which panel comes first at panel 1's free edge: E-S-E-S (end/width panel first) or S-E-S-E (side/length panel "
+    "first). No glue lug: panel 1 and panel 4 meet at the taped butt joint.",
+    "eses",
+    slotted.TAPED_PANEL_ORDERS,
+)
+TWO_PIECE_ORDER = StyleOption(
+    "order",
+    "Panel arrangement",
+    "Which panel comes first on each half-blank: E-S-GL (end/width panel first) or S-E-GL (side/length panel first). "
+    "Two identical half-blanks join at two inside glue joints.",
+    "eses",
+    slotted.TWO_PIECE_PANEL_ORDERS,
 )
 CLOSURE = StyleOption(
     "closure",
@@ -251,6 +278,53 @@ STYLES: dict[str, Style] = {
             "R&L's tube standard: four panels and a glue lug, no flaps; open at both ends. Depth is the sleeve height.",
             slotted.tube_glued,
             [ORDER, FLUTE],
+        ),
+        Style(
+            "reg-taped",
+            "Regular slotted container, taped (Reg_Taped)",
+            "Reg_Taped",
+            "R&L's taped-joint RSC standard: four panels, no glue lug, butt joint at P1/P4 (1/16\" off each outer "
+            "panel). Supports regular, full overlap, gap/lap and CSSC flaps.",
+            slotted.reg_taped,
+            [TAPED_ORDER, _flaps("top_flaps", "Top flaps"), _flaps("bottom_flaps", "Bottom flaps"), *LAPS, FLUTE],
+        ),
+        Style(
+            "rsc-gs-nx",
+            "Regular slotted container, glued/stitched (RSC-GS-NX)",
+            "RSC-GS-NX",
+            "R&L's older glued/stitched non-extended RSC standard: four panels, glue lug on panel 4, regular flaps "
+            "only, joint inside or outside, no 1/16 rounding on depth or flaps.",
+            slotted.rsc_gs_nx,
+            [ORDER, CLOSURE, FLUTE],
+        ),
+        Style(
+            "reg-gli-ext-2pc",
+            "Two-piece RSC, extended glue lug (Reg_Gli_Ext_2pc)",
+            "Reg_Gli_Ext_2pc",
+            "R&L's two-piece RSC standard for oversized boxes: one half-blank (two panels plus an extended 1 1/4\" "
+            "square-ended glue lug, inside joint). Emitted with quantity 2 (two identical halves form one box).",
+            slotted.reg_gli_ext_2pc,
+            [TWO_PIECE_ORDER, _flaps("top_flaps", "Top flaps"), _flaps("bottom_flaps", "Bottom flaps"), *LAPS, FLUTE],
+            default_quantity=2,
+        ),
+        Style(
+            "tel-body-side-sl",
+            "Telescope body, side-slotted (Tel_Body_Side_Sl)",
+            "Tel_Body_Side_Sl",
+            "R&L's side-slotted telescoping tray (base): open-top tray with base (L+CAL) x (W+2*CAL), four walls and "
+            'four corner flaps of depth D+IL, and 3/8" side slots. Pair with tel-lid-side-sl (or create_telescope).',
+            telescope.tel_body_side_sl,
+            [FLUTE],
+        ),
+        Style(
+            "tel-lid-side-sl",
+            "Telescope lid, side-slotted (Tel_Lid_Side_SL)",
+            "Tel_Lid_Side_SL",
+            "R&L's side-slotted telescoping lid: open-bottom cover with top (L+3*CAL) x (W+5*CAL), four walls and "
+            "four corner flaps of depth D+2*IL, and 3/8\" side slots. L and W take the body's inside dimensions plus "
+            "any extra clearance (the over-body wall allowance is built in). Pair with tel-body-side-sl.",
+            telescope.tel_lid_side_sl,
+            [FLUTE],
         ),
     ]
 }
