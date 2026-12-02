@@ -534,6 +534,8 @@ def open_job(record: Any, mode: str = "regenerate") -> dict:
 def catalog() -> dict:
     from .builder import catalog as builder_catalog  # noqa: PLC0415
     from .features import HANDHOLE, KINDS, PROVISIONAL  # noqa: PLC0415
+    from .overrides import KINDS as OVERRIDE_KINDS  # noqa: PLC0415
+    from .overrides import PROVISIONAL as OVERRIDE_PROVISIONAL  # noqa: PLC0415
     from .rules import table  # noqa: PLC0415
 
     return {
@@ -542,6 +544,11 @@ def catalog() -> dict:
             "handhole_default": {**HANDHOLE, "source": "File_Box_1 (shop file)"},
             "perforation_default": {"cut": "3/16", "tie": "3/16", "source": "File_Box_1 (shop file)"},
             "provisional": PROVISIONAL,
+        },
+        "overrides": {
+            "kinds": list(OVERRIDE_KINDS),
+            "limits": {"min_flap_in": 1.0, "min_glue_lug_in": 2.0, "source": "docs/DESIGN-SYSTEM.md (warn)"},
+            "provisional": OVERRIDE_PROVISIONAL,
         },
         "export_capability": table(),
         "builder": builder_catalog(),

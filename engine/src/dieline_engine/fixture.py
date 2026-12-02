@@ -237,13 +237,17 @@ def read_back_cf2(text: str) -> dict[str, Any]:
     """Each test item's CF2 records as ArtiosCAD wrote them: line-type code, pointage and, for arcs,
     the direction flag. Records are matched to items by position (inches from the lower-left corner
     of the sheet's outline), so export the sheet without moving it."""
-    scale = 1.0
+    scale: float | None = None
     recs: list[tuple[str, list[str]]] = []
     for raw in text.splitlines():
         row = raw.strip()
-        if row == "UM":
-            scale = 1 / 25.4
+        if row in ("UM", "UI"):
+            scale = 1 / 25.4 if row == "UM" else 1.0
+        elif re.fullmatch(r"U[A-Z]", row):
+            raise ValueError(f"unrecognised CF2 unit marker {row!r}: only UM (millimetres) and UI (inches) are read")
         if row.startswith(("L,", "A,")):
+            if scale is None:
+                raise ValueError("the CF2 has lines before any unit marker (UM or UI), so its units aren't known")
             recs.append((row[0], row.split(",")))
     pts: list[tuple[str, str, str, Point, str | None]] = []
     for kind, f in recs:

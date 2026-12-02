@@ -76,6 +76,10 @@ def test_read_back_lists_each_items_codes_from_an_exported_file(tmp_path):
         + ["END", "$EOF"]
     )
     assert fixture.read_back_cf2(mm)["items"]["T5"]["codes"] == ["1"]
+    with pytest.raises(ValueError, match="unrecognised CF2 unit marker 'UF'"):
+        fixture.read_back_cf2(mm.replace("UM", "UF"))
+    with pytest.raises(ValueError, match="before any unit marker"):
+        fixture.read_back_cf2(mm.replace("UM\r\n", ""))
     p = tmp_path / "a.dxf"
     fixture.write(tmp_path)
     dx = fixture.read_back(tmp_path / f"{fixture.NAME}.dxf")

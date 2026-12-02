@@ -567,3 +567,92 @@ def test_set_overrides_tool_upserts_through_the_revision_pipeline(tmp_path):
     )
     by = {o["id"]: o for o in out["overrides"]}
     assert by["o2"]["values_in"]["cut_by"] == pytest.approx(4) and out["features"][0]["status"] == "ok"
+
+
+def _ghosts(d, fid):
+    return [
+        s for s in d.segments if d.extras["tags"].get(s, {}).get("stale") and d.extras["tags"][s]["feature_id"] == fid
+    ]
+
+
+@pytest.mark.parametrize(
+    ("notch", "cut"),
+    [
+        # Its reference is gone: P1's top score goes with a cut-down of P1.
+        (
+            {
+                "kind": "notch",
+                "on": "P1",
+                "edge": "free_edge",
+                "shape": "half_circle",
+                "width": 1,
+                "along": {"from": "top_score", "to": "centre", "distance": 2},
+            },
+            {"kind": "cut_down", "face": "P1", "cut_by": 3},
+        ),
+        # Its face is gone: cutting P2 down removes P2's top flap.
+        (
+            {
+                "kind": "notch",
+                "on": "top_flap_P2",
+                "edge": "free_edge",
+                "shape": "v",
+                "width": 1,
+                "depth": "1/2",
+                "along": "centred",
+            },
+            CUT_P2,
+        ),
+    ],
+)
+def test_a_stale_notch_is_ghosted_where_it_was(notch, cut):
+    state = new_design(params())
+    state, _, _ = set_features(state, "p1", [notch], None)
+    plain = DesignStore().dieline(state)
+    state, _, _ = set_overrides(state, "p1", [cut], None)
+    d = DesignStore().dieline(state)
+    assert d.extras["features"][0].status == "stale"
+    ghosts = _ghosts(d, "f1")
+    assert ghosts and all(s.type == T.ANNOTATION for s in ghosts)
+    # Exactly where the notch was cut before the override.
+    cut_then = [s for s in plain.segments if plain.extras["tags"].get(s, {}).get("feature_id") == "f1"]
+    assert sorted((round(s.start[0], 4), round(s.start[1], 4)) for s in ghosts) == sorted(
+        (round(s.start[0], 4), round(s.start[1], 4)) for s in cut_then
+    )
+
+
+def test_a_feature_on_a_removed_face_is_ghosted_too():
+    vent = {"kind": "vent", "placement": {"on": "top_flap_P2", "x": "centred", "y": "centred"}}
+    state = new_design(params())
+    state, _, _ = set_features(state, "p1", [vent], None)
+    state, _, _ = set_overrides(state, "p1", [CUT_P2], None)
+    d = DesignStore().dieline(state)
+    assert d.extras["features"][0].status == "stale" and _ghosts(d, "f1")
+
+
+def test_a_changed_reference_ghosts_the_feature_where_it_was_placed():
+    """P2's top is still there after a cut-down, but it's the cut edge now, not the score: the ghost
+    sits 1 in below the old top score, not below the new edge."""
+    vent = {
+        "kind": "vent",
+        "diameter": 1,
+        "placement": {"on": "P2", "x": "centred", "y": {"from": "top", "to": "near_edge", "distance": 1}},
+    }
+    state = new_design(params())
+    state, _, _ = set_features(state, "p1", [vent], None)
+    plain = DesignStore().dieline(state)
+    state, _, _ = set_overrides(state, "p1", [CUT_P2], None)
+    d = DesignStore().dieline(state)
+    f = d.extras["features"][0]
+    assert f.status == "stale" and "changed by override o1" in f.reason
+    (g,) = _ghosts(d, "f1")
+    (was,) = [s for s in plain.segments if plain.extras["tags"].get(s, {}).get("feature_id") == "f1"]
+    assert g.center == pytest.approx(was.center)
+
+
+def test_the_catalog_lists_the_overrides_provisional_limits():
+    cat = designs.catalog()["overrides"]
+    assert set(cat["kinds"]) == set(overrides.KINDS)
+    assert "1/2 in" in cat["provisional"]["min_remaining"] and "U-cut" in cat["provisional"]["u_corner"]
+    p = payload([{"kind": "cut_down", "face": "P2", "cut_by": 20}])
+    assert "provisional" in p["overrides"][0]["reason"]

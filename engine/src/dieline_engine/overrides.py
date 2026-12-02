@@ -643,7 +643,7 @@ def apply(d: Dieline, overrides: list[dict[str, Any]], params: Any, board: Any) 
                 if h - c < MIN_REMAINING_IN - TOL:
                     raise OverrideError(
                         f"{r.id}: {r.face} is {_fmt(h)} in tall, so cutting {_fmt(c)} in leaves "
-                        f"{_fmt(max(h - c, 0))} in; at least {_fmt(MIN_REMAINING_IN)} in must stay"
+                        f"{_fmt(max(h - c, 0))} in; at least {_fmt(MIN_REMAINING_IN)} in must stay (a provisional limit)"
                     )
                 r.values["cut_by"], r.values["remaining_height"] = c, h - c
                 if r.spec["mode"] == "u_cut":
@@ -655,7 +655,7 @@ def apply(d: Dieline, overrides: list[dict[str, Any]], params: Any, board: Any) 
                     if opening < MIN_STRAIGHT_IN - TOL:
                         raise OverrideError(
                             f"{r.id}: {r.face} is {_fmt(f.width)} in wide, so {_fmt(s)} in shoulders leave a "
-                            f"{_fmt(max(opening, 0))} in opening; at least {_fmt(MIN_STRAIGHT_IN)} in is needed"
+                            f"{_fmt(max(opening, 0))} in opening; at least {_fmt(MIN_STRAIGHT_IN)} in is needed (a provisional limit)"
                         )
                     if rad < 0 or rad > c + TOL or 2 * rad > opening + TOL:
                         raise OverrideError(
@@ -689,7 +689,7 @@ def apply(d: Dieline, overrides: list[dict[str, Any]], params: Any, board: Any) 
                 r.status, r.reason = (
                     "stale",
                     f"{r.id}: a {_fmt(rad)} in radius doesn't fit {r.face} ({_fmt(f.width)} in wide, {_fmt(dep)} in "
-                    f"deep) and leave {_fmt(MIN_STRAIGHT_IN)} in of straight tip",
+                    f"deep) and leave {_fmt(MIN_STRAIGHT_IN)} in of straight tip (a provisional limit)",
                 )
         else:
             t = dep * math.tan(math.radians(r.spec["angle_deg"]))
@@ -698,7 +698,8 @@ def apply(d: Dieline, overrides: list[dict[str, Any]], params: Any, board: Any) 
                 r.status, r.reason = (
                     "stale",
                     f"{r.id}: sides leaning in {r.spec['angle_deg']:g} deg over {_fmt(dep)} in leave a "
-                    f"{_fmt(max(f.width - 2 * t, 0))} in tip on {r.face}; at least {_fmt(MIN_STRAIGHT_IN)} in is needed",
+                    f"{_fmt(max(f.width - 2 * t, 0))} in tip on {r.face}; at least {_fmt(MIN_STRAIGHT_IN)} in is needed "
+                    "(a provisional limit)",
                 )
     live = [r for r in recs if r.status == "ok"]
     if live:

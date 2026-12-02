@@ -1450,13 +1450,14 @@ def apply(d: Dieline, items: list[dict[str, Any]], params: Any, board: Any) -> N
                     a.status, a.reason = "stale", why
         except (ArtworkError, src.SourceError, pl.PlacementError, ExpressionError, FeatureError, ValueError) as exc:
             a.status, a.reason = "stale", str(exc)
-            before = d.extras.get("faces_before")
-            if not a.drawn and isinstance(before, FaceMap):
-                # Its reference was taken away by an override: drawn as a ghost where it was.
-                try:
-                    _draft(a, Ctx(ctx.d, before, ctx.env, ctx.k, ctx.cal, ctx.units), part_pointage)
-                except (ArtworkError, src.SourceError, pl.PlacementError, ExpressionError, FeatureError, ValueError):
-                    a.drawn = []
+        before = d.extras.get("faces_before")
+        if a.status == "stale" and isinstance(before, FaceMap):
+            # Overrides changed the part: its ghost shows where it was placed, on the standard as it was.
+            drawn = a.drawn
+            try:
+                _draft(a, Ctx(ctx.d, before, ctx.env, ctx.k, ctx.cal, ctx.units), part_pointage)
+            except (ArtworkError, src.SourceError, pl.PlacementError, ExpressionError, FeatureError, ValueError):
+                a.drawn = drawn
         arts.append(a)
 
     def compose(ok: list[Art]) -> Dieline:

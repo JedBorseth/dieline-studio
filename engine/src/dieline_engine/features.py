@@ -611,13 +611,11 @@ def apply(d: Dieline, features: list[dict[str, Any]], params: Any, board: Any) -
                 why = stale_reason(b.spec, b.faces(), fm, b.name)
                 if why:
                     b.status, b.reason = "stale", why
-                    if b.kind == "notch":
-                        b.copies = []
                 elif b.kind == "notch":  # on its own first, so its own mistakes are its own
                     _apply_notches(Dieline(d.name, d.units, list(base.segments), d.meta, dict(base.ops)), [b])
         except (FeatureError, pl.PlacementError, ExpressionError, ValueError) as exc:
             b.status, b.reason = "stale", str(getattr(exc, "message", None) or exc)
-            b.copies = [] if b.kind == "notch" else b.copies
+        if b.status == "stale":
             _ghost_before_overrides(b, ctx, d)
         built.append(b)
 
@@ -692,15 +690,45 @@ def apply(d: Dieline, features: list[dict[str, Any]], params: Any, board: Any) -
 
 
 def _ghost_before_overrides(b: Built, ctx: Ctx, d: Dieline) -> None:
-    """A feature an override left with nothing to measure from is never silently dropped: it's
-    drafted on the standard as it was before the overrides, so its ghost shows where it was."""
+    """A stale feature is never silently dropped: when overrides changed the part, it's drafted on
+    the standard as it was before them, so its ghost shows where it was placed. A notch's ghost is
+    its profile on its edge (the outline itself isn't touched)."""
     before = d.extras.get("faces_before")
-    if b.copies or b.kind == "notch" or not isinstance(before, FaceMap):
-        return
-    try:
-        _draft(b, Ctx(ctx.d, before, ctx.env, ctx.k, ctx.cal, ctx.units))
-    except (FeatureError, pl.PlacementError, ExpressionError, ValueError):
-        b.copies = []
+    if isinstance(before, FaceMap):
+        kept = (b.copies, b.notch_plan, b.words)
+        b.copies, b.notch_plan = [], []
+        try:
+            _draft(b, Ctx(ctx.d, before, ctx.env, ctx.k, ctx.cal, ctx.units))
+        except (FeatureError, pl.PlacementError, ExpressionError, ValueError):
+            b.copies, b.notch_plan = kept[0], kept[1]  # what it had, if anything
+        b.words = kept[2] or b.words
+    if b.kind == "notch":
+        b.copies = _notch_ghosts(b)
+
+
+def _notch_ghosts(b: Built) -> list[Placed]:
+    """Each planned notch's profile, laid on its edge in the flat drawing, for a ghost."""
+    out: list[Placed] = []
+    for f, edge, c_along, prof, _w, _depth, idx, of, _callout, src in b.notch_plan:
+        ln = f.lines.get(edge)
+        if ln is None or ln.inward is None:
+            continue
+        if edge in ("top", "bottom"):
+            p_face, along = (c_along, ln.start[1]), (1.0, 0.0)
+        else:
+            p_face, along = (ln.start[0], c_along), (0.0, 1.0)
+        pc = f.to_flat(p_face)
+        ua = f.to_flat((p_face[0] + along[0], p_face[1] + along[1]))
+        ui = f.to_flat((p_face[0] + ln.inward[0], p_face[1] + ln.inward[1]))
+        ux, uy, nx, ny = ua[0] - pc[0], ua[1] - pc[1], ui[0] - pc[0], ui[1] - pc[1]
+
+        def f_(p, pc=pc, ux=ux, uy=uy, nx=nx, ny=ny):
+            return (pc[0] + ux * p[0] + nx * p[1], pc[1] + uy * p[0] + ny * p[1])
+
+        reflects = (ux * ny - uy * nx) < 0
+        segs = [q.map(f_, reflects).segment(LineType.CUT, None) for q in prof]
+        out.append(Placed(f.id, idx, of, [], segs, [], src))
+    return out
 
 
 class NotchError(FeatureError):
