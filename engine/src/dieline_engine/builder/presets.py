@@ -70,16 +70,18 @@ class Preset:
         return [k for k in self.requires_kinds if k not in KINDS]
 
     def build_structure(self, params: dict[str, Any], units: str, board: Any = None) -> dict[str, Any]:
+        sig = inspect.signature(self.make)
+        if len(sig.parameters) >= 3:
+            return self.make(params, units, board)  # type: ignore[call-arg]
+        return self.make(params, units)
+
+    def check_ready(self) -> None:
         missing = self.missing_kinds()
         if missing:
             raise BuilderRefused(
                 f"preset {self.id!r} ({self.standard or self.name}) is waiting for "
                 f"{'/'.join(missing)}, which {'is' if len(missing) == 1 else 'are'} not yet supported"
             )
-        sig = inspect.signature(self.make)
-        if len(sig.parameters) >= 3:
-            return self.make(params, units, board)  # type: ignore[call-arg]
-        return self.make(params, units)
 
     def resolve(self, given: Any) -> dict[str, Any]:
         if given is None:
@@ -348,5 +350,6 @@ def catalog() -> list[dict[str, Any]]:
     return [p.to_dict() for p in PRESETS.values()]
 
 
-# The shop's tray standards register themselves (rollovers, dust flaps, locks, tucks).
-from . import tray_presets  # noqa: E402, F401
+# The shop's tray, mailer, and glued-carton standards register themselves.
+from . import mailer_presets as _mailer_presets  # noqa: E402, F401
+from . import tray_presets as _tray_presets  # noqa: E402, F401

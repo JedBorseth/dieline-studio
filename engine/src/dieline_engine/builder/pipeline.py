@@ -69,6 +69,12 @@ def _layers(st: Structure, m: FoldModel) -> dict[tuple[str, str], dict[str, list
 
 
 def solve(params: Any) -> BuiltPart:
+    if params.preset:
+        from .presets import PRESETS  # noqa: PLC0415
+
+        p = PRESETS.get(params.preset.get("id"))
+        if p is not None:
+            p.check_ready()
     board = get_board(params.board)
     st = structure.parse(params.structure, board, params.units)
     allowance.solve(st, board)
