@@ -189,7 +189,7 @@ def outside(state: Any, ref: str, _visiting: frozenset[str] = frozenset()) -> En
 
 def _is_telescoping_link(state: Any, lk: Any) -> bool:
     p = _part(state, lk.container)
-    if p is not None and not _is_partition(p.params):
+    if p is not None and not _is_partition(p.params) and not _is_builder(p.params):
         if p.params.style == "tel-lid-side-sl":
             return True
         if p.params.style == "hsc-gl" and p.params.options.get("use") == "lid":

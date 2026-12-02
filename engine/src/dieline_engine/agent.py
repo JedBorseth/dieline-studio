@@ -25,7 +25,18 @@ import httpx
 import openai
 from pydantic import ValidationError
 
-from . import artwork_tools, builder_tools, designs, exports, files, models, partition_tools, render, telescope_tools, web
+from . import (
+    artwork_tools,
+    builder_tools,
+    designs,
+    exports,
+    files,
+    models,
+    partition_tools,
+    render,
+    telescope_tools,
+    web,
+)
 from .designs import BoxParams
 from .designstore import (
     DesignChanged,

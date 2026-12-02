@@ -631,6 +631,35 @@ def expected_reading(params: Any, board: Board) -> dict[str, Any] | None:
     blank, _ = style.build(
         dims.length, dims.width, dims.depth, board, **{k: v for k, v in opts.items() if k not in ("use", "flute")}
     )
+    if not hasattr(blank, "panels"):
+        # Telescope tray/lid blank: center panel + 4 walls (open top/bottom).
+        c_l = blank.center_length - 2 * board.il
+        c_w = blank.center_width - 2 * board.il
+        spans = sorted((c_l, c_w), reverse=True)
+        depth = blank.wall_depth - board.il
+        l_why = (
+            f"centre length is {_signed(blank.center_length - dims.length)} over L score to score, "
+            "less IL at each wall score"
+        )
+        w_why = (
+            f"centre width is {_signed(blank.center_width - dims.width)} over W score to score, "
+            "less IL at each wall score"
+        )
+        d_why = (
+            f"wall depth is {_signed(blank.wall_depth - dims.depth)} over D score to edge, less IL at the base score"
+        )
+        return {
+            "inside_in": {
+                "length": round(spans[0], 6),
+                "width": round(spans[1], 6),
+                "depth": round(depth, 6),
+            },
+            "why": {"length": l_why if c_l >= c_w else w_why, "width": w_why if c_l >= c_w else l_why, "depth": d_why},
+            "source": f"{style.standard} formulas, {board.id} (CAL {board.cal:g}, IL {board.il:g})",
+        }
+    if len(blank.panels) < 4:
+        # Half-blank (e.g. Reg_Gli_Ext_2pc): two panels don't form a closed ring on their own.
+        return None
     spans = sorted((blank.panels[1] - 2 * board.il, blank.panels[2] - 2 * board.il), reverse=True)
     folds = int(bool(blank.top)) + int(bool(blank.bottom))
     ring = (

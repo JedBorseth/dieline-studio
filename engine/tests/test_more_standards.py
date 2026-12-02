@@ -10,7 +10,7 @@ import math
 import pytest
 
 from dieline_engine import agent as agent_mod
-from dieline_engine import designs, exports, telescope
+from dieline_engine import designs, exports, fold3d, render, telescope
 from dieline_engine.boards import get_board
 from dieline_engine.checks import overall, run_checks
 from dieline_engine.designs import BoxParams
@@ -762,3 +762,15 @@ def test_telescope_mm_units_round_trip():
     payload = store.mutate("mm", lambda _cur: st)
     fit = next(c for c in payload["design_checks"] if c["id"] == link_id)
     assert fit["status"] == "pass" and "1/8 in clearance" in fit["message"]
+
+
+def test_all_new_standards_fold_in_3d():
+    for style in ("reg-taped", "rsc-gs-nx", "reg-gli-ext-2pc", "tel-body-side-sl", "tel-lid-side-sl"):
+        p = BoxParams(style=style, length=14, width=8, depth=6, board="32 C KR")
+        d = designs.build(p)
+        sc = fold3d.fold_scene(p, d)
+        png, _ = render.render_folded_png(sc, title=style)
+        assert png[:8] == b"\x89PNG\r\n\x1a\n"
+        assert all(r["explained"] for r in sc["measured"].get("readings", []))
+        if style == "tel-body-side-sl":
+            assert sum(len(f["holes"]) for f in sc["faces"]) == 2
