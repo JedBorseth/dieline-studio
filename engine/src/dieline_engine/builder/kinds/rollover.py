@@ -191,7 +191,7 @@ class Rollover(Kind):
             inner.extra["gap"] = gap
             if abs(gap) <= 1e-3:
                 part.constraints.append(Constraint("rest", inner.name, root, f"{inner.name} rests on {root}"))
-            for t in inner.extra.get("traps", []) or st.nodes[inner.extra["bridge"]].extra["traps"]:
+            for t in st.nodes[inner.extra["bridge"]].extra["traps"]:
                 part.constraints.append(
                     Constraint(
                         "stack",

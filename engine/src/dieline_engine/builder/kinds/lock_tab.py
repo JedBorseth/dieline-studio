@@ -115,7 +115,8 @@ def lock_checks(part: Any, kind: str) -> list[CheckResult]:
         rows.append(f"{lk.tab} into {lk.mate}: {what} ({lk.status}{': ' + lk.note if lk.note else ''})")
     if not rows:
         return []
-    return [CheckResult(f"builder_{kind}", "pass", "; ".join(rows))]
+    bad = any(lk.status == "interferes" for lk in part.locks if part.st.nodes[lk.tab].kind == kind)
+    return [CheckResult(f"builder_{kind}", "warn" if bad else "pass", "; ".join(rows))]
 
 
 def _tabs(v: Any, name: str, pc: Any) -> list[Span]:

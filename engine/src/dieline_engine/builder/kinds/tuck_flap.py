@@ -2,23 +2,30 @@
 
 It folds on a crease (default 90 degrees) and catches:
 
-- `friction` (default): it slides in against a face and is held by friction. The fold model finds the face
+- `friction` (default): it slides in against a face and is held by friction. The fold model finds the faces
   it lands against (parallel, within a few calipers, overlapping); the sliding motion isn't simulated, so the
-  assembly reports it as final pose only.
-- `lock`: friction plus the shop's centre lock: the tuck's crease is cut for `lock_width` (default 2 in) in
-  its middle and the cut bows CAL + IL into the tuck, so a tab stays on the parent and catches (TUCK_123).
+  assembly reports it as final pose only. A tuck that reaches more than a caliper past those faces (deeper
+  than its wall, so it would poke through the base or out past the wall's edge) is reported as interfering.
+- `lock`: friction plus a centre lock: the tuck's crease is cut for `lock_width` (default 2 in) in its middle
+  and the cut bows CAL + IL into the tuck, so a tab stays on the parent and catches.
 - `slit`: its tip goes through a slit the engine cuts in `mates: {face, near}` along the landing band
-  (builder/locks.py), the tuck's width plus a clearance each end.
+  (builder/locks.py), the tuck's width plus a clearance each end. Its `slot` takes only `clearance`.
 
-The profile is the shop's tuck (TUCK_123): `shoulder` (default CAL + IL) cut along the parent's edge at each
-end before the tuck's crease starts, square sides, and the tip corners rounded `radius` (default 1/2 in).
+The profile is a simplified, provisional reading of TUCK_123's tuck, not a reproduction of it: `shoulder`
+(default CAL + IL) cut along the parent's edge at each end before the tuck's crease, square sides, tip corners
+rounded `radius` (default 1/2 in), and a depth given as an input. TUCK_123's own script differs in ways that
+aren't settled: it fixes the tuck's depth in the script, its neighbouring flaps' sides lean 5 degrees off
+square, and its centre lock may be narrower (we read it as 2 in, +/-1 in about the centre; a review read it as
+1 in). Until a TUCK_123 rebuild confirms the profile, `tuck_flap` is flagged as the builder's generic rules.
 COW's end tucks are plain: `shoulder: 0, radius: 0`.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
+from ...checks import fmt_in
 from .. import geom as g
 from ..model import BuilderRefused, Node
 from . import COMMON, Kind, register
@@ -30,9 +37,9 @@ MIN_EDGE = 1 / 32
 class TuckFlap(Kind):
     name = "tuck_flap"
     description = (
-        "A tuck on a panel's free edge, folded on a crease, that catches by friction (default), with the shop's "
-        "centre lock (catch: lock), or through an engine-made slit in a mate face (catch: slit, mates). The "
-        "shop's tuck profile: shoulder (CAL + IL) each side, tip corners rounded (1/2 in)"
+        "A tuck on a panel's free edge, folded on a crease, that catches by friction (default), with a centre "
+        "lock (catch: lock), or through an engine-made slit in a mate face (catch: slit, mates). A provisional "
+        "tuck profile after TUCK_123: shoulder (CAL + IL) each side, square sides, tip corners rounded (1/2 in)"
     )
     fields = COMMON | {"shoulder", "radius", "catch", "lock_width", "mates", "slot"}
     role = "tuck"
@@ -59,6 +66,10 @@ class TuckFlap(Kind):
                 raise BuilderRefused(f"{name}.mates is required with catch: slit: {{face, near}}")
             e["mates"] = dict(m)
             e["slot"] = slot_spec(raw.get("slot"), name, pc)
+            if e["slot"]["from"] == "edge" or "relief" in e["slot"]:
+                raise BuilderRefused(
+                    f"{name}: a tuck's slit is cut along its landing band; its slot takes only clearance"
+                )
         elif "mates" in raw or "slot" in raw:
             raise BuilderRefused(f"{name}: mates and slot go with catch: slit")
         e["hinge_ext"] = (-e["shoulder"], -e["shoulder"])
@@ -93,7 +104,8 @@ class TuckFlap(Kind):
                 part.locks.append(lk)
                 part.constraints.append(Constraint("lock", n.name, lk.mate, f"{n.name} tucks into a slit in {lk.mate}"))
                 continue
-            against = _against(m, n.name)
+            faces = _against(m, n.name)
+            against = faces[0] if faces else None
             if against is None:
                 lk = Lock(
                     n.name,
@@ -108,6 +120,13 @@ class TuckFlap(Kind):
                 lk = Lock(
                     n.name, against, "inside", "tuck", "none", status="final", note=f"slides in against {against}"
                 )
+                past = _overreach(m, n.name, faces)
+                if past is not None:
+                    lk.status = "interferes"
+                    lk.note = (
+                        f"reaches {fmt_in(round(past, 4))} in past {', '.join(faces)} (folded, it pokes out past the "
+                        "face it tucks against, through the base or the wall's edge); make it shorter"
+                    )
                 part.constraints.append(Constraint("rest", n.name, against, f"{n.name} tucks in against {against}"))
             part.locks.append(lk)
 
@@ -127,11 +146,12 @@ class TuckFlap(Kind):
         return out
 
 
-def _against(m: Any, name: str) -> str | None:
+def _against(m: Any, name: str) -> list[str]:
+    """The faces a folded tuck lies against (parallel, within a few calipers, overlapping), nearest first."""
     from ..fold import _overlap, v_dot, v_sub  # noqa: PLC0415
 
     F = m.frames[name]
-    best = None
+    found = []
     for other, G in m.frames.items():
         if other == name or other in m.subtree(name) or m.st.nodes[name].parent == other:
             continue
@@ -139,9 +159,33 @@ def _against(m: Any, name: str) -> str | None:
             continue
         off = abs(v_dot(v_sub(G.o, F.o), F.n))
         if off <= 2 * m.cal + m.skin + 1e-6 and _overlap(m, name, other):
-            if best is None or off < best[0]:
-                best = (off, other)
-    return best[1] if best else None
+            found.append((off, other))
+    return [o for _off, o in sorted(found)]
+
+
+def _overreach(m: Any, name: str, faces: list[str]) -> float | None:
+    """How far the folded tuck reaches past the faces it lies against (None when they cover it, to one
+    caliper): a friction tuck deeper than its wall pokes through the base or out past the wall's edge."""
+    F = m.frames[name]
+    worst = 0.0
+    for p in m.polys[name]:
+        q = F.at(p)
+        gap = min(_outside(m.polys[f], m.frames[f].local(q)) for f in faces)
+        worst = max(worst, gap)
+    return worst if worst > m.cal + 1e-6 else None
+
+
+def _outside(poly: list[g.Pt], p: g.Pt) -> float:
+    """How far p lies outside a polygon (0 inside)."""
+    if g.inside(poly, p):
+        return 0.0
+    best = float("inf")
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        d = g.sub(b, a)
+        L2 = g.dot(d, d)
+        t = 0.0 if L2 <= 1e-18 else max(0.0, min(1.0, g.dot(g.sub(p, a), d) / L2))
+        best = min(best, math.dist(p, g.add(a, g.mul(d, t))))
+    return best
 
 
 def _outline(n: Node, w: float, d: float, insets: list[float], mitres: list[bool]) -> tuple[list[g.Seg], dict]:

@@ -560,3 +560,78 @@ def test_a_rollover_tray_in_millimetres():
     d, bp = built(p)
     assert validate(d).ok and {x.id: x for x in checks_for(p)}["builder_measure"].status == "pass"
     assert all(math.isclose(lk.length, 50 / 25.4 + 2 / 32) for lk in bp.locks)
+
+
+def _lid(D=3, tuck=2, **tuck_kw):
+    """A tray with a lid on its back wall and a tuck on the lid's free edge."""
+    return {
+        "units": "in",
+        "flute": "y",
+        "dims": {"L": 10, "W": 6, "D": D},
+        "root": {"name": "base", "w": "L", "h": "W", "dims": "inside"},
+        "attach": [{"to": "base", "edge": e, "name": f"wall_{e}", "depth": "D"} for e in ("front", "left", "right")]
+        + [
+            {"to": "base", "edge": "back", "name": "wall_back", "depth": "D"},
+            {"to": "wall_back", "edge": "free", "name": "lid", "depth": "W"},
+            {"to": "lid", "edge": "free", "name": "tuck", "kind": "tuck_flap", "depth": tuck, **tuck_kw},
+        ],
+        "sequence": ["wall_left", "wall_right", "wall_front", "wall_back", "lid", "tuck"],
+    }
+
+
+def test_a_slot_from_the_edge_needs_its_depth():
+    """Review fix: slot.from: edge without depth is a refusal with the fix in it, not a crash."""
+    s = copy.deepcopy(ROLLOVER_TRAY)
+    s["attach"][6]["slot"] = {"from": "edge"}
+    with pytest.raises(BuilderRefused, match="slot.from: edge needs depth"):
+        built(part(s))
+    s["attach"][6]["slot"] = {"from": "edge", "depth": "2*CAL + IL"}
+    d, bp = built(part(s))
+    assert all(lk.splits for lk in bp.locks) and validate(d).ok
+    s = _lid(catch="slit", mates={"face": "wall_front", "near": "free"}, slot={"from": "edge"})
+    with pytest.raises(BuilderRefused, match="its slot takes only clearance"):
+        built(part(s))
+
+
+def test_a_slot_from_the_edge_without_depth_is_refused_through_the_agent(tmp_path):
+    from test_builder import _agent
+
+    ag, t = _agent(tmp_path)
+    s = copy.deepcopy(ROLLOVER_TRAY)
+    s["attach"][6]["slot"] = {"from": "edge"}
+    with pytest.raises(ValueError, match="refused, nothing changed: .*needs depth"):
+        ag._dispatch(t, "build_part", {"structure": s}, "c1")
+
+
+def test_a_friction_tuck_deeper_than_its_wall_interferes():
+    """Review fix: a 5 in tuck against a 2 in wall pokes through the base; it's reported, not passed as final."""
+    p = part(_lid(D=2, tuck=5))
+    d, bp = built(p)
+    lk = next(x for x in bp.locks if x.tab == "tuck")
+    assert lk.status == "interferes" and "past wall_front" in lk.note
+    assert bp.assembly.status == "interferes"
+    c = {x.id: x for x in checks_for(p)}
+    assert c["builder_assembly"].status == "warn" and c["builder_tuck_flap"].status == "warn"
+    assert "interferes: reaches" in read_back(p)
+    _, ok = built(part(_lid(D=3, tuck=2)))
+    assert next(x for x in ok.locks if x.tab == "tuck").status == "final"
+
+
+def test_a_dust_flap_folded_after_its_rollover_interferes():
+    """The sweep's interferes branch: folding a trapped flap after its wall and rollover are up drives it through
+    the wall it should have folded inside."""
+    s = copy.deepcopy(ROLLOVER_TRAY)
+    s["sequence"] = [
+        "wall_left",
+        "wall_right",
+        "wall_back",
+        "roll_back",
+        "locks_back",
+        "dust_left_back",
+        "dust_right_back",
+    ]
+    _, bp = built(part(s))
+    assert bp.assembly.status == "interferes"
+    assert bp.assembly.message.startswith("folding dust_left_back to ")
+    assert "dust_left_back passes through wall_back" in bp.assembly.message
+    assert bp.assembly.pairs == [("dust_left_back", "wall_back")]

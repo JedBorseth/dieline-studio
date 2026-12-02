@@ -620,7 +620,7 @@ What the structure can say:
 - **Corners** between neighbouring attachments: `slot(width)`, `relief(V | radius)`, `mitre` or `none`. Wrap spines default to a 3/8 inter-flap slot.
 - **Wrap chains:** a run of parallel hinges, such as a folder or a 5-panel wrap, is one chain of panels with their widths. Each panel's allowance counts the layers it wraps, so outer panels grow by one thickness per layer inside them.
 - **`sequence`:** the folding order. It's required for parts with locks.
-- **`kind: tuck_flap`** (built with the trays): a tuck that catches by friction or in a slit, with the shop's tuck profile; see [Builder as built](#builder-as-built).
+- **`kind: tuck_flap`** (built with the trays): a tuck that catches by friction or in a slit, with a provisional tuck profile after the shop's TUCK_123; see [Builder as built](#builder-as-built).
 - **Roadmap kinds** (refused, with "not yet supported", until a reference is reproduced):
   - `glue_flap`: width, taper, mate, inside or outside seam
   - `wing_lock`: a wing that catches in a cavity or slit instead of a base slot
@@ -1294,7 +1294,7 @@ Kinds:
   - The setback and taper start where the mating wall's top is along the flap (its score depth plus the inset), as both DC trays draw them; the flap's top edge stays square.
   - As a stacked layer it moves the wall's innermost surface by its inset (what the fold model measures), or nothing when a rollover traps it.
 - `lock_tab` on a free edge: `tabs` (`{pair: {inset, length}}`, `{centred: length}`, or a list of `{from, offset, length}` and `{centred: length}`; at most 8; faces `<name>` or `<name>_1`, `_2`, ... from the left), `mates: {face, near}`, `depth` (default CAL + IL: through the mate and IL past it, as the shop's DC trays), `shoulder` (default 45 degrees), `slot` (below). A tab is one piece of board with its panel: no crease, no fold; it rides with its panel.
-- `tuck_flap` on a free edge: the shop's tuck profile from TUCK_123 (a `shoulder` of CAL + IL cut along the parent's edge at each end before the tuck's crease, square sides, tip corners rounded 1/2). `catch`: `friction` (default: the fold model finds the face it lands against; its sliding isn't simulated, so it's "final pose only"; landing against nothing warns), `lock` (friction plus TUCK_123's centre lock: the crease cut for 2 in in the middle, bowing CAL + IL into the tuck so a tab stays on the parent), or `slit` (through an engine-made slit in `mates`).
+- `tuck_flap` on a free edge: a provisional tuck profile after TUCK_123, not a reproduction of it: a `shoulder` of CAL + IL cut along the parent's edge at each end before the tuck's crease, square sides, tip corners rounded 1/2, and a depth given as an input. TUCK_123's own script differs in ways that aren't settled: it fixes the tuck's depth, its neighbouring flaps lean 5 degrees off square, and its centre lock may be narrower (we read ±1 in about the centre, 2 in wide; a review read 1 in). Until a TUCK_123 rebuild confirms it, the tuck is the builder's generic rule and its part is flagged not calibrated. `catch`: `friction` (default: the fold model finds the faces it lands against; its sliding isn't simulated, so it's "final pose only"; landing against nothing warns; reaching more than a caliper past those faces, so it would poke through the base or out past the wall's edge, is reported as interfering), `lock` (friction plus a centre lock: the crease cut for 2 in in the middle, bowing CAL + IL into the tuck so a tab stays on the parent), or `slit` (through an engine-made slit in `mates`; its `slot` takes only `clearance`).
 
 Locks and openings (`builder/locks.py`):
 
@@ -1302,12 +1302,13 @@ Locks and openings (`builder/locks.py`):
 - `mates.near` is checked, not trusted: the band must lie nearest that edge of the mate, or the lock is refused naming the edge it's nearest.
 - Crease zone: a slot whose near side comes within IL of the near edge's score runs to the score, splitting the crease (`splits_crease`). A slot that would open onto a cut edge is refused (it would be a notch).
 - Corner radius: the 1/8 in minimum bend radius when that's at most half the slot's width, else square. On 32 B KR a single-thickness slot (CAL + 1/16 = 3/16) is square; on 48 BC KR it rounds.
-- A standard's own opening: `slot: {from: edge, depth, clearance, corners: square, relief}` runs from the near edge's score `depth` into the face (DC_TRAY_2/4's slot from the crease, 2·CAL + IL deep, no clearance) or, on a weave, from the edge across the tab; `relief` adds the hook at a slit's far end (Can_Style_Tray's L-slit). The band must lie inside a standard's slot, or the lock is refused.
+- A standard's own opening: `slot: {from: edge, depth, clearance, corners: square, relief}` (a slot needs `depth` with `from: edge`; the lock is refused without it) runs from the near edge's score `depth` into the face (DC_TRAY_2/4's slot from the crease, 2·CAL + IL deep, no clearance) or, on a weave, from the edge across the tab; `relief` adds the hook at a slit's far end (Can_Style_Tray's L-slit). The band must lie inside a standard's slot, or the lock is refused.
 - After the openings, hinge connectivity is rebuilt: a panel whose creases were all cut away is refused, naming it. Openings that overlap (slots) or meet (slits) on one face are refused.
 - Constraint graph: `lock` (tab → mate), `rest` (a rollover's inner wall on the base, a tuck against what holds it), `stack` (the layer stacks, and each trapped flap between its walls).
 
 Assembly sweep:
 
+- A friction tuck that reaches past what holds it is the one lock result that makes the assembly `interferes` (a warning, as for any interference).
 - Each lock is checked on its own: a tab may meet its mate only inside its opening and only in its final pose. If, while any panel it rides on folds, it meets the mate elsewhere, it "comes in on an arc" and needs board flex (`flex`, a warning, with where and at what angle). Rigid panels can't seat a rollover's tabs (they swing in on an arc about the bridge), so DC trays and the spec's example report `flex`: that's the model being honest, not a fault. A weave or a friction tuck is "final pose only" (`final`, a warning). The pair (lock, mate) is the only contact exception besides the band along each hinge.
 - Parallel panels whose boards touch or have air between them aren't a clash (a trapped flap against an inner wall); the half-caliper rule still catches panels closing onto one plane.
 

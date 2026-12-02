@@ -511,9 +511,12 @@ def _locks_read(part: BuiltPart) -> str:
             where = f"a {fmt_in(round(lk.length, 4))} slit in {lk.mate} {fmt_in(round(lk.from_edge, 4))} in from its {lk.near} edge"
         else:
             where = None
-        status = {"fits": "seats through the motion", "flex": "needs board flex", "final": "final pose only"}.get(
-            lk.status, lk.status
-        )
+        status = {
+            "fits": "seats through the motion",
+            "flex": "needs board flex",
+            "final": "final pose only",
+            "interferes": "interferes: " + lk.note,
+        }.get(lk.status, lk.status)
         if where is None:
             out.append(f"{lk.tab} tucks in against {lk.mate or 'nothing'} ({status})")
         else:

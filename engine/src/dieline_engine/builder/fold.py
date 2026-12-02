@@ -536,6 +536,13 @@ def assemble(st: Structure, placed: dict[str, Placed], board: Any, locks: Any = 
         if lk.status != "fits":
             notes.append(f"{lk.tab}: {lk.note}")
     tail = (" Locks: " + "; ".join(notes) + ".") if notes else ""
+    bad = [lk for lk in locks if lk.status == "interferes"]
+    if bad:
+        return Assembly(
+            "interferes",
+            f"{bad[0].tab} {bad[0].note}." + (tail if len(notes) > 1 else ""),
+            [(lk.tab, lk.mate) for lk in bad],
+        )
     if flex:
         listed = "; ".join(f"{a} and {b}" for a, b in flex[:4]) + (" ..." if len(flex) > 4 else "")
         return Assembly(

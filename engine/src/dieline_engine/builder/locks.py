@@ -56,7 +56,7 @@ class Lock:
     along: float = 0.0  # distance from the near edge's start (its first named end) to the slot's start
     radius: float = 0.0
     splits: bool = False
-    status: str = "fits"  # fits | flex | final | interferes
+    status: str = "fits"  # fits | flex | final | interferes (a friction tuck reaching past what holds it)
     note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -197,6 +197,15 @@ def _into(part, lk, spec, pt, pm, FT, FM, edges, clear) -> None:
     lo_b, hi_b = sorted(((band[0] - line_v) * inward, (band[1] - line_v) * inward))
     u0, u1 = min(us) - clear, max(us) + clear
     mode = spec.get("from", "band")
+    if mode == "edge" and lk.opening == "slit":
+        raise BuilderRefused(
+            f"{lk.tab}'s slit is cut along its landing band; slot.from: edge only applies to a slot (leave it out)"
+        )
+    if mode == "edge" and "depth" not in spec:
+        raise BuilderRefused(
+            f"{lk.tab} goes into {lk.mate}, so slot.from: edge needs depth: how far the slot runs into {lk.mate} "
+            f"from its {lk.near} edge's score (e.g. \"2*CAL + IL\"), or leave from out for the engine's landing band"
+        )
     if lk.opening == "slit":
         dist = (lo_b + hi_b) / 2
         lk.poly = [_pt(u, v, u0, line_v + inward * dist), _pt(u, v, u1, line_v + inward * dist)]
