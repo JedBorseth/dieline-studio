@@ -88,16 +88,18 @@ PROMPT = """
 set_overrides (or overrides on create_box / update_part) changes a standard \
 box's own structure, one named face at a time: flap_depth, flap_profile \
 (rounded tip corners or tapered sides), remove_flap, and cut_down (straight, \
-or u_cut for a display opening with shoulders). They work on reg-glio-nx, \
-reg-gli-ext, hsc-gl and tube-glued (a tube has no flaps, so only cut_down), \
-and on any other slotted style list_faces shows with body panels and flaps.
+or u_cut for a display opening with shoulders). They work on the slotted \
+styles: reg-glio-nx, reg-gli-ext, hsc-gl, tube-glued (no flaps, so only \
+cut_down), reg-taped, rsc-gs-nx and reg-gli-ext-2pc. Telescope trays and lids \
+and panel-builder parts don't take overrides (change a builder part's \
+structure with build_part instead).
 - Name faces from list_faces, never lines or coordinates. "Cut the front down \
 3 inches" needs the face: ask which panel is the front if the user didn't say. \
 remaining_height is the panel's height from its bottom score after the cut.
 - flap_depth and flap_profile combine on one flap. Anything else on the same \
 face conflicts (cut_down removes its panel's top flap) and is refused, naming \
 the override it conflicts with: change or remove that one instead.
-- Cutting P4 down trims the glue lug (on reg-gli-ext it also drops the upper \
+- Cutting down the panel the glue lug hangs on (P4; P2 on reg-gli-ext-2pc) trims the glue lug (on reg-gli-ext it also drops the upper \
 lug extension); cutting P1 down, or removing P1's top flap on reg-gli-ext, \
 leaves the lug with nothing to land on, which the checks warn about.
 - Features and artwork measured from an edge an override removed or changed \

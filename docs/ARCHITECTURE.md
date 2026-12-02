@@ -16,7 +16,7 @@ How the app is put together. For the reasons behind it see [CONTEXT.md](CONTEXT.
 │  Tauri shell (app/src-tauri/src/engine.rs)                                  │
 │                           │ JSON-RPC lines on stdin/stdout                  │
 │  Python sidecar: dieline-engine (engine/)                                   │
-│    rpc.py ─ designs ─ styles/ ─ builder/ ─ overrides ─ features ─ artwork ─ cf2/dxf
+│    rpc.py ─ designs ─ styles/ builder/ overrides features artwork ─ cf2/dxf │
 │       └─ agent.py ── HTTPS ──► OpenRouter (user's API key) ──► model provider│
 └─────────────────────────────────────────────────────────────────────────────┘
 ```

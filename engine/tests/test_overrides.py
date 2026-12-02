@@ -656,3 +656,82 @@ def test_the_catalog_lists_the_overrides_provisional_limits():
     assert "1/2 in" in cat["provisional"]["min_remaining"] and "U-cut" in cat["provisional"]["u_corner"]
     p = payload([{"kind": "cut_down", "face": "P2", "cut_by": 20}])
     assert "provisional" in p["overrides"][0]["reason"]
+
+
+# ------------------------------------------------------------------ the other slotted standards, telescopes and builder parts
+
+
+@pytest.mark.parametrize("style", ["reg-taped", "rsc-gs-nx", "reg-gli-ext-2pc"])
+def test_overrides_come_free_on_the_other_slotted_standards(style):
+    fm = build(style=style).faces
+    bodies = [f for f in fm.selectors["body_panels"]]
+    flap = next(f.id for f in fm.faces.values() if f.kind == "flap")
+    sets = [[{"kind": "cut_down", "face": b, "cut_by": 2}] for b in bodies]
+    sets += [
+        [{"kind": "cut_down", "face": a, "cut_by": 2}, {"kind": "cut_down", "face": b, "cut_by": 3}]
+        for a, b in zip(bodies, bodies[1:])
+    ]
+    sets += [
+        [{"kind": "cut_down", "face": bodies[-1], "cut_by": 2, "mode": "u_cut", "shoulder": 1}],
+        [
+            {"kind": "flap_depth", "face": flap, "depth": 2},
+            {"kind": "flap_profile", "face": flap, "profile": "rounded", "radius": "1/2"},
+        ],
+        [{"kind": "remove_flap", "face": flap}],
+    ]
+    for ovs in sets:
+        p = payload(ovs, style=style)
+        assert all(o["status"] == "ok" for o in p["overrides"]), (style, ovs)
+        assert validate(build(ovs, style=style)).ok, (style, ovs)
+        assert not [c for c in p["checks"] if c["status"] == "fail"], (style, ovs)
+
+
+def test_a_taped_box_cuts_down_to_either_free_edge_and_has_no_lug_to_trim():
+    d = build([{"kind": "cut_down", "face": "P4", "cut_by": 2}], style="reg-taped")
+    p4 = d.faces.faces["P4"]
+    free = p4.to_flat(p4.lines["free_edge"].start)[0]
+    top = p4.to_flat((0.0, p4.height))[1]
+    # The free edge runs straight up to the new top: no spike back up to the old one.
+    assert max(
+        max(s.start[1], s.end[1]) for s in outline(d) if s.start[0] == s.end[0] == pytest.approx(free)
+    ) == pytest.approx(top)
+    c = checks(payload([{"kind": "cut_down", "face": "P4", "cut_by": 2}], style="reg-taped"))
+    assert c["glue_lug"]["status"] == "not_applicable"
+
+
+def test_the_two_piece_half_blank_trims_the_lug_on_the_panel_it_hangs_on():
+    lug_panel = build(style="reg-gli-ext-2pc").faces.faces["glue_lug"].parent
+    d = build([{"kind": "cut_down", "face": lug_panel, "cut_by": 2}], style="reg-gli-ext-2pc")
+    assert d.faces.faces["glue_lug"].height == pytest.approx(d.faces.faces[lug_panel].height)
+    assert "glue_lug_ext_top" not in d.faces.faces and validate(d).ok
+
+
+@pytest.mark.parametrize("style", ["tel-body-side-sl", "tel-lid-side-sl"])
+def test_telescope_parts_refuse_overrides_with_the_reason(style):
+    fm = build(style=style).faces
+    wall = next(f for f in fm.selectors["body_panels"])
+    p = payload([{"kind": "cut_down", "face": wall, "cut_by": 1}], style=style)
+    assert p["overrides"][0]["status"] == "stale" and "slotted styles" in p["overrides"][0]["reason"]
+    state = new_design(params(style=style))
+    ag_state, _, touched = set_overrides(state, "p1", [{"kind": "cut_down", "face": wall, "cut_by": 1}], None)
+    from dieline_engine.designstore import refuse_stale_overrides
+
+    with pytest.raises(ValueError, match="slotted styles"):
+        refuse_stale_overrides(DesignStore().payload(ag_state), "p1", touched)
+
+
+def test_builder_parts_take_no_overrides():
+    from dieline_engine.builder import BuilderParams
+    from dieline_engine.designstore import with_overrides
+
+    structure = {
+        "units": "in",
+        "flute": "y",
+        "dims": {"L": 12, "W": 8, "D": 3},
+        "root": {"name": "base", "w": "L", "h": "W", "dims": "inside"},
+        "attach": [{"to": "base", "edge": "back", "name": "wall_back", "depth": "D"}],
+    }
+    bp = BuilderParams(board="32 B KR", structure=structure)
+    assert "overrides" not in designs.create_box(bp)  # builder parts build exactly as before
+    with pytest.raises(ValueError, match="standard box parts only"):
+        with_overrides(bp, [{"kind": "remove_flap", "face": "wall_back"}], None)

@@ -276,6 +276,33 @@ def body_panels(fm: FaceMap) -> list[str]:
     return [f for f in fm.selectors.get("body_panels", []) if f in fm.faces]
 
 
+def slotted_row(fm: FaceMap) -> str | None:
+    """Why this part isn't a slotted row overrides can change, or None when it is: body panels P1, P2,
+    ... side by side on the flat blank, sharing one top and one bottom, with their flaps on them (each
+    flap a rectangle hinged on its panel). A telescope tray or a builder part is walls round a base."""
+    from .faces import Face  # noqa: PLC0415, F401
+
+    bodies = body_panels(fm)
+    why = "overrides work on slotted styles (body panels P1, P2, ... in a row with flaps); this part isn't one"
+    if not bodies or not all(len(b) > 1 and b[0] == "P" and b[1:].isdigit() for b in bodies):
+        return why
+    faces = [fm.faces[b] for b in bodies]
+    f0 = faces[0]
+    if any(abs(f.x_axis[1]) > 1e-9 or abs(f.y_axis[0]) > 1e-9 or f.y_axis != f0.y_axis for f in faces):
+        return why
+    tops = {round(f.to_flat((0.0, f.height))[1], 6) for f in faces}
+    bottoms = {round(f.to_flat((0.0, 0.0))[1], 6) for f in faces}
+    if len(tops) != 1 or len(bottoms) != 1:
+        return why
+    spans = sorted((min(x for x, _ in f.corners_flat()), max(x for x, _ in f.corners_flat())) for f in faces)
+    if any(abs(a[1] - b[0]) > 1e-6 for a, b in zip(spans, spans[1:])):
+        return why
+    for f in fm.faces.values():
+        if f.kind == "flap" and (f.panel not in bodies or not f.id.rsplit("_", 1)[-1].startswith("P") or f.end is None):
+            return why
+    return None
+
+
 def top_flap(fm: FaceMap, panel: str) -> str | None:
     """The flap on a body panel's top on the folded box (an HSC tray's top is its open edge: none)."""
     for f in fm.faces.values():
@@ -611,8 +638,11 @@ def apply(d: Dieline, overrides: list[dict[str, Any]], params: Any, board: Any) 
 
     # 1. Resolve each override against the unmodified standard. One that can't apply is stale.
     flap_kinds = {"flap_depth", "flap_profile", "remove_flap"}
+    not_slotted = slotted_row(fm)
     for r in recs:
         try:
+            if not_slotted:
+                raise OverrideError(f"{r.id}: {not_slotted}")
             f = fm.faces.get(r.face)
             if r.kind in flap_kinds:
                 if f is None or f.kind != "flap":
@@ -888,9 +918,17 @@ def _build(d: Dieline, fm: FaceMap, live: list[Rec], board: Any) -> None:
         T = top_of(f0.to_flat((0.0, f0.height)))
         B = top_of(f0.to_flat((0.0, 0.0)))
         order = sorted(bodies, key=lambda p: span[p][0])
-        p1_free = None
-        if "P1" in fm.faces and "free_edge" in fm.faces["P1"].lines:
-            p1_free = fm.faces["P1"].to_flat(fm.faces["P1"].lines["free_edge"].start)[0]
+        # The blank's free edges: P1's, and on a taped (butt-joint) style P4's too.
+        free_xs = [
+            fm.faces[pid].to_flat(fm.faces[pid].lines[side].start)[0]
+            for pid in bodies
+            for side in ("left", "right")
+            if fm.faces[pid].lines[side].kind == "free_edge"
+        ]
+
+        def free_at(x: float) -> bool:
+            return any(abs(x - fx) <= 1e-6 for fx in free_xs)
+
         lug_x = None  # (glue score x, free end x)
         if lug is not None:
             gx = lug.to_flat(lug.lines["glue_score"].start)[0]
@@ -935,9 +973,10 @@ def _build(d: Dieline, fm: FaceMap, live: list[Rec], board: Any) -> None:
             first, last = cuts[g[0]], cuts[g[-1]]
 
             def lug_end(r: Rec) -> bool:
-                return lug_x is not None and r.spec["mode"] == "straight" and r.face == "P4"
+                # The panel the glue lug hangs on (P4; P2 on a two-piece half-blank).
+                return lug_x is not None and r.spec["mode"] == "straight" and lug is not None and r.face == lug.parent
 
-            if p1_free is not None and abs(xl - p1_free) <= 1e-6 and first.spec["mode"] == "straight":
+            if free_at(xl) and first.spec["mode"] == "straight":
                 start = elems[0][1]
             elif lug_x is not None and abs(xl - lug_x[0]) <= 1e-6 and lug_end(first):
                 lvl = T - first.values["cut_by"]
@@ -948,7 +987,7 @@ def _build(d: Dieline, fm: FaceMap, live: list[Rec], board: Any) -> None:
                 lug_trim = lvl
             else:
                 start = pt(xl, T)
-            if p1_free is not None and abs(xr - p1_free) <= 1e-6 and last.spec["mode"] == "straight":
+            if free_at(xr) and last.spec["mode"] == "straight":
                 end = elems[-1][1]
             elif lug_x is not None and abs(xr - lug_x[0]) <= 1e-6 and lug_end(last):
                 lvl = T - last.values["cut_by"]
@@ -974,7 +1013,7 @@ def _build(d: Dieline, fm: FaceMap, live: list[Rec], board: Any) -> None:
             if "glue_lug_ext_top" in fm.faces:
                 removed_faces.append("glue_lug_ext_top")
                 removed_hinges.add(fm.faces["glue_lug_ext_top"].hinge or "")
-                cuts["P4"].removes.append("glue_lug_ext_top")
+                cuts[lug.parent or "P4"].removes.append("glue_lug_ext_top")
             _trim_lug(fm, lug, lug_trim - B, GLUE_TAPER, HALF_SLOT)
 
         # Vertical scores: each runs up to the lower of its two panels' levels at that score.
@@ -1358,17 +1397,18 @@ def check_overrides(d: Dieline) -> list[Any]:
     # --- the glue lug
     cut = {r.face: r for r in live if r.kind == "cut_down"}
     lug = fm.faces.get("glue_lug")
-    lug_touched = "P4" in cut or "P1" in cut or any(r.kind == "remove_flap" and r.face == "top_flap_P1" for r in live)
+    lp = lug.parent if lug is not None and lug.parent else "P4"  # the panel the lug hangs on
+    lug_touched = lp in cut or "P1" in cut or any(r.kind == "remove_flap" and r.face == "top_flap_P1" for r in live)
     if lug_touched and lug is None:
         out.append(CheckResult("glue_lug", "not_applicable", "this part has no glue lug", "fold"))
     elif lug_touched and lug is not None:
-        if "P4" in cut and cut["P4"].spec["mode"] == "straight":
+        if lp in cut and cut[lp].spec["mode"] == "straight":
             if lug.height < MIN_LUG_IN - TOL:
                 out.append(
                     CheckResult(
                         "glue_lug_length",
                         "warn",
-                        f"the glue lug is only {_fmt(lug.height)} in long after cutting down P4 ({cut['P4'].id}); "
+                        f"the glue lug is only {_fmt(lug.height)} in long after cutting down {lp} ({cut[lp].id}); "
                         "under 2 in it may not hold",
                         "fold",
                     )
