@@ -42,6 +42,13 @@ ROLLOVER_TRAY = {
 }  # fmt: skip
 
 
+def _second_claim():
+    """The reference tray with a second dust flap at the back-left corner (wall_back's right, seen from outside)."""
+    s = copy.deepcopy(ROLLOVER_TRAY)
+    s["attach"].append({"to": "wall_back", "edge": "right", "name": "dust_x", "kind": "dust_flap", "length": 2})
+    return s
+
+
 def part(structure=None, board="32 B KR", **kw):
     if structure is not None:
         kw["structure"] = structure
@@ -59,14 +66,32 @@ def creases(d):
 # ------------------------------------------------------------------ refusals
 
 
-def test_the_reference_rollover_tray_parses_but_its_kinds_are_not_yet_supported():
-    with pytest.raises(BuilderRefused, match="'rollover' is not yet supported.*Supported kinds: panel"):
-        made(ROLLOVER_TRAY)
-    for kind in ("dust_flap", "lock_tab", "glue_flap", "wing_lock", "tuck_flap"):
-        s = copy.deepcopy(TRAY)
-        s["attach"].append({"to": "wall_back", "edge": "free", "name": "x", "kind": kind, "depth": 1})
-        with pytest.raises(BuilderRefused, match=f"'{kind}' is not yet supported"):
-            made(s)
+def test_the_reference_rollover_tray_validates():
+    """The spec's 12 x 8 x 3 rollover tray builds, passes topology, and the fold model measures it as asked."""
+    p = part(ROLLOVER_TRAY)
+    d, bp = built(p)
+    assert validate(d).ok
+    c = {x.id: x for x in checks_for(p)}
+    assert c["builder_measure"].status == "pass"
+    by = {(a.panel, a.dim): a for a in bp.allowances}
+    b = get_board("32 B KR")
+    # Generic rules: IL per fold; across the base the inner wall sits where the bridge puts it.
+    assert math.isclose(by[("base", "w")].score, 12 + 2 * b.il)
+    assert math.isclose(by[("base", "h")].score, 8 + b.il + (2 * b.cal - 2 * b.il + b.il + b.og))
+    assert math.isclose(by[("wall_back", "depth")].score, 3 + 2 * b.il)
+    assert math.isclose(bp.st.nodes["roll_back_bridge"].depth, 2 * b.cal)  # itself + one trapped layer
+    assert math.isclose(bp.st.nodes["roll_back"].depth, bp.st.nodes["wall_back"].depth - b.il)  # rests on the base
+    assert {lk.tab for lk in bp.locks} == {"locks_back_1", "locks_back_2"}
+    for lk in bp.locks:
+        assert lk.mate == "base" and lk.opening == "slot" and lk.near == "back"
+        assert math.isclose(lk.width, b.cal + 2 / 32) and math.isclose(lk.length, 2 + 2 / 32)
+    assert {o.kind for o in d.ops.values() if o.id.startswith("slot_")} == {"hole"}
+    kinds = {x.kind for x in bp.constraints}
+    assert {"lock", "rest", "stack"} <= kinds
+    assert bp.assembly.status in ("fits", "flex") and c["builder_rollover"].status == "pass"
+    from dieline_engine.builder import read_back
+
+    assert "locks_back_1 into a 3/16 x 2 1/16 slot in base 0.1562 in from its back edge" in read_back(p)
 
 
 @pytest.mark.parametrize(
@@ -82,7 +107,7 @@ def test_the_reference_rollover_tray_parses_but_its_kinds_are_not_yet_supported(
         (lambda s: s["attach"][1].update(name="wall_front"), "declared twice.*one parent"),
         (lambda s: s["attach"][0].update(depth="L * W"), "multiplies lengths"),
         (lambda s: s["attach"][0].update(depth="D - 4"), "must be above zero"),
-        (lambda s: s["attach"][0].update(profile="tuck"), "tuck profile is not yet supported"),
+        (lambda s: s["attach"][0].update(profile="tuck"), "a tuck isn.t a profile.*tuck_flap"),
         (lambda s: s["attach"][0].update(span={"from": "left", "offset": 11, "length": 4}), "runs past the end"),
         (lambda s: s.update(sequence=["wall_left", "wall_left"]), "more than once"),
         (lambda s: s.update(corners=[{"between": ["wall_back", "wall_left"], "type": "slot"}]), "relief or none"),
@@ -428,7 +453,7 @@ def test_the_store_builds_replaces_and_links_builder_parts():
     fit = next(c for c in out["design_checks"] if c["id"].startswith("fit"))
     assert fit["status"] == "warn" and "loose (2 1/8 in clearance) along the length" in fit["message"]
     with pytest.raises(BuilderRefused):
-        store.mutate("s", lambda c: update_part(c, "p1", part(ROLLOVER_TRAY)))
+        store.mutate("s", lambda c: update_part(c, "p1", part(_second_claim())))
     assert store.current("s").revision == 4  # the refused change left the previous revision
 
 
@@ -467,8 +492,13 @@ def test_build_part_through_the_agent(tmp_path):
     taller["dims"]["D"] = 4
     out = ag._dispatch(t, "build_part", {"structure": taller, "action": "replace_part", "part": "tray"}, "c5")
     assert out["part"] == "p2" and out["features"][0]["status"] == "ok"  # kept and placed again
-    with pytest.raises(ValueError, match="refused, nothing changed: kind 'rollover' is not yet supported"):
-        ag._dispatch(t, "build_part", {"structure": ROLLOVER_TRAY, "action": "replace_part", "part": "p2"}, "c6")
+    with pytest.raises(ValueError, match="refused, nothing changed: base's back-left corner already has a dust flap"):
+        ag._dispatch(t, "build_part", {"structure": _second_claim(), "action": "replace_part", "part": "p2"}, "c6")
+    out = ag._dispatch(t, "build_part", {"structure": ROLLOVER_TRAY, "action": "replace_part", "part": "p2"}, "c6b")
+    assert (
+        out["read_back"].startswith("tray, folds in order")
+        and "locks_back_1 into a 3/16 x 2 1/16 slot" in out["read_back"]
+    )
     with pytest.raises(ValueError, match="build_part"):
         ag._dispatch(t, "update_part", {"part": "p2", "length": 3}, "c7")
     out = ag._dispatch(t, "update_part", {"part": "p2", "quantity": 3}, "c8")
@@ -479,14 +509,7 @@ def test_build_part_through_the_agent(tmp_path):
         ag._dispatch(t, "build_part", {"action": "add"}, "c10")
     cat = designs.catalog()["builder"]
     assert {p["id"] for p in cat["presets"]} >= {"pad", "layer_pad", "five_panel_wrap", "5pw"}
-    assert {k["kind"] for k in cat["kinds"]["not_yet_supported"]} == {
-        "rollover",
-        "dust_flap",
-        "lock_tab",
-        "glue_flap",
-        "wing_lock",
-        "tuck_flap",
-    }
+    assert {"rollover", "dust_flap", "lock_tab", "tuck_flap"} <= {k["kind"] for k in cat["kinds"]["supported"]}
 
 
 def test_5pw_keeps_the_standards_length_check():

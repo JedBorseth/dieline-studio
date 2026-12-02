@@ -147,6 +147,9 @@ class Structure:
     resolved: dict[str, Any]  # every expression as given and its value in the part's units
     names: dict[str, float]  # the expression names (L, W, D, params) in the part's units
     raw: dict[str, Any]
+    # Each attachment's name and the faces it made, in order (a rollover makes its bridge and inner wall,
+    # a pair of lock tabs two tabs). A sequence or a mate may name the attachment.
+    attachments: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def root(self) -> Node:

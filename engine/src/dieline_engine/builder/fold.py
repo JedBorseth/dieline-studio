@@ -132,7 +132,8 @@ class FoldModel:
             self.angles.update(angles)
         self.rank = {name: i for i, name in enumerate(st.sequence)}
         self.rank[st.root.name] = -1
-        self.polys = {name: g.sample(p.path, 4) for name, p in placed.items()}
+        # Convex outlines for the 3D tests (a dust flap's setback notch is far smaller than the contact band).
+        self.polys = {name: _convex(g.sample(p.path, 4)) for name, p in placed.items()}
         self.frames: dict[str, Frame3] = {}
         self._build()
 
@@ -358,6 +359,10 @@ class FoldModel:
         return na.parent == b or nb.parent == a
 
 
+def _convex(pts: list[Pt]) -> list[Pt]:
+    return pts if g.is_convex(pts) else g.hull(pts)
+
+
 def _ys_at(poly: list[Pt], x: float) -> list[float]:
     out = []
     for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
@@ -391,7 +396,7 @@ def _overlap(m: FoldModel, a: str, b: str) -> bool:
 
 @dataclass(slots=True)
 class Assembly:
-    status: str  # fits | interferes | flex | none
+    status: str  # fits | interferes | flex | final (final pose only) | none
     message: str
     pairs: list[tuple[str, str]] = field(default_factory=list)
 
@@ -425,7 +430,11 @@ def interferes(m: FoldModel, a: str, b: str) -> str | None:
     A, B = m.frames[a], m.frames[b]
     band = 2 * m.cal + m.il
     if abs(abs(v_dot(A.n, B.n)) - 1) <= 1e-6:
-        if abs(v_dot(v_sub(B.o, A.o), A.n)) >= 0.5 * m.cal:
+        off = v_dot(v_sub(B.o, A.o), A.n)
+        b_lo, b_hi = (off - m.skin, off) if v_dot(A.n, B.n) > 0 else (off, off + m.skin)
+        if min(0.0, b_hi) - max(-m.skin, b_lo) <= 1e-6:
+            return None  # their boards touch or have air between them
+        if abs(off) >= 0.5 * m.cal - 1e-9:
             return None
         pb = [A.local(q) for q in m.poly3(b)]
         return "flex" if g.convex_overlap(m.polys[a], pb, tol=band) else None
@@ -455,14 +464,29 @@ def interferes(m: FoldModel, a: str, b: str) -> str | None:
     return None
 
 
-def assemble(st: Structure, placed: dict[str, Placed], board: Any) -> Assembly:
-    """Fold in sequence order, each panel swept from flat in 10 degree steps."""
+def assemble(st: Structure, placed: dict[str, Placed], board: Any, locks: Any = ()) -> Assembly:
+    """Fold in sequence order, each panel swept from flat in 10 degree steps. Locks (locks.Lock) are
+    checked on their own: a tab may only meet its mate inside its opening, and only in its final pose (else
+    it comes in on an arc and needs flex); a weave or a friction tuck is checked in its final pose only.
+    Contact between a lock and its mate is the only exception besides the band along each hinge."""
+    from .locks import motion  # noqa: PLC0415
+
     folded = [n for n in st.sequence if st.nodes[n].fold]
     if not folded:
         return Assembly("none", "no folds")
     targets = {n.name: n.angle for n in st.nodes.values() if not n.is_root}
+    exempt = {frozenset((lk.tab, lk.mate)) for lk in locks if lk.mate}
     done: set[str] = set()
     flex: list[tuple[str, str]] = []
+    rank = {n: i for i, n in enumerate(folded)}
+    seating = {}
+    for lk in locks:
+        anc, cur = [], st.nodes[lk.tab]
+        while cur.parent is not None:
+            if cur.fold:
+                anc.append(cur.name)
+            cur = st.nodes[cur.parent]
+        seating[lk.tab] = max(anc, key=lambda a: rank.get(a, -1)) if anc else None
     for name in folded:
         m0 = FoldModel(st, placed, board, {k: (v if k in done else 0.0) for k, v in targets.items()})
         moving = m0.subtree(name)
@@ -475,7 +499,7 @@ def assemble(st: Structure, placed: dict[str, Placed], board: Any) -> Assembly:
             m = FoldModel(st, placed, board, angles)
             for a in moving:
                 for b in m.frames:
-                    if b in moving or m._related(a, b):
+                    if b in moving or m._related(a, b) or frozenset((a, b)) in exempt:
                         continue
                     hit = interferes(m, a, b)
                     if hit == "cross":
@@ -488,15 +512,51 @@ def assemble(st: Structure, placed: dict[str, Placed], board: Any) -> Assembly:
                         pair = tuple(sorted((a, b)))
                         if pair not in flex:
                             flex.append(pair)  # type: ignore[arg-type]
+            for lk in locks:
+                if lk.kind not in ("into", "tuck") or lk.opening == "none" or lk.status != "fits":
+                    continue
+                if lk.tab not in moving or lk.mate in moving:
+                    continue
+                if lk.mate != st.root.name and lk.mate not in done:
+                    continue
+                if name == seating.get(lk.tab) and k == steps:
+                    continue  # its final pose: in its opening by construction
+                why = motion(m, lk, m.polys[lk.mate], 1e-3)
+                if why:
+                    lk.status = "flex"
+                    lk.note = (
+                        f"{why} while {name} folds through {angle:.0f} degrees: it comes in on an arc, so seating "
+                        "it needs the board to flex"
+                    )
         done.add(name)
+    notes = []
+    for lk in locks:
+        if lk.kind == "through":
+            lk.status, lk.note = "final", "a weave through its mate: only its final pose is checked"
+        if lk.status != "fits":
+            notes.append(f"{lk.tab}: {lk.note}")
+    tail = (" Locks: " + "; ".join(notes) + ".") if notes else ""
+    bad = [lk for lk in locks if lk.status == "interferes"]
+    if bad:
+        return Assembly(
+            "interferes",
+            f"{bad[0].tab} {bad[0].note}." + (tail if len(notes) > 1 else ""),
+            [(lk.tab, lk.mate) for lk in bad],
+        )
     if flex:
         listed = "; ".join(f"{a} and {b}" for a, b in flex[:4]) + (" ..." if len(flex) > 4 else "")
         return Assembly(
             "flex",
             f"these panels close onto the same plane over each other: {listed}. Folding them needs board flex "
-            "the model doesn't simulate",
+            "the model doesn't simulate." + tail,
             list(flex),
         )
+    if any(lk.status == "flex" for lk in locks):
+        return Assembly("flex", f"fits through the motion except for the locks.{tail}")
+    if any(lk.status == "final" for lk in locks):
+        return Assembly("final", f"final pose only: {len(folded)} folds swept, but not every lock's motion.{tail}")
+    locked = f", {len(locks)} lock{'s' if len(locks) > 1 else ''} seated" if locks else ""
     return Assembly(
-        "fits", f"fits through the motion: {len(folded)} folds in sequence, checked every {STEP_DEG:.0f} degrees"
+        "fits",
+        f"fits through the motion: {len(folded)} folds in sequence, checked every {STEP_DEG:.0f} degrees{locked}",
     )

@@ -124,7 +124,7 @@ def build(flat: Flat, model: FoldModel, d: Any) -> BuilderFaceMap:
                     "right": ("right_edge", side_kind("right")),
                 },
             )
-            f.parent, f.hinge = n.parent, f"hinge_{name}"
+            f.parent, f.hinge = n.parent, (None if n.extra.get("seam") == "none" else f"hinge_{name}")
             left = _box_side(model, name, (0.0, p.height / 2))
             right = _box_side(model, name, (p.width, p.height / 2))
             fold = f"{n.fold.replace('_', ' ')} {n.angle:g} deg" if n.fold else "flat"
@@ -167,6 +167,23 @@ def build(flat: Flat, model: FoldModel, d: Any) -> BuilderFaceMap:
         if pa and pb:
             pairs.append((pa, pb))
     fm.pairs = pairs
-    fm.sequence = [x for x in model.st.sequence if x in faces and model.st.nodes[x].fold]
+    fm.sequence = _steps(model.st, faces)
     attach_edges(fm, d)
     return fm
+
+
+def _steps(st: Any, faces: dict[str, Any]) -> list[str | list[str]]:
+    """The folding order for the fold preview: a rollover's bridge and inner wall roll over as one step."""
+    out: list[str | list[str]] = []
+    seen: set[str] = set()
+    for x in st.sequence:
+        if x in seen or x not in faces or not st.nodes[x].fold:
+            continue
+        group = [f for f in st.attachments.get(st.nodes[x].attachment, [x]) if f in faces and st.nodes[f].fold]
+        if st.nodes[x].kind == "rollover" and len(group) > 1:
+            out.append(group)
+            seen.update(group)
+        else:
+            out.append(x)
+            seen.add(x)
+    return out

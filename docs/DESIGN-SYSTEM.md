@@ -1,6 +1,6 @@
 # Design system: features, partitions, the panel builder and artwork
 
-Status: spec, revision 5 (2026-11-25), after four rounds of Sol 6.2 and Gemini Neon review. Phases 1 (foundations), 2 (features on standards), 3 (partitions) and 4 (artwork) are built, and so are phase 5 steps 1 and 2 (the builder core, pads and wraps) and step 4 (overrides on standards); see [Phase 2 as built](#phase-2-as-built), [Partitions as built](#partitions-as-built), [Artwork as built](#artwork-as-built), [Builder as built](#builder-as-built) and [Overrides as built](#overrides-as-built) for the readings taken where this spec left a choice. For the reasons behind the engine see [CONTEXT.md](CONTEXT.md), for the code see [ARCHITECTURE.md](ARCHITECTURE.md).
+Status: spec, revision 5 (2026-11-25), after four rounds of Sol 6.2 and Gemini Neon review. Phases 1 (foundations), 2 (features on standards), 3 (partitions) and 4 (artwork) are built, and so are phase 5 steps 1 to 4 (the builder core, pads and wraps, trays, overrides on standards); see [Phase 2 as built](#phase-2-as-built), [Partitions as built](#partitions-as-built), [Artwork as built](#artwork-as-built), [Builder as built](#builder-as-built) and [Overrides as built](#overrides-as-built) for the readings taken where this spec left a choice. For the reasons behind the engine see [CONTEXT.md](CONTEXT.md), for the code see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Today the app draws four R&L standards and nothing else. Designers also need handholes, vents, extra scores, partitions, pads, inserts, trays, wraps and one-off changes to a standard. About half of this year's R&L designs were drawn by hand rather than from a standard, so this is most of the work.
 
@@ -620,9 +620,10 @@ What the structure can say:
 - **Corners** between neighbouring attachments: `slot(width)`, `relief(V | radius)`, `mitre` or `none`. Wrap spines default to a 3/8 inter-flap slot.
 - **Wrap chains:** a run of parallel hinges, such as a folder or a 5-panel wrap, is one chain of panels with their widths. Each panel's allowance counts the layers it wraps, so outer panels grow by one thickness per layer inside them.
 - **`sequence`:** the folding order. It's required for parts with locks.
+- **`kind: tuck_flap`** (built with the trays): a tuck that catches by friction or in a slit, with a provisional tuck profile after the shop's TUCK_123; see [Builder as built](#builder-as-built).
 - **Roadmap kinds** (refused, with "not yet supported", until a reference is reproduced):
   - `glue_flap`: width, taper, mate, inside or outside seam
-  - `wing_lock` and `tuck_flap`: a wing or tuck that catches in a cavity or slit instead of a base slot
+  - `wing_lock`: a wing that catches in a cavity or slit instead of a base slot
 
 ### Allowance policy
 
@@ -1048,7 +1049,7 @@ If regenerating fails, the as-exported snapshot is still viewable.
 5. **Panel builder**
    1. pads and inserts (no folds) (built 2026-12-02)
    2. wraps and folders (wrap chains with layer stacks), checked against a scored wrap reference (built 2026-12-02, against the 5PW standard's formulas; a real 5PW export is still to compare)
-   3. trays: rollovers, dust flaps, lock tabs, the assembly sweep. Checked against `DC_TRAY_2_ROLLOVERS` before it's offered.
+   3. trays: rollovers, dust flaps, lock tabs, the assembly sweep. Checked against `DC_TRAY_2_ROLLOVERS` before it's offered. (built 2026-12-02, against the DC_TRAY_2_ROLLOVERS formulas and a real sample-table export)
    4. overrides on standards (built 2026-12-02; see [Overrides as built](#overrides-as-built))
    5. `glue_flap`, then `wing_lock`, each against a reference (`MEATBOX_WL_DF_1SL`)
 6. **Calibration:** compare partitions and each builder pattern with real R&L designs, and replace the provisional values.
@@ -1205,7 +1206,7 @@ A visualisation of the fold model, so a designer (and the agent) can see the box
 
 ## Builder as built
 
-Phase 5 steps 1 and 2: the builder core, pads and wraps. The code is `engine/src/dieline_engine/builder/` (see [ARCHITECTURE.md](ARCHITECTURE.md)). Where this spec left a choice open, it took the safer reading:
+Phase 5 steps 1 to 3: the builder core, pads and wraps, and trays. The code is `engine/src/dieline_engine/builder/` (see [ARCHITECTURE.md](ARCHITECTURE.md)). Where this spec left a choice open, it took the safer reading:
 
 **Structure**
 
@@ -1213,9 +1214,9 @@ Phase 5 steps 1 and 2: the builder core, pads and wraps. The code is `engine/src
 - An attachment's `dims` overrides the root's for that panel. Spans (`centred`, `from`) are score lengths along the parent's flat edge, measured from a named end: on the root's front and back edges `left` and `right`, on its left and right edges `front` and `back`, on a panel's free edge `left` and `right`, on its side edges `hinge` and `free`.
 - `chains` is shorthand: each panel on the previous one's free edge, full span. Its panels are ordinary attachments afterwards, tagged with the chain's name.
 - A panel's `left` and `right` are as seen from outside with its free edge up, so a panel on the base's back edge has its left on the box's right. The face map and the read-back say which box side every edge lands on, from the fold model.
-- `profile` is `square`, `{tapered: deg}` or `{tapered: [left, right]}` (each side leans in, 0 to 80 degrees), or `{rounded: r}`. A tuck profile is refused as not yet supported. An attachment that would reach a rounded corner (its hinge meeting the curve tangentially) is refused.
-- Every kind of the reference rollover tray parses. `panel` is built; `rollover`, `dust_flap`, `lock_tab`, `glue_flap`, `wing_lock` and `tuck_flap` are refused as "not yet supported", naming what each is. A kind is one module in `builder/kinds/` that registers itself, with hooks for its fields, the faces it makes, extra allowance terms, extra operations and constraints after layout, and its checks.
-- `sequence` is optional for the kinds built so far (none locks). Panels it doesn't name fold after the ones it does, nearer the root first.
+- `profile` is `square`, `{tapered: deg}` or `{tapered: [left, right]}` (each side leans in, 0 to 80 degrees), or `{rounded: r}`. A tuck is a kind (`tuck_flap`), not a profile; `profile: tuck` says so. An attachment that would reach a rounded corner (its hinge meeting the curve tangentially) is refused.
+- Built kinds: `panel`, `rollover`, `dust_flap`, `lock_tab` and `tuck_flap` (see Trays below); `glue_flap` and `wing_lock` are refused as "not yet supported", naming what each is. A kind is one module in `builder/kinds/` that registers itself, with hooks for its fields, the faces it makes, extra allowance terms, the thickness it adds as a stacked layer, a last say on a size's score, a step before each layout (hinge insets and extensions, computed outlines), changes to the flat outlines, extra operations and constraints after layout, and its checks.
+- `sequence` is required for a part with lock tabs; otherwise optional. Panels it doesn't name fold after the ones it does, nearer the root first. Naming an attachment that makes several faces (a rollover, a pair of tabs) names them all, in the order it made them.
 - Refused: two declarations of one name (a second parent), a loop of parents, a span past its edge, overlapping spans on one edge (naming both), panels that overlap in the flat blank (naming both), a hinge cut away entirely by corners, a free end that comes to a point, more than 40 panels. Flat overlaps are checked before anything else about the corners, so the refusal names the real cause: flaps on the sides of two perpendicular walls always overlap in the flat, whatever their depth, and the message says to put end flaps on one pair of opposite walls.
 
 **Corners**
@@ -1275,6 +1276,62 @@ Until a real 5PW export settles it, the `5pw` preset follows the standard, and b
 - `update_part` can only relabel a builder part or change its quantity; `build_part` with `replace_part` rebuilds it, keeping its id, groups, links, features and artwork (placed again; one that no longer fits goes stale).
 - Fit links use what the fold model measures: a builder part's inside when its base has walls on all four sides (a wrap's height runs up to its top panel), and its folded outside envelope. A preset part's inside is marked provisional in the fit message until the preset is calibrated (a 5pw with L = 12 measures 12 3/8 inside on 32 B KR).
 - The prompt steers five-panel wraps to `5pw`, the shop's standard, unless the user asks for the generic rules.
+
+**Trays (phase 5 step 3)**
+
+Kinds:
+
+- `rollover` on a wall's free edge makes two faces: `<name>_bridge` and the inner wall `<name>` (lock tabs hang from it; `sequence` naming it folds the bridge then the inner wall, and the 3D preview rolls them over as one step). The outer wall must be creased 90 degrees up from the base.
+  - Bridge: the spec's rule, CAL per layer: itself plus the trapped layers. Trapped flaps from the two corners lie side by side, so they count as **one layer** unless their lengths overlap along the wall (then two). `bridge` overrides it (a standard's formula).
+  - Inner wall: rests on the base. By the fold model's bend offsets that's the outer wall's score depth less IL (the shop's standards draw exactly that: D + IL outer, D inner). With no `depth` it rests on the base; a `depth` is converted like any panel's and cut back (a `rests_on_base` term) if it would go past the base; a shorter one hangs, and its tabs are refused if they don't reach.
+  - Step-in: the spec says "by the side wall plus the trapped layers". Read as: at each end, how far the outer wall laps past the base corner, plus the neighbouring wall's IL, plus one CAL per layer standing inside the neighbouring wall at that corner: this wall's own dust flaps lying against it, and the neighbour's inner wall unless the neighbour gives way. The wall that owns the corner's dust flap gives way (steps past the other's inner wall); with no dust flap, the later fold does. The bridge's sides lean in to make the step (refused past 80 degrees). That reproduces both standards: 2·IL on DC_TRAY_2_ROLLOVERS, 2·IL on DC_TRAY_4's short walls and 2·CAL on its long walls.
+  - Every dust flap lying against a rolled wall must be in its `traps` (refused otherwise, naming it), and `traps` may only name flaps that fold against that wall.
+  - Heavy board (CAL ≥ 3/16 or double wall) with the creases along the flutes warns that the outer liner may crack. A bridge that leaves less room than its trapped layers warns that they're squeezed (DC_TRAY_2 on 32 C KR does: 3/8 less 2 × IL is 1/8 for a 3/16 flap, per the fold model).
+- `dust_flap` on a wall's left or right edge; it folds 90 degrees against the wall meeting its own at that base corner (its mating wall). Only walls folded up from the base can own one, and only at a base corner with a mating wall.
+  - One wall owns each corner: a second flap at the same corner is refused, naming the first and its owner.
+  - `length` is required (score, from its hinge). `taper` default 10 degrees, `inset` default IL, `setback` default min(1/4, max(CAL, D/8)) with D the owner's requested depth when the mating wall has a rollover, else 0.
+  - Hinge inset, as the shop's DC trays draw it: the owner's hinge stops `inset` short of the corner and the mating wall's runs `inset` past it (it laps the owner's end), with a 45 degree ear of the base between them; the flap's edge along the base runs `inset` clear of the base's crease line, starting with the ear's 45 degree edge. `inset: 0` is a plain corner (Can_Style_Tray's corner flaps, behind a 3/8 slot).
+  - The setback and taper start where the mating wall's top is along the flap (its score depth plus the inset), as both DC trays draw them; the flap's top edge stays square.
+  - As a stacked layer it moves the wall's innermost surface by its inset (what the fold model measures), or nothing when a rollover traps it.
+- `lock_tab` on a free edge: `tabs` (`{pair: {inset, length}}`, `{centred: length}`, or a list of `{from, offset, length}` and `{centred: length}`; at most 8; faces `<name>` or `<name>_1`, `_2`, ... from the left), `mates: {face, near}`, `depth` (default CAL + IL: through the mate and IL past it, as the shop's DC trays), `shoulder` (default 45 degrees), `slot` (below). A tab is one piece of board with its panel: no crease, no fold; it rides with its panel.
+- `tuck_flap` on a free edge: a provisional tuck profile after TUCK_123, not a reproduction of it: a `shoulder` of CAL + IL cut along the parent's edge at each end before the tuck's crease, square sides, tip corners rounded 1/2, and a depth given as an input. TUCK_123's own script differs in ways that aren't settled: it fixes the tuck's depth, its neighbouring flaps lean 5 degrees off square, and its centre lock may be narrower (we read ±1 in about the centre, 2 in wide; a review read 1 in). Until a TUCK_123 rebuild confirms it, the tuck is the builder's generic rule and its part is flagged not calibrated. `catch`: `friction` (default: the fold model finds the faces it lands against; its sliding isn't simulated, so it's "final pose only"; landing against nothing warns; reaching more than a caliper past those faces, so it would poke through the base or out past the wall's edge, is reported as interfering), `lock` (friction plus a centre lock: the crease cut for 2 in in the middle, bowing CAL + IL into the tuck so a tab stays on the parent), or `slit` (through an engine-made slit in `mates`; its `slot` takes only `clearance`).
+
+Locks and openings (`builder/locks.py`):
+
+- The engine makes every opening from the folded part; nothing about one comes from a position. A tab that crosses its mate gets a **slot**: its two surfaces are projected onto the mate along its own direction where it crosses the mate's inside surface (the landing band); the slot is CAL + 2 × clearance wide (default 1/32), centred on the band (wider if the band is), and as long as the tab is wide there plus two clearances. A tab lying along its mate (a corner lock's tongue) gets a **slit** across its root, the tab's width plus a clearance each end (a weave). A tuck in a slit gets a cut along the band's middle.
+- `mates.near` is checked, not trusted: the band must lie nearest that edge of the mate, or the lock is refused naming the edge it's nearest.
+- Crease zone: a slot whose near side comes within IL of the near edge's score runs to the score, splitting the crease (`splits_crease`). A slot that would open onto a cut edge is refused (it would be a notch).
+- Corner radius: the 1/8 in minimum bend radius when that's at most half the slot's width, else square. On 32 B KR a single-thickness slot (CAL + 1/16 = 3/16) is square; on 48 BC KR it rounds.
+- A standard's own opening: `slot: {from: edge, depth, clearance, corners: square, relief}` (a slot needs `depth` with `from: edge`; the lock is refused without it) runs from the near edge's score `depth` into the face (DC_TRAY_2/4's slot from the crease, 2·CAL + IL deep, no clearance) or, on a weave, from the edge across the tab; `relief` adds the hook at a slit's far end (Can_Style_Tray's L-slit). The band must lie inside a standard's slot, or the lock is refused.
+- After the openings, hinge connectivity is rebuilt: a panel whose creases were all cut away is refused, naming it. Openings that overlap (slots) or meet (slits) on one face are refused.
+- Constraint graph: `lock` (tab → mate), `rest` (a rollover's inner wall on the base, a tuck against what holds it), `stack` (the layer stacks, and each trapped flap between its walls).
+
+Assembly sweep:
+
+- A friction tuck that reaches past what holds it is the one lock result that makes the assembly `interferes` (a warning, as for any interference).
+- Each lock is checked on its own: a tab may meet its mate only inside its opening and only in its final pose. If, while any panel it rides on folds, it meets the mate elsewhere, it "comes in on an arc" and needs board flex (`flex`, a warning, with where and at what angle). Rigid panels can't seat a rollover's tabs (they swing in on an arc about the bridge), so DC trays and the spec's example report `flex`: that's the model being honest, not a fault. A weave or a friction tuck is "final pose only" (`final`, a warning). The pair (lock, mate) is the only contact exception besides the band along each hinge.
+- Parallel panels whose boards touch or have air between them aren't a clash (a trapped flap against an inner wall); the half-caliper rule still catches panels closing onto one plane.
+
+Presets (each re-expresses its standard's construction script; tests compare the scores, blank, slots and tabs with the formulas on several boards and sizes; all flagged not calibrated):
+
+- `dc_tray_2_rollovers` (DC_TRAY_2_ROLLOVERS, the gating reference): inputs L, W, D, `rollovers` (end, the standard's first choice, or side), `slot_distance` (SD, 1 1/2), `slot_length` (SL, 2), `tuck` (TF, the standard's min(2·D + 4·CAL + IL, BP1/2)), `centre_tab` (not in the standard: a third centred tab and slot, which designers add on long walls). Compared with a real 2026 sample-table export (32 C KR, side rollovers, 46 5/8 × 39 3/8 × 4, SD 4, SL 4 1/2): with its centre tab and its hand-stretched 8 15/16 tucks, every crease, slot, bridge and cut matches; the stretch leaves its taper 0.011 in short of 10 degrees, which ours draws exactly. Its bridge creases are 3/8–3/8 cut-and-crease rule; the builder draws plain creases (perforated creases can't export until the import fixture verifies them).
+- `dc_tray_4_rollovers` (DC_TRAY_4_ROLLOVERS): L, W, D, SD/SL (side) and SD2/SL2 (end), all 2 by default, `tuck` (min(2·D + 4·CAL + IL, W/2)). The long walls own the tucks (D high of a D + IL wall, setback to 1/4 from the crease, i.e. 1/4 − IL past the inset, taper 15 degrees).
+- `can_style_tray` (Can_Style_Tray): L, W, D, `lock_offset` (CLO, D/2), `lock_height` (CLH, D/2). Corner flaps are dust flaps with no inset, taper or setback, behind the default 3/8 slot; the tongue is a square lock tab from the slot side up to CLH, weaving through an L-slit in the short wall (from the crease up CLH, hooked D − CLO toward the middle). Slits from the two corners that meet are refused.
+- `cow` (COW): L, W, D, `tuck` (2), `major_flap` ((W + CAL)/2 rounded to 1/16; exact halves round to even). Compared with a real 2026 sample-table export (32 C KR, 29 1/2 × 27 × 2, tucks 2): with its hand-set 14 1/16 major flaps every line matches.
+
+Where the presets differ from the generic rules (32 B KR unless said):
+
+- Base across the rollovers: the generic rule takes the inside surfaces from the stack (IL at the fold, plus the inner wall where the bridge puts it: 2·CAL − 2·IL + its board), W + 2·IL + 4·CAL with a 2·CAL bridge. DC_TRAY_2's W + 5·CAL + IL is CAL − IL more (1/16 on B and C flute: 1/16 of play); DC_TRAY_4's W + 4·CAL + IL is IL less (its inside measures 1/16 tight on B flute). `builder_preset_measure` reports both.
+- Outer wall: the standards' D + IL; the generic rule's D + 2·IL (IL at the base and at the bridge), so the standards' inside under the bridge is D − IL.
+- Base between plain walls: the standard's + CAL equals the generic 2·IL on B flute; on C flute it's 1/16 less.
+- DC_TRAY_4's long walls' bridges are 2·CAL, where the generic rule gives CAL (they trap nothing).
+- The tucks and corner flaps' setbacks, tapers and slots are the standards' parameters, not the generic defaults: DC_TRAY_4's setback is 1/4 − IL and its taper 15 degrees; the slots open from the crease with no clearance and square corners.
+- Can_Style_Tray rounds its corner slot's bottom (full 3/16 radius), its tongue's tip (radius CLH − 3/16), its flap's outer corner and the L-slit's corner (1/2); the builder draws them square. COW's and the DC trays' lines match without such differences.
+
+Readings taken:
+
+- The fold-preview hinge for a lock tab is absent (it has no crease); the preview moves a seamless face with its parent.
+- `fmt_in` reads 32nds as decimals (a 5/32 slot offset reads 0.1562).
 
 ## Additional slotted standards and telescope pairs as built
 
@@ -1339,6 +1396,7 @@ Where "Changes to a standard" left a choice open, the safer reading was taken:
 
 ## Open questions
 
+- R&L's real tray allowances: an ArtiosCAD rebuild of DC_TRAY_2_ROLLOVERS, DC_TRAY_4_ROLLOVERS, Can_Style_Tray and COW at two or three sizes would confirm the presets (and settle MF's rounding on a tie, and whether the shop's dies use cut-and-crease on every rollover bridge).
 - R&L's real partition allowances: slot width and depth, clearance and height. Needs CF2/DXF exports of two or three real sets. Measured so far (2026-11-26), from one sample-table DXF of a 12-cell (4 × 3) set: pieces about 10" and 7" long and 2 3/4" tall, drawn two-up on shared cut lines; slots 3/16" wide at an equal pitch, square bottomed, no lead-ins. On both piece types the slots run about two-thirds of the height and end in a barbed lock, so it's a locking variant, not a plain half slot. Its board and box sizes aren't known, so nothing was calibrated from it; a test builds a comparable set and checks the pitch and that the width is within 1/32 of 3/16. The other sample DXF named for this is an RSC, not a partition.
 - The die maker's minimum bend radius per rule, minimum segment and web, ejection limits, and how they handle narrow round-bottom slots. The same for artwork: bridge width, stencil breaks, and the suspicious-artwork thresholds.
 - CF2 codes for perforation (with its cut/tie), reverse crease and partial cut, plus mixed pointage, and AOLCUT's DXF colours for them. The shop's File_Box_1 uses a dedicated 3/16 × 3/16 perf rule.

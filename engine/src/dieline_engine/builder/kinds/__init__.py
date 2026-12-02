@@ -16,10 +16,23 @@ Hooks, in pipeline order:
 - `expand(node, pc)`: the faces the attachment makes, in order. Most kinds make
   one; a rollover makes its bridge and inner wall.
 - `allowance_terms(node, end, ctx)`: extra terms for the allowance policy on
-  one end of one of its faces (a rollover's layer-stack bridge).
+  one end of one of its faces.
+- `layer(node, st, board)`: how far one of its faces, stacked against a wall,
+  moves that wall's innermost surface: (inches, why), or None for one CAL
+  (a rollover's inner wall sits where its bridge puts it; a trapped dust
+  flap adds nothing).
+- `adjust(node, allowance, st, board)`: after a size's generic terms, a last
+  say on its score (a rollover's bridge and its inner wall resting on the base).
+- `prepare(st, board)`: once per build pass, after the allowances and before
+  the flat layout: hinge insets and extensions, computed outlines.
+- `paths(st, placed, paths)`: changes to the flat outlines before they're
+  joined into the blank (a dust flap's corner ear on the base).
 - `finish(part)`: after the flat layout and the fold model: extra operations
   (a lock tab's slot on its mate face) and constraint-graph edges.
 - `checks(part)`: its own checks.
+
+`order` sets the order kinds run their once-per-part hooks in (dust flaps
+settle the corners before rollovers step their inner walls in).
 
 Roadmap kinds parse (so a structure naming one gets a clear answer) but are
 refused as "not yet supported" until their module registers them.
@@ -43,6 +56,8 @@ class Kind:
     face_kind = "body"
     needs_depth = True
     needs_fold = True
+    needs_sequence = False  # a part with this kind must give its folding order (locks)
+    order = 50
 
     def parse(self, raw: dict[str, Any], node: Node, pc: Any) -> None:  # noqa: B027
         """Read the kind's own fields into node.extra."""
@@ -52,6 +67,18 @@ class Kind:
 
     def allowance_terms(self, node: Node, end: str, ctx: Any) -> list[Any]:
         return []
+
+    def layer(self, node: Node, st: Any, board: Any) -> tuple[float, str] | None:
+        return None
+
+    def adjust(self, node: Node, allowance: Any, st: Any, board: Any) -> None:  # noqa: B027
+        """A last say on a size's score after its generic terms."""
+
+    def prepare(self, st: Any, board: Any) -> None:  # noqa: B027
+        """Before the flat layout, once per build pass."""
+
+    def paths(self, st: Any, placed: Any, paths: Any) -> None:  # noqa: B027
+        """Change flat outlines before they're joined into the blank."""
 
     def finish(self, part: Any) -> None:  # noqa: B027
         """Extra operations and constraints once the part is laid out and folded."""
@@ -100,6 +127,11 @@ def get_kind(name: Any) -> Kind:
     )
 
 
+def ordered(names: Any) -> list[Kind]:
+    """The kinds of these names, in the order their once-per-part hooks run."""
+    return sorted((get_kind(n) for n in set(names)), key=lambda k: (k.order, k.name))
+
+
 def catalog() -> dict[str, Any]:
     return {
         "supported": [k.describe() for k in KINDS.values()],
@@ -108,4 +140,4 @@ def catalog() -> dict[str, Any]:
 
 
 # Each kind registers itself on import.
-from . import panel  # noqa: E402, F401
+from . import dust_flap, lock_tab, panel, rollover, tuck_flap  # noqa: E402, F401

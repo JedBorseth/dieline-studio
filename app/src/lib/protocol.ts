@@ -210,7 +210,21 @@ export interface BuilderSummary {
   folds: { panel: string; on: string; fold: string; angle: number }[];
   inside_in: { length: number; width: number; depth: number } | null;
   outside_in: { x: number; y: number; z: number };
-  assembly: { status: "fits" | "interferes" | "flex" | "none"; message: string };
+  assembly: { status: "fits" | "interferes" | "flex" | "final" | "none"; message: string };
+  /** Lock tabs and tucks: the engine-made opening in each mate face and how it goes in. */
+  locks?: {
+    tab: string;
+    mate: string;
+    near: string;
+    kind: "into" | "through" | "tuck" | string;
+    opening: "slot" | "slit" | "none" | string;
+    status: "fits" | "flex" | "final" | "interferes" | string;
+    width_in?: number;
+    length_in?: number;
+    from_edge_in?: number;
+    splits_crease?: boolean;
+    note?: string;
+  }[];
   preset?: { id: string; params: Record<string, unknown> };
   blank_in: { width: number; height: number };
   blank_area_sqft?: number;

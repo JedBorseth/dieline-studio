@@ -45,6 +45,8 @@
 
 **Progress (2026-12-02):** design-system phase 5 step 4, changes to a standard, is built: `flap_depth`, `flap_profile`, `remove_flap` and `cut_down` (straight or U-cut) on the slotted standards, through `set_overrides` and `overrides` on `create_box` / `update_part`, with the compatibility rules, glue-lug and flap checks, and features or artwork whose references an override changes going stale (ghosted, export blocked) until placed again. Phase 2's import and cut fixture is in place too (`fixture.write`, [IMPORT-FIXTURE.md](IMPORT-FIXTURE.md)); perforation, reverse crease, partial cut and mixed pointage stay blocked until the designer runs it and the confirmed codes are wired in.
 
+**Progress (2026-12-02, later):** phase 5 step 3 is built: trays. The builder's `rollover`, `dust_flap`, `lock_tab` and `tuck_flap` kinds, engine-made lock slots and slits from the folded part, hinge connectivity after them, and the assembly sweep's lock motion. The spec's 12 × 8 × 3 rollover tray validates. Presets for the shop's DC_TRAY_2_ROLLOVERS (the gating reference), DC_TRAY_4_ROLLOVERS, Can_Style_Tray and COW reproduce their formulas; DC_TRAY_2_ROLLOVERS and COW also match real sample-table exports line for line apart from the designers' hand edits. All flagged not calibrated until an ArtiosCAD rebuild. Readings and differences: DESIGN-SYSTEM.md, "Builder as built". Next: glue flaps and wing locks (step 5).
+
 ## Open questions
 
 - ~~Which box styles does the company use most?~~ From this year's designs: REG-GLIO-NX (RSC) by far, then REG_GLI_EXT, HSC_GL, MEATBOX wing-lock, Tube_Glued, die-cut trays, 5PW.

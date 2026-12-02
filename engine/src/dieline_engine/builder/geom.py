@@ -113,6 +113,71 @@ def area(pts: list[Pt]) -> float:
     return sum(cross(a, b) for a, b in zip(pts, pts[1:] + pts[:1])) / 2
 
 
+def hull(pts: list[Pt]) -> list[Pt]:
+    """The convex hull, counter-clockwise (collinear points dropped)."""
+    ps = sorted(set((round(p[0], 12), round(p[1], 12)) for p in pts))
+    if len(ps) < 3:
+        return ps
+
+    def half(seq: list[Pt]) -> list[Pt]:
+        out: list[Pt] = []
+        for p in seq:
+            while len(out) >= 2 and cross(sub(out[-1], out[-2]), sub(p, out[-2])) <= 1e-15:
+                out.pop()
+            out.append(p)
+        return out
+
+    lo, hi = half(ps), half(ps[::-1])
+    return lo[:-1] + hi[:-1]
+
+
+def is_convex(pts: list[Pt]) -> bool:
+    n = len(pts)
+    sign = 0
+    for i in range(n):
+        c = cross(sub(pts[(i + 1) % n], pts[i]), sub(pts[(i + 2) % n], pts[(i + 1) % n]))
+        if abs(c) <= 1e-12:
+            continue
+        s = 1 if c > 0 else -1
+        if sign and s != sign:
+            return False
+        sign = s
+    return True
+
+
+def triangles(pts: list[Pt]) -> list[list[Pt]]:
+    """A simple polygon cut into triangles (ear clipping); a convex one is returned whole."""
+    pts = [p for i, p in enumerate(pts) if not same(p, pts[i - 1])]
+    if len(pts) < 3 or is_convex(pts):
+        return [pts]
+    if area(pts) < 0:
+        pts = pts[::-1]
+    out: list[list[Pt]] = []
+    idx = list(range(len(pts)))
+    guard = 0
+    while len(idx) > 3 and guard < 10_000:
+        guard += 1
+        for k in range(len(idx)):
+            a, b, c = pts[idx[k - 1]], pts[idx[k]], pts[idx[(k + 1) % len(idx)]]
+            if cross(sub(b, a), sub(c, b)) <= 1e-12:
+                continue
+            tri = [a, b, c]
+            if any(inside(tri, pts[j]) for j in idx if pts[j] not in tri):
+                continue
+            out.append(tri)
+            del idx[k]
+            break
+        else:
+            break
+    out.append([pts[i] for i in idx])
+    return out
+
+
+def overlap(p: list[Pt], q: list[Pt], tol: float = 1e-5) -> bool:
+    """Whether two simple polygons share area (convex or not)."""
+    return any(convex_overlap(a, b, tol) for a in triangles(p) for b in triangles(q))
+
+
 def inside(pts: list[Pt], p: Pt) -> bool:
     """Even-odd point in polygon (boundary points may go either way)."""
     x, y = p

@@ -20,9 +20,9 @@ from typing import Any
 from ..boards import Board, get_board
 from ..checks import CheckResult, fmt_in
 from ..geometry import Dieline, LineType
-from . import allowance, facemap, layout, structure
+from . import allowance, facemap, layout, locks, structure
 from .fold import Assembly, Constraint, FoldModel, Measure, assemble
-from .kinds import get_kind
+from .kinds import get_kind, ordered
 from .model import BuilderRefused, Structure
 
 MEASURE_TOL = 1e-3  # inches: a measured size this close to its request agrees
@@ -51,6 +51,7 @@ class BuiltPart:
     targets: list[Target] = field(default_factory=list)
     preset: dict[str, Any] | None = None
     dieline: Dieline | None = None
+    locks: list[Any] = field(default_factory=list)  # locks.Lock: each tab or tuck, its opening and how it goes in
 
 
 def _layers(st: Structure, m: FoldModel) -> dict[tuple[str, str], dict[str, list[str]]]:
@@ -69,11 +70,13 @@ def solve(params: Any) -> BuiltPart:
     board = get_board(params.board)
     st = structure.parse(params.structure, board, params.units)
     allowance.solve(st, board)
+    _prepare(st, board)
     m = FoldModel(st, layout.place(st), board)
     layers = _layers(st, m)
     unseparated: list[tuple[str, str, str]] = []
     if layers:
         allowance.solve(st, board, layers)
+        _prepare(st, board)
         m = FoldModel(st, layout.place(st), board)
         kept: dict[tuple[str, str], dict[str, list[str]]] = {}
         for (panel, dim), ends in layers.items():
@@ -90,6 +93,7 @@ def solve(params: Any) -> BuiltPart:
         if unseparated:
             layers = kept
     allows = allowance.solve(st, board, layers)
+    _prepare(st, board)
     name = params.display_name(st)
     flat = layout.draw(st, name)
     model = FoldModel(st, flat.placed, board)
@@ -98,7 +102,7 @@ def solve(params: Any) -> BuiltPart:
         for n in st.nodes.values()
         for dim in allowance.dims_of(n)
     ]
-    part = BuiltPart(st, board, allows, flat, model, measures, assemble(st, flat.placed, board), [], unseparated)
+    part = BuiltPart(st, board, allows, flat, model, measures, Assembly("none", ""), [], unseparated)
     part.constraints = model.constraints()
     part.preset = params.preset
     for panel, dim, expr, label in params.preset_targets():
@@ -109,9 +113,17 @@ def solve(params: Any) -> BuiltPart:
             if got is None:  # a score-size preset measures every size inside
                 got = model.measure(st.nodes[panel], dim, "inside")
             part.targets.append(Target(panel, dim, v, label, got.value))
-    for kind in {n.kind for n in st.nodes.values() if not n.is_root}:
-        get_kind(kind).finish(part)
+    for kind in ordered(n.kind for n in st.nodes.values() if not n.is_root):
+        kind.finish(part)
+    locks.draw(part, part.locks)
+    part.assembly = assemble(st, flat.placed, board, part.locks)
     return part
+
+
+def _prepare(st: Structure, board: Board) -> None:
+    """The kinds' say before each flat layout (hinge insets and extensions, computed outlines)."""
+    for kind in ordered(n.kind for n in st.nodes.values() if not n.is_root):
+        kind.prepare(st, board)
 
 
 def _dims(st: Structure) -> dict[str, float]:
@@ -122,6 +134,8 @@ def pattern(st: Structure) -> str:
     kids = [n for n in st.nodes.values() if not n.is_root]
     if not kids:
         return "pad"
+    if any(n.kind in ("rollover", "dust_flap", "lock_tab", "tuck_flap") for n in kids):
+        return "tray"
     if any(n.chain or (not st.nodes[n.parent].is_root and n.edge == "free") for n in kids):  # type: ignore[index]
         return "wrap"
     return "tray" if all(n.parent == st.root.name for n in kids) else "folded"
@@ -229,6 +243,7 @@ def summary(part: BuiltPart, d: Dieline) -> dict[str, Any]:
         "inside_in": cavity(part),
         "outside_in": {"x": _r(env[0]), "y": _r(env[1]), "z": _r(env[2])},
         "assembly": {"status": part.assembly.status, "message": part.assembly.message},
+        "locks": [lk.to_dict() for lk in part.locks],
         "constraints": [c.to_dict() for c in part.constraints],
         "resolved": st.resolved,
         "builder_scores_in": {
@@ -477,8 +492,36 @@ def read_back(part: BuiltPart) -> str:
     )
     return (
         f"{pattern(st)}, folds in order: " + "; ".join(bits) + f"; {inside}; assembly: {part.assembly.message}{cs}; "
-        "locks: none; allowances provisional (not calibrated)"
+        f"locks: {_locks_read(part)}; allowances provisional (not calibrated)"
     )
+
+
+def _locks_read(part: BuiltPart) -> str:
+    if not part.locks:
+        return "none"
+    out = []
+    for lk in part.locks:
+        if lk.opening == "slot":
+            where = (
+                f"a {fmt_in(round(lk.width, 4))} x {fmt_in(round(lk.length, 4))} slot in {lk.mate} "
+                f"{fmt_in(round(lk.from_edge, 4))} in from its {lk.near} edge"
+                + (", splitting the crease" if lk.splits else "")
+            )
+        elif lk.opening == "slit":
+            where = f"a {fmt_in(round(lk.length, 4))} slit in {lk.mate} {fmt_in(round(lk.from_edge, 4))} in from its {lk.near} edge"
+        else:
+            where = None
+        status = {
+            "fits": "seats through the motion",
+            "flex": "needs board flex",
+            "final": "final pose only",
+            "interferes": "interferes: " + lk.note,
+        }.get(lk.status, lk.status)
+        if where is None:
+            out.append(f"{lk.tab} tucks in against {lk.mate or 'nothing'} ({status})")
+        else:
+            out.append(f"{lk.tab} into {where} ({status})")
+    return "; ".join(out)
 
 
 __all__ = ["BuilderRefused", "BuiltPart", "checks", "draw", "read_back", "solve"]
