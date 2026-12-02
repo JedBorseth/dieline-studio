@@ -1248,6 +1248,7 @@ A corner named between panels that don't meet is refused. `builder_corners` warn
 **Faces, features and artwork**
 
 - The base is a builder base: `front_edge`, `back_edge`, `left_edge`, `right_edge`, x toward the right edge and y toward the back. Generic `left`, `right`, `top` and `bottom` are refused on it. Attached panels have `hinge`, `free_edge` (or `top_score` when a panel folds from it), `left_edge` and `right_edge`; a tapered or slotted side is a `datum` line.
+- Hinges carry each panel's fold sign and angle, and the face map its folding `sequence`, so the 3D fold preview folds builder parts in order (it measures the tray and wrap presets at their requested inside too).
 - Selectors: `all_panels`, `attached_panels` and `walls` (the base's folded children). The standards' selectors are unavailable, with why. Opposite walls (front and back, left and right) pair for mirrored placements.
 - Features and artwork work as on the standards (`set_features`, `set_artwork`, `list_faces`, `features` on `build_part`). Expressions in their placements see the structure's `L`, `W`, `D` and `params`.
 

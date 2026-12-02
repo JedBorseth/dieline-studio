@@ -136,7 +136,17 @@ def build(flat: Flat, model: FoldModel, d: Any) -> BuilderFaceMap:
             dirn = (p.y[1], -p.y[0])  # child on the left of the direction of travel, seen on the inside
             pts = sorted((q for s in segs for q in (s.a, s.b)), key=lambda q: g.dot(q, dirn))
             if pts:
-                hinges[f.hinge] = Hinge(f.hinge, n.parent, name, pts[0], pts[-1], model.il, model.og)  # type: ignore[arg-type]
+                hinges[f.hinge] = Hinge(
+                    f.hinge,
+                    n.parent,  # type: ignore[arg-type]
+                    name,
+                    pts[0],
+                    pts[-1],
+                    model.il,
+                    model.og,
+                    fold_sign=n.fold or "crease",
+                    target_angle=n.angle,
+                )
         f.polygon = g.sample(flat.paths[name], 4)
         faces[name] = f
     fm = BuilderFaceMap(faces, hinges)
@@ -157,5 +167,6 @@ def build(flat: Flat, model: FoldModel, d: Any) -> BuilderFaceMap:
         if pa and pb:
             pairs.append((pa, pb))
     fm.pairs = pairs
+    fm.sequence = [x for x in model.st.sequence if x in faces and model.st.nodes[x].fold]
     attach_edges(fm, d)
     return fm

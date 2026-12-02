@@ -599,3 +599,16 @@ def test_the_prompt_steers_five_panel_wraps_to_the_shop_standard():
     from dieline_engine.builder_tools import PROMPT
 
     assert "For a five-panel wrap use 5pw" in PROMPT and "params" in PROMPT
+
+
+def test_builder_parts_fold_in_the_3d_preview():
+    from dieline_engine import fold3d
+
+    s = copy.deepcopy(TRAY)
+    s["attach"][0]["fold"] = "reverse_crease"
+    p = part(s)
+    d = designs.build(p)
+    assert d.faces.sequence == ["wall_front", "wall_back", "wall_left", "wall_right"]
+    assert d.faces.hinges["hinge_wall_front"].fold_sign == "reverse_crease"
+    sc = fold3d.fold_scene(part(TRAY), designs.build(part(TRAY)))
+    assert sc["measured"]["inside_in"] == {"length": 12.0, "width": 8.0, "depth": 3.0}
