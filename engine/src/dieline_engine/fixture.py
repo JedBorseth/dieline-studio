@@ -399,8 +399,10 @@ the rules the app can draw but doesn't export yet: perforation, reverse crease,
 partial cut (cut-score) and mixed pointage, plus round and mirrored arcs.
 Until the codes are confirmed here, those exports stay blocked.
 
-The app writes three files into the export folder's `import-fixture` folder:
-`{NAME}.cf2`, `{NAME}.dxf` and this checklist. The sheet is a
+In the app, open Settings, then the import and cut test section, and click
+**Write import test files**. It writes three files into the export folder's
+`import-fixture` folder and shows where: `{NAME}.cf2`, `{NAME}.dxf` and this
+checklist. The sheet is a
 {BLANK[0]:g} x {BLANK[1]:g} in cut rectangle. Positions below are the item's
 centre, in inches from the sheet's lower-left corner, as seen in ArtiosCAD
 after import.
@@ -426,9 +428,11 @@ after import.
    everything else as imported. Don't move anything.
 2. Export it as CF2 (the same tuning) and as the sample-table DXF (Artios DXF -
    Inch), as `{NAME}-artios.cf2` and `{NAME}-artios.dxf`.
-3. In the app, read each file back (`fixture.read_back` with its path). It
-   lists each item's codes, pointages and arc direction flags (CF2) or entity
-   types, layers and colours (DXF), straight from ArtiosCAD's own files.
+3. In the app (Settings, import and cut test), click **Read back ArtiosCAD
+   export…** and pick each file. It lists each item's codes, pointages and arc
+   direction flags (CF2) or entity types, layers and colours (DXF), straight
+   from ArtiosCAD's own files. A CF2 must say its units (UI or UM); any other
+   unit marker is refused rather than guessed.
 
 ## 3. Cut the DXF on the sample table
 
@@ -442,11 +446,12 @@ after import.
 
 ## 4. Record the codes
 
-In Settings (`rule_codes`), record each confirmed value with the date and a
-note of where it came from: `cf2.perforation`, `cf2.reverse_crease`,
-`cf2.partial_cut`, `cf2.mixed_pointage`, `cf2.arc_direction`,
-`dxf.perforation`, `dxf.reverse_crease`, `dxf.partial_cut`. Leave `verified`
-false until the sheet has both imported and cut correctly. Recording a code
-doesn't unblock anything by itself: the exporters are changed to use it in a
-reviewed change, and the capability table is marked verified then.
+In Settings, under **Confirmed codes**, enter each value with a note of where
+it came from (CF2 perforation, reverse crease and partial cut codes; the 3 pt
+cut's pointage; the CF2 arc flag for clockwise; the table's colours for a
+perforation, reverse crease and partial cut) and click Save. Changed entries
+are dated. Leave **confirmed** unticked until the sheet has both imported and
+cut correctly. Recording a code doesn't unblock anything by itself: the
+exporters are changed to use it in a reviewed change, and the capability table
+is marked verified then.
 """

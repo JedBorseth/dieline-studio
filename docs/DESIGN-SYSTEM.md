@@ -1301,6 +1301,7 @@ Where "Changes to a standard" left a choice open, the safer reading was taken:
 **The overrides**
 
 - `flap_depth` is hinge to tip, in the part's units, as an expression (`W/2 + 1`).
+- The provisional limits are listed in the catalog (`overrides.provisional`) and every refusal that applies one says it's provisional.
 - `flap_profile: rounded(radius)` rounds both tip corners; `tapered(angle_deg)` leans both sides in from the hinge to the tip (the slot widens toward the tip), up to 45°. Either must leave at least 1/4" of straight tip (provisional), so the middle stays notchable. A tapered flap's left and right reference lines become datums (they aren't edges any more).
 - `remove_flap`: the hinge and the slot bottoms beside it become one cut along the body score.
 - `cut_down` acts on the panel's **top on the folded box** (an HSC tray's top is its open edge, so nothing is removed there). `remaining_height` is the panel's height from its bottom score (or open edge) after the cut. At least 1/2" must stay (provisional).
@@ -1320,7 +1321,7 @@ Where "Changes to a standard" left a choice open, the safer reading was taken:
 
 - After the overrides, every feature and artwork item is placed again. A reference that's **gone** (`P2.top_score` after a cut-down) makes it stale with the placement's own reason. A reference whose **kind changed** or that the override cut into (P1's side score next to a cut-down P2, a tapered flap's sides, a U-cut panel's top) makes it stale naming the override. A reference that only **moved** (a deeper flap's free edge, a lower open edge) isn't stale: it follows, as on a resize. `centred` follows the face.
 - Placing it again (`set_features` with its id, even unchanged) records which overrides were behind its references (`bound_refs`), and it's live again. Removing the override later changes the edge back, so it goes stale again until placed again.
-- A stale feature is drawn as a ghost where it was, even when its reference is gone: it's drafted on the standard as it was before the overrides, for the ghost only.
+- A stale feature or artwork item is drawn as a ghost where it was placed, whatever made it stale (its reference gone, its reference changed, its face removed): when overrides changed the part, it's drafted on the standard as it was before them, for the ghost only. A notch's ghost is its profile on its edge; the outline itself isn't touched.
 
 **Labelling and tools**
 
@@ -1331,8 +1332,9 @@ Where "Changes to a standard" left a choice open, the safer reading was taken:
 **The import and cut fixture (phase 2)**
 
 - `fixture.write` writes `dieline-import-fixture.cf2`, `.dxf` and the checklist ([IMPORT-FIXTURE.md](IMPORT-FIXTURE.md)) into the export folder's `import-fixture` folder. The CF2 carries the candidate codes (perforation 3, partial cut 4, reverse crease as a plain crease, a 3 pt cut); the DXF carries only known colours, with the perforation as 3/16 dashes, and leaves out the reverse crease and partial cut (no table colour is known, and an unknown colour might be cut).
-- The codes come from ArtiosCAD, not from guessing: the designer retypes the test lines in ArtiosCAD, exports, and `fixture.read_back` lists each item's codes, pointages and arc direction flags (CF2) or entity types, layers and colours (DXF), matched by position.
-- Confirmed codes go in `Settings.rule_codes` (`verified: false` by default). Recording one doesn't unblock an export: the writers and the capability table change in their own reviewed change once real codes exist.
+- The codes come from ArtiosCAD, not from guessing: the designer retypes the test lines in ArtiosCAD, exports, and `fixture.read_back` lists each item's codes, pointages and arc direction flags (CF2) or entity types, layers and colours (DXF), matched by position. A CF2 with an unknown unit marker, or none, is refused.
+- In the app it's all in Settings, in the import and cut test section: **Write import test files** (shows where they went), **Read back ArtiosCAD export…** (picks the file, shows each item's codes) and the **Confirmed codes** fields.
+- Confirmed codes go in `Settings.rule_codes` (`verified: false` until the designer ticks "confirmed"). Recording one doesn't unblock an export: the writers and the capability table change in their own reviewed change once real codes exist.
 
 ## Open questions
 

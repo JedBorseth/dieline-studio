@@ -89,14 +89,23 @@ class Server:
         return fixture.write(folder)
 
     def _fixture_read_back(self, p: dict[str, Any]) -> dict[str, Any]:
-        """Each fixture item's codes as ArtiosCAD wrote them, from a CF2 or DXF the designer exported."""
+        """Each fixture item's codes as ArtiosCAD wrote them, from a CF2 or DXF the designer exported:
+        the file's text and name (the app's file picker), or a full path."""
         from . import fixture
 
+        limit = 5_000_000
+        if p.get("text") is not None:
+            text, name = p.get("text"), p.get("name")
+            if not isinstance(text, str) or len(text) > limit:
+                raise RpcError(INVALID_PARAMS, "text must be the file's contents, under 5 MB")
+            if not isinstance(name, str) or Path(name).suffix.lower() not in (".cf2", ".dxf"):
+                raise RpcError(INVALID_PARAMS, "name must be the file's name, a .cf2 or .dxf")
+            return fixture.read_back_cf2(text) if name.lower().endswith(".cf2") else fixture.read_back_dxf(text)
         path = p.get("path")
         if not isinstance(path, str) or not Path(path).is_absolute():
-            raise RpcError(INVALID_PARAMS, "path must be the full path of a .cf2 or .dxf")
+            raise RpcError(INVALID_PARAMS, "give the file's text and name, or the full path of a .cf2 or .dxf")
         f = Path(path)
-        if f.suffix.lower() not in (".cf2", ".dxf") or not f.is_file() or f.stat().st_size > 5_000_000:
+        if f.suffix.lower() not in (".cf2", ".dxf") or not f.is_file() or f.stat().st_size > limit:
             raise RpcError(INVALID_PARAMS, "path must be a .cf2 or .dxf file under 5 MB")
         return fixture.read_back(f)
 

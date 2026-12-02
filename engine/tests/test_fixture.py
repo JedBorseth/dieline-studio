@@ -115,3 +115,7 @@ def test_the_rpc_writes_the_fixture_into_the_export_folder(tmp_path):
     assert Path(out["files"]["cf2"]).parent == tmp_path / "out" / "import-fixture"
     rep = srv.methods["fixture.read_back"]({"path": out["files"]["cf2"]})
     assert rep["items"]["T1"]["arcs"] == 2
+    # The app's file picker sends the text and name, not a path.
+    text = Path(out["files"]["dxf"]).read_text()
+    rep = srv.methods["fixture.read_back"]({"text": text, "name": "fixture-artios.DXF"})
+    assert rep["format"] == "dxf" and rep["items"]["T8"]["colours"] == ["2"]

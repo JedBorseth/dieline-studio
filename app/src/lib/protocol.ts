@@ -664,8 +664,9 @@ export interface Methods {
   "settings.update": [SettingsUpdate, Settings];
   /** Write the import and cut fixture (CF2, DXF, checklist) into the export folder's import-fixture folder. */
   "fixture.write": [{ output_dir?: string }, { files: { cf2: string; dxf: string; checklist: string }; items: string[] }];
-  /** Read back a CF2 or DXF the designer exported from ArtiosCAD after retyping the fixture's lines. */
-  "fixture.read_back": [{ path: string }, FixtureReadBack];
+  /** Read back a CF2 or DXF the designer exported from ArtiosCAD after retyping the fixture's lines:
+   *  its text and name (the file picker), or a full path. */
+  "fixture.read_back": [{ text: string; name: string } | { path: string }, FixtureReadBack];
   "chat.send": [{ session_id: string; text: string }, { accepted: true }];
   "chat.cancel": [{ session_id: string }, { ok: true }];
   "chat.reset": [{ session_id: string }, { ok: true }];
