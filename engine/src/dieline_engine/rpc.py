@@ -71,9 +71,34 @@ class Server:
             "artwork.approve_import": self._approve_import,
             "artwork.acknowledge": self._acknowledge,
             "fold.scene": self._fold_scene,
+            "fixture.write": self._fixture_write,
+            "fixture.read_back": self._fixture_read_back,
             "chat.cancel": lambda p: self.agent.cancel(_str(p, "session_id")) or {"ok": True},
             "chat.reset": lambda p: self.agent.reset(_str(p, "session_id")) or {"ok": True},
         }
+
+    def _fixture_write(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Write the import and cut fixture (CF2, DXF, checklist) into the export folder's
+        import-fixture folder, or into output_dir when given (a full path)."""
+        from . import fixture
+
+        out = p.get("output_dir")
+        if out is not None and (not isinstance(out, str) or not Path(out).is_absolute()):
+            raise RpcError(INVALID_PARAMS, "output_dir must be a full path")
+        folder = Path(out) if out else self.settings.settings.resolved_output_dir() / "import-fixture"
+        return fixture.write(folder)
+
+    def _fixture_read_back(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Each fixture item's codes as ArtiosCAD wrote them, from a CF2 or DXF the designer exported."""
+        from . import fixture
+
+        path = p.get("path")
+        if not isinstance(path, str) or not Path(path).is_absolute():
+            raise RpcError(INVALID_PARAMS, "path must be the full path of a .cf2 or .dxf")
+        f = Path(path)
+        if f.suffix.lower() not in (".cf2", ".dxf") or not f.is_file() or f.stat().st_size > 5_000_000:
+            raise RpcError(INVALID_PARAMS, "path must be a .cf2 or .dxf file under 5 MB")
+        return fixture.read_back(f)
 
     # -------------------------------------------------------------- transport
 

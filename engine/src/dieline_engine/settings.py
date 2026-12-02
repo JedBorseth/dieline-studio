@@ -57,6 +57,10 @@ class Settings:
     # Folders the chat may search and read (read-only). Empty: the OneDrive
     # folders synced on this PC.
     reference_dirs: list[str] = field(default_factory=list)
+    # Rule codes the designer confirmed with the import and cut fixture (fixture.py), keyed
+    # "cf2.perforation" etc.: {code, pointage, note, date, verified (false until they say so)}.
+    # Recorded only: the exporters don't use them until a reviewed change wires them in.
+    rule_codes: dict = field(default_factory=dict)
 
     def resolved_output_dir(self) -> Path:
         return Path(self.output_dir) if self.output_dir else default_output_dir()
@@ -195,6 +199,10 @@ class SettingsStore:
                 if not Path(d).is_absolute():
                     raise ValueError(f"reference folders must be full paths: {d}")
             new.reference_dirs = dirs
+        if "rule_codes" in changes:
+            from .fixture import validate_codes  # noqa: PLC0415
+
+            new.rule_codes = validate_codes(changes["rule_codes"])
         with self._lock:
             for user, key in secrets.items():
                 self._store_secret(user, key)
