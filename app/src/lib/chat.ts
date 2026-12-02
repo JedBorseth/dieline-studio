@@ -73,6 +73,13 @@ export function formatToolLabel(
       const paths = (result as { paths?: string[] } | undefined)?.paths;
       return paths?.length ? `export_files → ${paths.join(", ")}` : "export_files";
     }
+    case "build_part": {
+      const preset = str(args.preset);
+      const action = str(args.action);
+      const structure = args.structure as { root?: { name?: string } } | undefined;
+      const what = preset ? `preset ${preset}` : structure?.root?.name ? `structure from ${structure.root.name}` : "";
+      return `build_part${what ? ` · ${what}` : ""}${action && action !== "replace_design" ? ` · ${action}` : ""}`;
+    }
     case "list_faces":
       return `list_faces${str(args.part) ? ` · ${str(args.part)}` : ""} · panels, flaps and their edges`;
     case "create_partition": {

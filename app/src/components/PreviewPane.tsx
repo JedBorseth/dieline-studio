@@ -45,6 +45,8 @@ import {
   type ExportPlan,
   type ExportResult,
   type FeatureInfo,
+  isBuilderParams,
+  isBuilderSummary,
   isPartitionParams,
   isPartitionSummary,
   type JobPart,
@@ -745,7 +747,7 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
         <QuickBox
           key={`form-${design?.id ?? "new"}`}
           info={info}
-          initial={isPartitionParams(design?.params) ? undefined : design?.params}
+          initial={isPartitionParams(design?.params) || isBuilderParams(design?.params) ? undefined : design?.params}
           context={context}
           onCreated={(d, ctx) => void showDesign({ kind: "design", design: d, origin: "form" }, ctx)}
         />
@@ -1254,8 +1256,63 @@ function PartitionSummaryRows({ design }: { design: Design }) {
   );
 }
 
+function BuilderSummaryRows({ design }: { design: Design }) {
+  const s = design.summary as unknown;
+  if (!isBuilderSummary(s)) return null;
+  const size = (v: { w?: number; h?: number; depth?: number } | null | undefined) =>
+    !v ? "" : v.depth !== undefined ? fmtIn(v.depth) : `${fmtIn(v.w ?? 0)} × ${fmtIn(v.h ?? 0)}`;
+  const rows: [string, string][] = [];
+  if (s.preset) rows.push(["Preset", s.preset.id]);
+  if (s.inside_in)
+    rows.push([
+      "Inside (measured)",
+      `${fmtIn(s.inside_in.length)} × ${fmtIn(s.inside_in.width)} × ${fmtIn(s.inside_in.depth)}`,
+    ]);
+  rows.push(["Board", `${s.board} · CAL ${fmtIn(s.cal_in)} · IL ${fmtIn(s.il_in)}${BOARD_SOURCE_LABEL[s.board_source] ?? ""}`]);
+  rows.push(["Flute", `along flat ${s.flute_axis}`]);
+  for (const p of s.panels) {
+    const asked = p.requested_in && p.dims !== "score" ? ` (${size(p.requested_in)} ${p.dims})` : "";
+    const where = p.parent ? ` on ${p.parent}.${p.edge}` : "";
+    rows.push([p.name, `${size(p.score_in)} score${asked}${where}`]);
+  }
+  if (s.folds.length) rows.push(["Folds", s.folds.map((f) => `${f.panel} ${f.angle}°`).join(" · ")]);
+  rows.push(["Assembly", s.assembly.message]);
+  rows.push(["Blank", `${fmtIn(s.blank_in.width)} × ${fmtIn(s.blank_in.height)}`]);
+  if (s.rule_length_in)
+    rows.push(["Rule", `cut ${s.rule_length_in.cut.toFixed(1)} in · crease ${s.rule_length_in.crease.toFixed(1)} in`]);
+  return (
+    <Collapsible className="shrink-0 border-t">
+      <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 px-3 text-left text-xs outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+        <span className="font-medium">Sizes</span>
+        <span className="min-w-0 truncate text-muted-foreground">
+          Builder {s.pattern} · blank {fmtIn(s.blank_in.width)} × {fmtIn(s.blank_in.height)} in · provisional
+        </span>
+        <span className="flex-1" />
+        <ChevronRightIcon className="size-3.5 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="scroll-thin max-h-52 overflow-y-auto">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-3 pt-0.5 pb-3 text-xs tabular-nums">
+            {rows.map(([k, v]) => (
+              <div key={k} className="contents">
+                <dt className="text-muted-foreground">{k}</dt>
+                <dd className="min-w-0 wrap-anywhere">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="px-3 pb-3 text-[11px] text-muted-foreground">
+            Panel builder: score-to-score sizes from the board's allowances, measured inside by the fold model;
+            inches. Allowances are generic rules, not calibrated.
+          </p>
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
 function Summary({ design }: { design: Design }) {
   if (isPartitionSummary(design.summary as unknown)) return <PartitionSummaryRows design={design} />;
+  if (isBuilderSummary(design.summary as unknown)) return <BuilderSummaryRows design={design} />;
   const s = design.summary;
   if (!s.panels_in) return null;
   const rows: [string, string][] = [

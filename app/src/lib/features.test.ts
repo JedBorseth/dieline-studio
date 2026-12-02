@@ -74,6 +74,11 @@ test("Generate asks before replacing features or extra parts", () => {
   assert.match(replaceLoses(withFeatures) ?? "", /^Replace the current design\? Its features, overrides and extra parts will be lost \(1 feature\)/);
   const twoParts = { ...base, parts: [{ ...base, part_id: "p1" }, { ...base, part_id: "p2" }] } as unknown as Design;
   assert.match(replaceLoses(twoParts) ?? "", /1 other part/);
+  const builder = {
+    ...base,
+    params: { style: "builder", units: "in", board: "32 B KR", structure: { root: { name: "pad" } } },
+  } as unknown as Design;
+  assert.match(replaceLoses(builder) ?? "", /its panel-builder part/);
 });
 
 test("artwork links name a part and an artwork", () => {
