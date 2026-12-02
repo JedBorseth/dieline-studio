@@ -44,13 +44,13 @@ def test_write_puts_the_cf2_dxf_and_checklist_in_the_folder(tmp_path):
     out = fixture.write(tmp_path / "import-fixture")
     files = {k: Path(v) for k, v in out["files"].items()}
     assert all(p.is_file() for p in files.values())
-    cf2 = files["cf2"].read_text()
+    cf2 = files["cf2"].read_text(encoding="utf-8")
     back = read_cf2(cf2)
     assert {3, 4} <= set(back.raw_codes) and ",3,1," in cf2  # candidate codes and the 3 pt cut
-    dxf, _ = read_dxf(files["dxf"].read_text(), "in", strict=True)
+    dxf, _ = read_dxf(files["dxf"].read_text(encoding="utf-8"), "in", strict=True)
     assert {s.type for s in dxf.segments} <= {T.CUT, T.CREASE}  # the table copy only has known colours
     assert len([s for s in dxf.segments if 5.9 < s.start[1] < 6.1 and s.start[0] < 7]) > 10  # perf as dashes
-    assert files["checklist"].read_text() == fixture.checklist()
+    assert files["checklist"].read_text(encoding="utf-8") == fixture.checklist()
 
 
 def test_the_docs_checklist_is_the_one_the_app_writes():
@@ -116,6 +116,6 @@ def test_the_rpc_writes_the_fixture_into_the_export_folder(tmp_path):
     rep = srv.methods["fixture.read_back"]({"path": out["files"]["cf2"]})
     assert rep["items"]["T1"]["arcs"] == 2
     # The app's file picker sends the text and name, not a path.
-    text = Path(out["files"]["dxf"]).read_text()
+    text = Path(out["files"]["dxf"]).read_text(encoding="utf-8")
     rep = srv.methods["fixture.read_back"]({"text": text, "name": "fixture-artios.DXF"})
     assert rep["format"] == "dxf" and rep["items"]["T8"]["colours"] == ["2"]

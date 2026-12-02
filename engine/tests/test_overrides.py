@@ -489,7 +489,7 @@ def test_the_name_record_and_calibration_note_list_the_overrides(tmp_path):
     out = exports.export(params([CUT_P2]), tmp_path, "job")
     import json
 
-    record = json.loads((tmp_path / "job.dieline.json").read_text())
+    record = json.loads((tmp_path / "job.dieline.json").read_text(encoding="utf-8"))
     part = record["parts"][0]
     assert part["params"]["overrides"][0]["kind"] == "cut_down"
     assert part["summary"]["overrides"][0]["summary"] == "P2 cut down by 3"
@@ -509,7 +509,7 @@ def test_overrides_reopen_from_a_job_record(tmp_path):
     exports.export(params([CUT_P2]), tmp_path, "job")
     import json
 
-    record = json.loads((tmp_path / "job.dieline.json").read_text())
+    record = json.loads((tmp_path / "job.dieline.json").read_text(encoding="utf-8"))
     opened = exports.open_job(record, "regenerate")
     text = json.dumps(opened)
     assert "P2 cut down by 3" in text
