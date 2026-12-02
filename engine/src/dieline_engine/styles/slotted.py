@@ -194,7 +194,7 @@ def _validate(blank: Blank) -> None:
         raise ValueError("panel sizes must be positive; check the dimensions")
     if blank.bottom or blank.top:
         if p[0] <= HALF_SLOT or min(p[1:]) <= SLOT:
-            raise ValueError(f"a panel is narrower than the {SLOT:g}\" slot; the box is too small for this style")
+            raise ValueError(f'a panel is narrower than the {SLOT:g}" slot; the box is too small for this style')
     if not blank.lug_extension and blank.body <= 2 * GLUE_TAPER:
         raise ValueError("the body is too short for the glue lug's 1/4\" tapers")
     for row in (blank.bottom, blank.top):
@@ -240,8 +240,7 @@ def reg_glio_nx(
     bd = half_depth(bottom_flaps, bottom[0], depth, width, b)
     blank = Blank(panels, glue_lug(depth, b.cal), td + bd, bottom, top)
     # Only CD rounds (mode 2); TD and BD have rounding off (mode 1).
-    return blank, {"top_depth_in": round(td, 6), "bottom_depth_in": round(bd, 6),
-                   "rounded_in": {"CD": td + bd}}
+    return blank, {"top_depth_in": round(td, 6), "bottom_depth_in": round(bd, 6), "rounded_in": {"CD": td + bd}}
 
 
 def reg_gli_ext(

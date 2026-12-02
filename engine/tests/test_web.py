@@ -15,19 +15,29 @@ def test_exa_search_through_its_mcp_endpoint():
 
     def handler(request):
         seen["url"], seen["body"], seen["key"] = (
-            str(request.url), json.loads(request.content), request.headers.get("x-api-key")
+            str(request.url),
+            json.loads(request.content),
+            request.headers.get("x-api-key"),
         )
-        text = ("Title: FEFCO 0201\nURL: https://example.org/0201\nPublished: N/A\nHighlights:\nRegular slotted case"
-                "\n\n---\n\nTitle: N/A\nURL: https://example.org/b\nText: second")
+        text = (
+            "Title: FEFCO 0201\nURL: https://example.org/0201\nPublished: N/A\nHighlights:\nRegular slotted case"
+            "\n\n---\n\nTitle: N/A\nURL: https://example.org/b\nText: second"
+        )
         payload = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": text}]}}
-        return httpx.Response(200, headers={"content-type": "text/event-stream"},
-                              content="event: message\ndata: " + json.dumps(payload) + "\n\n")
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content="event: message\ndata: " + json.dumps(payload) + "\n\n",
+        )
 
     out = web.search("fefco 0201", "exa", None, client(handler))
     assert seen["url"] == web.EXA_ENDPOINT and seen["body"]["method"] == "tools/call"
     assert seen["body"]["params"]["name"] == "web_search_exa"
-    assert out["results"][0] == {"url": "https://example.org/0201", "title": "FEFCO 0201",
-                                 "content": "Regular slotted case"}
+    assert out["results"][0] == {
+        "url": "https://example.org/0201",
+        "title": "FEFCO 0201",
+        "content": "Regular slotted case",
+    }
     assert out["results"][1] == {"url": "https://example.org/b", "content": "second"}
     assert seen["key"] is None
     web.search("fefco 0201", "exa", "test-key", client(handler))
@@ -53,14 +63,22 @@ def test_search_rate_limit_message():
 
 
 def test_fetch_converts_html_and_blocks_private_redirects(monkeypatch):
-    monkeypatch.setattr(web, "_check_host", lambda host, port: (_ for _ in ()).throw(
-        web.WebError("that address is on a private or local network and can't be fetched"))
-        if host in ("192.168.1.97", "intranet.example") else None)
+    monkeypatch.setattr(
+        web,
+        "_check_host",
+        lambda host, port: (
+            (_ for _ in ()).throw(web.WebError("that address is on a private or local network and can't be fetched"))
+            if host in ("192.168.1.97", "intranet.example")
+            else None
+        ),
+    )
 
     def handler(request):
         if request.url.path == "/page":
-            html = "<html><head><title>x</title><script>evil()</script></head><body><h1>Boxes</h1>" \
-                   "<p>See <a href='/rsc'>RSC</a></p><ul><li>one</li></ul></body></html>"
+            html = (
+                "<html><head><title>x</title><script>evil()</script></head><body><h1>Boxes</h1>"
+                "<p>See <a href='/rsc'>RSC</a></p><ul><li>one</li></ul></body></html>"
+            )
             return httpx.Response(200, headers={"content-type": "text/html"}, content=html)
         if request.url.path == "/hop":
             return httpx.Response(302, headers={"location": "http://192.168.1.97/secret"})
@@ -77,8 +95,15 @@ def test_fetch_converts_html_and_blocks_private_redirects(monkeypatch):
 
 
 def test_check_url_rules():
-    for bad in ("ftp://x.org/f", "https://u:p@x.org/", "http://localhost:7070/", "http://192.168.1.97/",
-                "http://10.0.0.5/", "http://[::1]/", "http://printer.local/"):
+    for bad in (
+        "ftp://x.org/f",
+        "https://u:p@x.org/",
+        "http://localhost:7070/",
+        "http://192.168.1.97/",
+        "http://10.0.0.5/",
+        "http://[::1]/",
+        "http://printer.local/",
+    ):
         with pytest.raises(web.WebError):
             web.check_url(bad)
     assert web.check_url("https://1.1.1.1/a#frag") == "https://1.1.1.1/a"

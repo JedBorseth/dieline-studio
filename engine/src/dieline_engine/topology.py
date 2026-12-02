@@ -190,8 +190,10 @@ class _Piece:
 
 
 def _arc_box(c: Point, r: float, a0: float, dirn: float, span: float) -> tuple[float, float, float, float]:
-    pts = [(c[0] + r * math.cos(a0), c[1] + r * math.sin(a0)),
-           (c[0] + r * math.cos(a0 + dirn * span), c[1] + r * math.sin(a0 + dirn * span))]
+    pts = [
+        (c[0] + r * math.cos(a0), c[1] + r * math.sin(a0)),
+        (c[0] + r * math.cos(a0 + dirn * span), c[1] + r * math.sin(a0 + dirn * span)),
+    ]
     for k in range(4):
         ang = k * math.pi / 2
         if (dirn * (ang - a0)) % TAU <= span:
@@ -428,16 +430,18 @@ def _curve_stretch(p: _Piece, q: _Piece, tol: float) -> Point | None:
         if d == 0:
             return None
         phic = math.atan2(q.c[1] - p.c[1], q.c[0] - p.c[0])
-        cmin = (p.r ** 2 + d ** 2 - (q.r + tol) ** 2) / (2 * p.r * d)
-        cmax = (p.r ** 2 + d ** 2 - max(q.r - tol, 0.0) ** 2) / (2 * p.r * d)
+        cmin = (p.r**2 + d**2 - (q.r + tol) ** 2) / (2 * p.r * d)
+        cmax = (p.r**2 + d**2 - max(q.r - tol, 0.0) ** 2) / (2 * p.r * d)
         if cmin > 1 or cmax < -1:
             return None
         a_in, a_out = math.acos(min(cmax, 1.0)), math.acos(max(cmin, -1.0))
-        bands = ([(phic - a_out, phic + a_out)] if a_in == 0 else
-                 [(phic - a_out, phic - a_in), (phic + a_in, phic + a_out)])  # absolute angles
+        bands = (
+            [(phic - a_out, phic + a_out)] if a_in == 0 else [(phic - a_out, phic - a_in), (phic + a_in, phic + a_out)]
+        )  # absolute angles
         to_pt = lambda ang: (p.c[0] + p.r * math.cos(ang), p.c[1] + p.r * math.sin(ang))  # noqa: E731
         lo_b, hi_b = -math.inf, math.inf
         unit = p.r
+
     def inside(u: float) -> bool:
         pt = to_pt(u)
         return (p.line or _on_sweep(p, pt)) and q.dist(pt) <= tol * (1 + 1e-9) and (q.line or _on_sweep(q, pt))
@@ -587,7 +591,9 @@ class _Arrangement:
             here = self.nodes[n]
             bad = any(
                 not any(math.dist(pt, here) <= 2 * tol for pt in self.contacts.get((ps_l[x], ps_l[y]), ()))
-                for x in range(len(ps_l)) for y in range(x + 1, len(ps_l)))
+                for x in range(len(ps_l))
+                for y in range(x + 1, len(ps_l))
+            )
             if bad:
                 self.ambiguous.append(here)
         on_piece: dict[int, list[tuple[float, int]]] = defaultdict(list)
@@ -645,8 +651,9 @@ def validate(d: Dieline) -> Report:
     for s in segs:
         coords = [*s.start, *s.end, *(s.center if isinstance(s, Arc) else ())]
         if not all(math.isfinite(v) and abs(v) <= MAX_COORD_IN * k for v in coords):
-            rep.invalid.append(Issue("finite", "a coordinate isn't a finite number of a sensible size", None,
-                                     (op_of(s, ops).id,)))
+            rep.invalid.append(
+                Issue("finite", "a coordinate isn't a finite number of a sensible size", None, (op_of(s, ops).id,))
+            )
             continue
         if isinstance(s, Arc):
             msg = arc_issue(s, d.units)
@@ -659,13 +666,25 @@ def validate(d: Dieline) -> Report:
 
     for op in {op_of(s, ops).id: op_of(s, ops) for s in segs}.values():
         if op.closed and op.open_ends != "none":
-            rep.invalid.append(Issue("outline", f"{_name(op)} is closed, so it can't have open ends; a notch "
-                                     "belongs to the outline it changes", None, (op.id,)))
+            rep.invalid.append(
+                Issue(
+                    "outline",
+                    f"{_name(op)} is closed, so it can't have open ends; a notch belongs to the outline it changes",
+                    None,
+                    (op.id,),
+                )
+            )
     pieces = [_Piece(s, op_of(s, ops)) for s in segs]
     arr = _Arrangement(pieces, tol)
     for pt in arr.ambiguous[:5]:
-        rep.invalid.append(Issue("weld", "points that aren't touching each other are within the tolerance of a "
-                                 "common point; move them apart or make them meet", pt))
+        rep.invalid.append(
+            Issue(
+                "weld",
+                "points that aren't touching each other are within the tolerance of a "
+                "common point; move them apart or make them meet",
+                pt,
+            )
+        )
     _check_overlaps(arr, rep)
     _check_nodes(arr, rep)
     tagged = _tagged(d)
@@ -766,16 +785,20 @@ def _check_nodes(arr: _Arrangement, rep: Report) -> None:
                     # Two paths ending at one point: fine if either may end on the other, or
                     # both end here on a third path they may end on (a cut and its relief nick).
                     third = [op_obj[o] for o in ids if o not in (a.id, b.id)]
-                    ok = (a.allows(b, "ends_on") or b.allows(a, "ends_on")
-                          or any(a.allows(t, "ends_on") and b.allows(t, "ends_on") for t in third))
+                    ok = (
+                        a.allows(b, "ends_on")
+                        or b.allows(a, "ends_on")
+                        or any(a.allows(t, "ends_on") and b.allows(t, "ends_on") for t in third)
+                    )
                 elif len(da) == 1:
                     ok = a.allows(b, "ends_on")
                 else:
                     ok = b.allows(a, "ends_on")
                 if not ok:
                     who, other = (a, b) if len(da) == 1 else (b, a)
-                    rep.invalid.append(Issue("contact", f"{_name(who)} ends on {_name(other)} without declaring it",
-                                             p, (a.id, b.id)))
+                    rep.invalid.append(
+                        Issue("contact", f"{_name(who)} ends on {_name(other)} without declaring it", p, (a.id, b.id))
+                    )
         for op_id, dirs in by_op.items():
             if len(dirs) != 1:
                 continue
@@ -805,7 +828,7 @@ def _cycle_area(arr: _Arrangement, cycle: list[tuple[int, bool]]) -> float:
         area += ((x0 - ox) * (y1 - oy) - (x1 - ox) * (y0 - oy)) / 2
         if not e.piece.line:
             phi = (e.u1 - e.u0) * e.piece.dirn * (1 if fwd else -1)
-            area += e.piece.r ** 2 / 2 * (phi - math.sin(phi))
+            area += e.piece.r**2 / 2 * (phi - math.sin(phi))
     return area
 
 
@@ -841,7 +864,9 @@ class _Monotone:
         self.h = max((hi - self.lo) / (4 * math.sqrt(n) + 1), 1e-9)
         self.strips: dict[int, list[int]] = defaultdict(list)
         for idx, (_, y0, _, y1, _, _) in enumerate(self.parts):
-            for k in range(math.floor((min(y0, y1) - self.lo) / self.h), math.floor((max(y0, y1) - self.lo) / self.h) + 1):
+            for k in range(
+                math.floor((min(y0, y1) - self.lo) / self.h), math.floor((max(y0, y1) - self.lo) / self.h) + 1
+            ):
                 self.strips[k].append(idx)
 
     def crossings(self, p: Point) -> int:
@@ -996,13 +1021,16 @@ def _material(arr: _Arrangement, rep: Report, tagged: bool) -> None:
             continue
         sliced = any(not arr.edges[i].op.closed for i, _ in b[1])
         kind = "split" if sliced else "island"
-        msg = ("a cut divides the blank into separate pieces" if sliced
-               else "a piece of board inside a cut-out has nothing holding it (an island)")
+        msg = (
+            "a cut divides the blank into separate pieces"
+            if sliced
+            else "a piece of board inside a cut-out has nothing holding it (an island)"
+        )
         e = arr.edges[b[1][0][0]]
         bound = tuple(dict.fromkeys(arr.edges[i].piece.seg for i, _ in b[1]))
         rep.islands.append(Issue(kind, msg, e.mid(), segs=bound))
     # Every rule and every open cut must lie on the board (closed contours are the boundary itself).
-    for i, e in enumerate(arr.edges):
+    for e in arr.edges:
         if e.piece.seg.type == LineType.CUT and e.op.closed:
             continue
         pt = e.mid()
@@ -1034,16 +1062,25 @@ def _near_misses(pieces: list[_Piece], arr: _Arrangement, rep: Report, tol: floa
         if key in found:
             continue
         near = op_contacts.get(key, [])
-        cands = [c for c in _candidates(a, b)
-                 if all(math.dist(c[1], q) > clearance and math.dist(c[2], q) > clearance for q in near)]
+        cands = [
+            c
+            for c in _candidates(a, b)
+            if all(math.dist(c[1], q) > clearance and math.dist(c[2], q) > clearance for q in near)
+        ]
         if not cands:
             continue
         dist, pa, _ = min(cands, key=lambda c: c[0])
         if tol < dist < clearance:
             found.add(key)
             src, other = (a.op, b.op) if a.op.clearance >= b.op.clearance else (b.op, a.op)
-            rep.near_misses.append(Issue("near_miss", f"{_name(src)} is {dist:.4g} from {_name(other)} "
-                                         f"(clearance {clearance:g})", pa, (a.op.id, b.op.id)))
+            rep.near_misses.append(
+                Issue(
+                    "near_miss",
+                    f"{_name(src)} is {dist:.4g} from {_name(other)} (clearance {clearance:g})",
+                    pa,
+                    (a.op.id, b.op.id),
+                )
+            )
 
 
 # ------------------------------------------------------------------ outputs
@@ -1085,7 +1122,9 @@ def reconstruct(design: Dieline, output: Dieline) -> tuple[Dieline | None, str |
         if s.type == LineType.ANNOTATION:
             continue
         coords = [*s.start, *s.end, *(s.center if isinstance(s, Arc) else ())]
-        if not all(math.isfinite(v) and abs(v) <= MAX_COORD_IN * (1.0 if output.units == "in" else 25.4) for v in coords):
+        if not all(
+            math.isfinite(v) and abs(v) <= MAX_COORD_IN * (1.0 if output.units == "in" else 25.4) for v in coords
+        ):
             return None, "a coordinate isn't a finite number of a sensible size"
         s = _scale(s, k)
         if isinstance(s, Arc) and arc_issue(s, design.units):

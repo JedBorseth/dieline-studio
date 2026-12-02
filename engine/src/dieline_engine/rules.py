@@ -73,8 +73,13 @@ class RuleSpec:
         return out
 
 
-LINE_KIND = {LineType.CUT: "cut", LineType.CREASE: "crease", LineType.PERFORATION: "perforation",
-             LineType.SCORE: "cut_score", LineType.ANNOTATION: "annotation"}
+LINE_KIND = {
+    LineType.CUT: "cut",
+    LineType.CREASE: "crease",
+    LineType.PERFORATION: "perforation",
+    LineType.SCORE: "cut_score",
+    LineType.ANNOTATION: "annotation",
+}
 
 
 def rule_of(d: Dieline, s: Segment) -> RuleSpec:
@@ -122,10 +127,13 @@ def capability(target: str, rule: RuleSpec, *, expand_perfs: bool = False) -> tu
             return VERIFIED, "colour 2"
         if rule.kind == "perforation":
             if expand_perfs:
-                return UNVERIFIED, ("perforations expanded into dashed cuts haven't been cut and checked on the "
-                                    "sample table yet")
-            return UNSUPPORTED, ("the sample table has no perforation colour; a perforation can only go as "
-                                 "dashed cuts (dxf_expand_perfs), which isn't verified yet")
+                return UNVERIFIED, (
+                    "perforations expanded into dashed cuts haven't been cut and checked on the sample table yet"
+                )
+            return UNSUPPORTED, (
+                "the sample table has no perforation colour; a perforation can only go as "
+                "dashed cuts (dxf_expand_perfs), which isn't verified yet"
+            )
         if rule.kind == "cut_score":
             return UNSUPPORTED, "the sample table has no colour for a cut-score / partial cut"
         return VERIFIED, "annotation isn't written"
@@ -144,8 +152,10 @@ def blocks(d: Dieline, target: str, *, expand_perfs: bool = False) -> list[str]:
         points = {r.pointage for r in used if r.kind != "annotation"}
         if len(points) > 1:
             listed = ", ".join(f"{p:g}" for p in sorted(points))
-            out.append(f"mixed pointage ({listed} pt): the CF2 writer and import haven't been verified with more "
-                       "than one pointage (unverified)")
+            out.append(
+                f"mixed pointage ({listed} pt): the CF2 writer and import haven't been verified with more "
+                "than one pointage (unverified)"
+            )
     return out
 
 
@@ -168,16 +178,22 @@ def readiness(d: Dieline, formats: list[str] | None = None, *, expand_perfs: boo
 
 def table() -> dict[str, list[dict[str, str]]]:
     """The capability table itself, for the docs and the agent."""
-    rows = [RuleSpec("cut"), RuleSpec("crease"), RuleSpec("crease", side="reverse"),
-            RuleSpec("perforation", cut=PERF_CUT, tie=PERF_TIE), RuleSpec("cut_score"),
-            RuleSpec("cut", pointage=3.0)]
+    rows = [
+        RuleSpec("cut"),
+        RuleSpec("crease"),
+        RuleSpec("crease", side="reverse"),
+        RuleSpec("perforation", cut=PERF_CUT, tie=PERF_TIE),
+        RuleSpec("cut_score"),
+        RuleSpec("cut", pointage=3.0),
+    ]
     out: dict[str, list[dict[str, str]]] = {}
     for t in TARGETS:
         out[t] = []
         for r in rows:
             s, why = capability(t, r)
-            out[t].append({"rule": r.describe() + (f" {r.pointage:g} pt" if r.kind == "cut" else ""),
-                           "status": s, "why": why})
+            out[t].append(
+                {"rule": r.describe() + (f" {r.pointage:g} pt" if r.kind == "cut" else ""), "status": s, "why": why}
+            )
         if t == "dxf":
             s, why = capability(t, rows[3], expand_perfs=True)
             out[t].append({"rule": "perforation as dashed cuts", "status": s, "why": why})
@@ -187,8 +203,9 @@ def table() -> dict[str, list[dict[str, str]]]:
 # ------------------------------------------------------------------ perforation stationing
 
 
-def perf_cuts(length: float, rule: RuleSpec, crossings: list[float], start: float = 0.0,
-              min_piece: float | None = None) -> list[tuple[float, float]]:
+def perf_cuts(
+    length: float, rule: RuleSpec, crossings: list[float], start: float = 0.0, min_piece: float | None = None
+) -> list[tuple[float, float]]:
     """The cut intervals of a perforation, in stations along its path.
 
     The pattern is continuous: it starts at `start` (the station of this run on
@@ -243,8 +260,14 @@ def expand_line(seg: Line, pieces: list[tuple[float, float]], offset: float) -> 
     for a, b in pieces:
         a0, b0 = max(a - offset, 0.0), min(b - offset, L)
         if b0 - a0 > 1e-9:
-            out.append(Line((seg.start[0] + ux * a0, seg.start[1] + uy * a0),
-                            (seg.start[0] + ux * b0, seg.start[1] + uy * b0), LineType.CUT, seg.op))
+            out.append(
+                Line(
+                    (seg.start[0] + ux * a0, seg.start[1] + uy * a0),
+                    (seg.start[0] + ux * b0, seg.start[1] + uy * b0),
+                    LineType.CUT,
+                    seg.op,
+                )
+            )
     return out
 
 
@@ -354,10 +377,18 @@ def expand_perforations(d: Dieline) -> Dieline:
         old = d.ops.get(op_id) if op_id else None
         # Each piece may stop in the board or on the blank's edge, and on the named cuts the perforation
         # itself may end on; a cut landing on a crease is undeclared, so it's invalid here.
-        carried = tuple(renamed.get(x, x) for x in (old.ends_on if old is not None else ())
-                        if x in renamed or (x in cut_ops and x != "outline"))
-        cut_op = Operation(renamed[op_id], "perf_cut", open_ends="free", ends_on=("outline", *carried),
-                           rule=RuleSpec("cut", rule.pointage))
+        carried = tuple(
+            renamed.get(x, x)
+            for x in (old.ends_on if old is not None else ())
+            if x in renamed or (x in cut_ops and x != "outline")
+        )
+        cut_op = Operation(
+            renamed[op_id],
+            "perf_cut",
+            open_ends="free",
+            ends_on=("outline", *carried),
+            rule=RuleSpec("cut", rule.pointage),
+        )
         out.ops[cut_op.id] = cut_op
         run = 0.0
         for seg in segs:

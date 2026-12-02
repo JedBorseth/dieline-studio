@@ -30,7 +30,7 @@ class Prim:
     def is_arc(self) -> bool:
         return self.center is not None
 
-    def map(self, f, reflects: bool) -> "Prim":
+    def map(self, f, reflects: bool) -> Prim:
         if self.center is None:
             return Prim(f(self.start), f(self.end))
         return Prim(f(self.start), f(self.end), f(self.center), self.clockwise != reflects, self.full)
@@ -40,8 +40,15 @@ class Prim:
         if self.center is None:
             return Line(_round_pt(self.start), _round_pt(self.end), type, op)
         start = _round_pt(self.start)
-        return Arc(start, start if self.full else _round_pt(self.end), _round_pt(self.center), self.clockwise, type,
-                   self.full, op)
+        return Arc(
+            start,
+            start if self.full else _round_pt(self.end),
+            _round_pt(self.center),
+            self.clockwise,
+            type,
+            self.full,
+            op,
+        )
 
 
 def bbox(prims: list[Prim]) -> tuple[float, float, float, float]:
@@ -54,8 +61,9 @@ def bbox(prims: list[Prim]) -> tuple[float, float, float, float]:
     return (min(xs), min(ys), max(xs), max(ys))
 
 
-def transform(prims: list[Prim], *, rotation_deg: float = 0.0, flip: bool = False,
-              offset: Point = (0.0, 0.0)) -> list[Prim]:
+def transform(
+    prims: list[Prim], *, rotation_deg: float = 0.0, flip: bool = False, offset: Point = (0.0, 0.0)
+) -> list[Prim]:
     """Flip (x -> -x) first, then rotate about the datum, then translate."""
     r = math.radians(rotation_deg)
     c, s = math.cos(r), math.sin(r)
@@ -195,8 +203,16 @@ class FlapProfile:
     inset: float = 0.0  # how far a secant hinge sits inside the opening's side
 
 
-def flap_profile(profile: str, along: float, perp: float, *, hinge: str, radius: float | None = None,
-                 taper_deg: float = 0.0, min_join_deg: float = MIN_JOIN_DEG) -> FlapProfile:
+def flap_profile(
+    profile: str,
+    along: float,
+    perp: float,
+    *,
+    hinge: str,
+    radius: float | None = None,
+    taper_deg: float = 0.0,
+    min_join_deg: float = MIN_JOIN_DEG,
+) -> FlapProfile:
     """A hand flap hinged on `hinge` (top | bottom | left | right of its own frame).
 
     `along` is the size along the hinge, `perp` the size across it. Built with
@@ -220,8 +236,10 @@ def flap_profile(profile: str, along: float, perp: float, *, hinge: str, radius:
         fp = FlapProfile(cut, ((-A / 2, hy), (A / 2, hy)), opening, 90.0)
     elif profile in ("obround", "circle"):
         if profile == "obround" and A < P - 1e-9:
-            raise ValueError("an obround hand flap hinges on a long side: its hinge side must be the longer one "
-                             "(top or bottom for a horizontal obround, left or right for a vertical one)")
+            raise ValueError(
+                "an obround hand flap hinges on a long side: its hinge side must be the longer one "
+                "(top or bottom for a horizontal obround, left or right for a vertical one)"
+            )
         r = P / 2 if profile == "obround" else A / 2
         if profile == "circle":
             P = A
@@ -248,16 +266,23 @@ def flap_profile(profile: str, along: float, perp: float, *, hinge: str, radius:
         fp = FlapProfile(cut, ((-xe, c), (xe, c)), opening, 90.0 - math.degrees(phi), inset)
     elif profile == "angled":
         if taper_deg < 0:
-            raise ValueError("an angled hand flap narrows away from its hinge; a negative taper (a dovetail) "
-                             "can't swing into the opening")
+            raise ValueError(
+                "an angled hand flap narrows away from its hinge; a negative taper (a dovetail) "
+                "can't swing into the opening"
+            )
         if taper_deg >= 90 - min_join_deg + 1e-9:
-            raise ValueError(f"a taper of {taper_deg:g} deg meets the hinge at under {min_join_deg:g} deg; "
-                             f"use {90 - min_join_deg:g} deg or less")
+            raise ValueError(
+                f"a taper of {taper_deg:g} deg meets the hinge at under {min_join_deg:g} deg; "
+                f"use {90 - min_join_deg:g} deg or less"
+            )
         inset_x = P * math.tan(math.radians(taper_deg))
         if A - 2 * inset_x <= 1e-6:
             raise ValueError("the taper closes the flap before its free edge; reduce the taper or the depth")
-        cut = [Prim((-A / 2, hy), (-A / 2 + inset_x, -hy)), Prim((-A / 2 + inset_x, -hy), (A / 2 - inset_x, -hy)),
-               Prim((A / 2 - inset_x, -hy), (A / 2, hy))]
+        cut = [
+            Prim((-A / 2, hy), (-A / 2 + inset_x, -hy)),
+            Prim((-A / 2 + inset_x, -hy), (A / 2 - inset_x, -hy)),
+            Prim((A / 2 - inset_x, -hy), (A / 2, hy)),
+        ]
         opening = cut + [Prim((A / 2, hy), (-A / 2, hy))]
         fp = FlapProfile(cut, ((-A / 2, hy), (A / 2, hy)), opening, 90.0 - taper_deg)
     else:
@@ -268,10 +293,13 @@ def flap_profile(profile: str, along: float, perp: float, *, hinge: str, radius:
         raise ValueError(f"the cut meets the hinge at {fp.join_deg:.1f} deg, under {min_join_deg:g} deg")
     rot = _rot_for_side(hinge)
     if rot:
-        a, b = transform([Prim(*fp.hinge)], rotation_deg=rot)[0].start, transform([Prim(*fp.hinge)],
-                                                                                   rotation_deg=rot)[0].end
-        fp = FlapProfile(transform(fp.cut, rotation_deg=rot), (a, b), transform(fp.opening, rotation_deg=rot),
-                         fp.join_deg, fp.inset)
+        a, b = (
+            transform([Prim(*fp.hinge)], rotation_deg=rot)[0].start,
+            transform([Prim(*fp.hinge)], rotation_deg=rot)[0].end,
+        )
+        fp = FlapProfile(
+            transform(fp.cut, rotation_deg=rot), (a, b), transform(fp.opening, rotation_deg=rot), fp.join_deg, fp.inset
+        )
     return fp
 
 

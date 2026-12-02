@@ -191,8 +191,11 @@ class ReferenceFiles:
                 for _, e in scored[:limit]
             ],
             "total_matches": len(scored),
-            **({"note": f"{skipped} ArtiosCAD files weren't searched inside (time limit); refine the query"}
-               if skipped else {}),
+            **(
+                {"note": f"{skipped} ArtiosCAD files weren't searched inside (time limit); refine the query"}
+                if skipped
+                else {}
+            ),
         }
 
     def _ard_text(self, e: Entry) -> str:
@@ -204,15 +207,21 @@ class ReferenceFiles:
         try:
             st = os.lstat(e.path)
             attrs = getattr(st, "st_file_attributes", 0)
-            if (attrs & _CLOUD_ONLY or not stat.S_ISREG(st.st_mode)
-                    or st.st_mtime != e.mtime or st.st_size != e.size):
+            if attrs & _CLOUD_ONLY or not stat.S_ISREG(st.st_mode) or st.st_mtime != e.mtime or st.st_size != e.size:
                 return ""  # went cloud-only or changed since the listing: don't open it
             _, data = self._read_bytes(e.path, limit=2 * 1024 * 1024, indexed=e)
         except (OSError, ValueError):
             return ""
         facts = artioscad_facts(data)
-        text = " ".join([*facts["standard_refs"], *facts["boards"], facts["sheet_size_in"] or "",
-                         *facts["dimension_strings"], *facts["text"][:60]]).lower()
+        text = " ".join(
+            [
+                *facts["standard_refs"],
+                *facts["boards"],
+                facts["sheet_size_in"] or "",
+                *facts["dimension_strings"],
+                *facts["text"][:60],
+            ]
+        ).lower()
         with self._lock:
             self._meta[key] = text
         return text
@@ -266,7 +275,7 @@ class ReferenceFiles:
                 raise ValueError("the reference file changed while it was being opened")
             opened = _opened_path(fh.fileno(), real, st)
             # Compare canonical components with case preserved for case-sensitive NTFS directories.
-            if not any(opened.parts[:len(root.parts)] == root.parts for root in self.roots):
+            if not any(opened.parts[: len(root.parts)] == root.parts for root in self.roots):
                 raise ValueError("the opened file is outside the reference folders")
             if indexed:
                 if st.st_size != indexed.size or st.st_mtime != indexed.mtime:
@@ -318,13 +327,15 @@ def _page_of(text: str, page: int) -> dict:
     pages = max(1, -(-len(text) // MAX_TEXT_CHARS))
     page = max(1, min(page, pages))
     start = (page - 1) * MAX_TEXT_CHARS
-    return {"text": text[start:start + MAX_TEXT_CHARS], "page": page, "pages": pages}
+    return {"text": text[start : start + MAX_TEXT_CHARS], "page": page, "pages": pages}
 
 
 _PRINTABLE = re.compile(rb"[\x20-\x7e]{3,}")
 _BOARD = re.compile(r"^\s*(\d{2,3}\s?(?:ECT\s?)?(?:E|B|C|BC|EB|CC)\s+[A-Z]{1,3}(?:\s.*)?)\s*$")
 _SHEET = re.compile(r"^(\d+(?:\+\d+/\d+)?) x (\d+(?:\+\d+/\d+)?)S")
-_DIMS = re.compile(r"\d+(?:\.\d+)?(?:[ +-]\d+/\d+)?\s*[xX]\s*\d+(?:\.\d+)?(?:[ +-]\d+/\d+)?(?:\s*[xX]\s*\d+(?:\.\d+)?(?:[ +-]\d+/\d+)?)?")
+_DIMS = re.compile(
+    r"\d+(?:\.\d+)?(?:[ +-]\d+/\d+)?\s*[xX]\s*\d+(?:\.\d+)?(?:[ +-]\d+/\d+)?(?:\s*[xX]\s*\d+(?:\.\d+)?(?:[ +-]\d+/\d+)?)?"
+)
 _DATE = re.compile(r"^(20\d\d-\d\d-\d\d)")
 
 
@@ -335,16 +346,22 @@ def artioscad_facts(data: bytes) -> dict:
     an exported CF2/DXF of the design for that)."""
     strings = [m.group().decode("ascii", "replace").strip() for m in _PRINTABLE.finditer(data)]
     strings = [s for s in strings if s]
-    standards = sorted({s.strip() for s in strings
-                        if s.lower().endswith(".ard") and "\\" not in s and "/" not in s})
+    standards = sorted({s.strip() for s in strings if s.lower().endswith(".ard") and "\\" not in s and "/" not in s})
     boards = sorted({m.group(1).strip() for s in strings if (m := _BOARD.match(s))})
     # ArtiosCAD's sheet-size string is height x width; reported here as width x height.
-    sheet = next((f"{m.group(2).replace('+', ' ')} x {m.group(1).replace('+', ' ')}"
-                  for s in strings if (m := _SHEET.match(s))), None)
+    sheet = next(
+        (f"{m.group(2).replace('+', ' ')} x {m.group(1).replace('+', ' ')}" for s in strings if (m := _SHEET.match(s))),
+        None,
+    )
     dims = sorted({m.group() for s in strings for m in _DIMS.finditer(s) if len(s) < 80})[:12]
     dates = sorted({m.group(1) for s in strings if (m := _DATE.match(s))})
-    texts = [s for s in strings if len(s) >= 6 and re.search(r"[A-Za-z]{3}", s)
-             and not re.search(r"(ITEMREF|offset2|con \(|move to|\*#I|FONT `)", s)][:120]
+    texts = [
+        s
+        for s in strings
+        if len(s) >= 6
+        and re.search(r"[A-Za-z]{3}", s)
+        and not re.search(r"(ITEMREF|offset2|con \(|move to|\*#I|FONT `)", s)
+    ][:120]
     return {
         "standard_refs": standards[:20],
         "boards": boards[:10],
@@ -353,7 +370,7 @@ def artioscad_facts(data: bytes) -> dict:
         "dates": dates[-5:],
         "text": texts,
         "note": "Plain text from the ArtiosCAD file. L x W x D, board and blank size usually appear in the "
-                "description and sheet size; exact geometry needs an exported CF2 or DXF.",
+        "description and sheet size; exact geometry needs an exported CF2 or DXF.",
     }
 
 
@@ -379,8 +396,13 @@ def _pdf_text(data: bytes, page: int) -> dict:
         out.append(f"--- page {i + 1} ---\n{t}")
         chars += len(t)
         last = i + 1
-    return {"text": "\n".join(out)[:MAX_TEXT_CHARS], "pages": n, "from_page": start, "to_page": last,
-            **({"next_page": last + 1} if last < n else {})}
+    return {
+        "text": "\n".join(out)[:MAX_TEXT_CHARS],
+        "pages": n,
+        "from_page": start,
+        "to_page": last,
+        **({"next_page": last + 1} if last < n else {}),
+    }
 
 
 def _xlsx_text(data: bytes, page: int) -> dict:

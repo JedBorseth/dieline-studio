@@ -168,7 +168,7 @@ class BoxParams(BaseModel):
         return dims
 
 
-def build(params: "BoxParams | PartParams") -> Dieline:
+def build(params: BoxParams | PartParams) -> Dieline:
     if _is_partition(params):
         from . import partitions
 
@@ -198,19 +198,28 @@ def _feature_meta(d: Dieline) -> None:
     w, h = d.size()
     d.meta["blank_in"] = {"width": round(w, 6), "height": round(h, 6)}
     d.meta["blank_area_sqft"] = round(w * h / 144, 3)
-    lengths = {t.value: round(sum(x.length for x in d.of_type(t)), 4)
-               for t in (LineType.CUT, LineType.CREASE, LineType.PERFORATION, LineType.SCORE)}
+    lengths = {
+        t.value: round(sum(x.length for x in d.of_type(t)), 4)
+        for t in (LineType.CUT, LineType.CREASE, LineType.PERFORATION, LineType.SCORE)
+    }
     d.meta["rule_length_in"] = {k: v for k, v in lengths.items() if v or k in ("cut", "crease")}
     # Anything that needs a die: holes, hand flaps, notches, perforations, tear strips (an extra score doesn't),
     # and artwork that cuts or perforates.
     arts = d.extras.get("artwork") or []
     d.meta["die_cut_features"] = sum(1 for b in built if b.status == "ok" and b.kind != "score") + sum(
-        1 for a in arts if a.status == "ok" and any(c.rule in ("cut", "perforation", "partial_cut")
-                                                    for c in a.live()))  # type: ignore[attr-defined]
+        1 for a in arts if a.status == "ok" and any(c.rule in ("cut", "perforation", "partial_cut") for c in a.live())
+    )  # type: ignore[attr-defined]
     d.meta["features"] = [{"id": b.id, "kind": b.kind, "status": b.status} for b in built]
     if arts:
-        d.meta["artwork"] = [{"id": a.id, "kind": a.kind, "status": a.status,  # type: ignore[attr-defined]
-                              "provenance": a.to_dict()["provenance"]} for a in arts]  # type: ignore[attr-defined]
+        d.meta["artwork"] = [
+            {
+                "id": a.id,
+                "kind": a.kind,
+                "status": a.status,  # type: ignore[attr-defined]
+                "provenance": a.to_dict()["provenance"],
+            }
+            for a in arts
+        ]  # type: ignore[attr-defined]
 
 
 # A part's parameters: a standard box, or one piece of a partition set (partitions.py).
@@ -275,8 +284,9 @@ def create_box(params: Any) -> dict:
         "targets": readiness(dieline),
     }
     if getattr(params, "features", None) or getattr(params, "artwork", None):
-        out["features"] = [b.to_dict() for b in dieline.extras.get("features", [])] + \
-            [a.to_dict() for a in dieline.extras.get("artwork", [])]  # type: ignore[union-attr]
+        out["features"] = [b.to_dict() for b in dieline.extras.get("features", [])] + [
+            a.to_dict() for a in dieline.extras.get("artwork", [])
+        ]  # type: ignore[union-attr]
     return out
 
 
@@ -302,14 +312,33 @@ def agent_view(design: dict) -> dict:
     }
     if design.get("features"):
         # Compact: what the read-back needs, no coordinates.
-        out["features"] = [{k: f[k] for k in ("id", "kind", "label", "status", "faces", "copies", "summary",
-                                              "reason", "provenance", "islands", "rules") if k in f}
-                           for f in design["features"]]
+        out["features"] = [
+            {
+                k: f[k]
+                for k in (
+                    "id",
+                    "kind",
+                    "label",
+                    "status",
+                    "faces",
+                    "copies",
+                    "summary",
+                    "reason",
+                    "provenance",
+                    "islands",
+                    "rules",
+                )
+                if k in f
+            }
+            for f in design["features"]
+        ]
     targets = design.get("targets") or {}
     blocked = {fmt: t["blocking"] for fmt, t in targets.items() if not t["ready"]}
     if blocked:
-        out["export_targets"] = {"blocked": blocked, "note": "the design is fine to show; only these formats can't "
-                                                             "be exported until the rule is verified"}
+        out["export_targets"] = {
+            "blocked": blocked,
+            "note": "the design is fine to show; only these formats can't be exported until the rule is verified",
+        }
     return out
 
 
@@ -379,8 +408,9 @@ def check_outputs(dieline: Dieline, texts: dict[str, str], expand_perfs: bool = 
             dieline = expand_perforations(original)
             rep = validate(dieline)
             if not rep.ok:
-                raise TargetBlocked(f"DXF not exported: the perforations as dashed cuts break the rules: "
-                                    f"{rep.invalid[0].message}")
+                raise TargetBlocked(
+                    f"DXF not exported: the perforations as dashed cuts break the rules: {rep.invalid[0].message}"
+                )
         try:
             # write_dxf always writes inches; read it back as such, with no unit guessing.
             back = read_cf2(text).dieline if fmt == "cf2" else read_dxf(text, "in", strict=True)[0]
@@ -406,8 +436,15 @@ Format = Literal["cf2", "dxf"]
 from .publish import ExportExists  # noqa: E402, F401  (the RPC layer offers "Replace" for this one)
 
 
-def export(params: BoxParams, output_dir: Path, filename: str | None = None, formats: list | None = None,
-           overwrite: bool = False, dxf_dir: Path | None = None, **kw: Any) -> dict:
+def export(
+    params: BoxParams,
+    output_dir: Path,
+    filename: str | None = None,
+    formats: list | None = None,
+    overwrite: bool = False,
+    dxf_dir: Path | None = None,
+    **kw: Any,
+) -> dict:
     from . import exports
 
     return exports.export(params, output_dir, filename, formats, overwrite, dxf_dir, **kw)
@@ -428,9 +465,12 @@ def catalog() -> dict:
     from .rules import table  # noqa: PLC0415
 
     return {
-        "features": {"kinds": list(KINDS), "handhole_default": {**HANDHOLE, "source": "File_Box_1 (shop file)"},
-                     "perforation_default": {"cut": "3/16", "tie": "3/16", "source": "File_Box_1 (shop file)"},
-                     "provisional": PROVISIONAL},
+        "features": {
+            "kinds": list(KINDS),
+            "handhole_default": {**HANDHOLE, "source": "File_Box_1 (shop file)"},
+            "perforation_default": {"cut": "3/16", "tie": "3/16", "source": "File_Box_1 (shop file)"},
+            "provisional": PROVISIONAL,
+        },
         "export_capability": table(),
         "styles": [s.to_dict() for s in STYLES.values()],
         "boards": [

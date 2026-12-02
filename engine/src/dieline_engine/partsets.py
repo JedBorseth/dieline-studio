@@ -29,8 +29,10 @@ def _new_id(prefix: str) -> str:
 def pieces(spec: PartitionSpec) -> list[tuple[str, PartitionParams, int]]:
     """(role, the part's parameters, quantity per set) for each distinct piece."""
     plan = plan_set(spec)
-    return [(p.role, PartitionParams(units=spec.units, board=p.board, role=p.role, set=spec), p.quantity)
-            for p in plan.pieces]
+    return [
+        (p.role, PartitionParams(units=spec.units, board=p.board, role=p.role, set=spec), p.quantity)
+        for p in plan.pieces
+    ]
 
 
 def _label(d: DesignState | None, base: str, taken: set[str] | None = None) -> str:
@@ -48,8 +50,13 @@ def resolve(d: DesignState, ref: str) -> str:
     return d.part(ref).id
 
 
-def add_set(d: DesignState | None, spec: PartitionSpec, label: str | None = None,
-            contained_in: str | None = None, gid: str | None = None) -> tuple[DesignState, str]:
+def add_set(
+    d: DesignState | None,
+    spec: PartitionSpec,
+    label: str | None = None,
+    contained_in: str | None = None,
+    gid: str | None = None,
+) -> tuple[DesignState, str]:
     """The set as a new group of parts, added to the design (or a new design when there's none)."""
     if d is None:
         d = DesignState(uuid.uuid4().hex[:12], 1, (), next_part=1)
@@ -72,8 +79,9 @@ def add_set(d: DesignState | None, spec: PartitionSpec, label: str | None = None
     links = d.links
     if container is not None:
         links = (*links, FitLink(_new_id("fit"), container, gid))
-    return replace(d, parts=tuple(parts), groups=(*d.groups, Group(gid, "partition_set", tuple(members))),
-                   links=links, next_part=n), gid
+    return replace(
+        d, parts=tuple(parts), groups=(*d.groups, Group(gid, "partition_set", tuple(members))), links=links, next_part=n
+    ), gid
 
 
 def set_group(d: DesignState, set_id: str) -> Group:
@@ -107,8 +115,12 @@ def replace_set(d: DesignState, set_id: str, spec: PartitionSpec, contained_in: 
             n += 1
             parts.append(Part(pid, _label(replace(d, parts=tuple(parts)), f"{base} {role}"), params, qty))
             members.append(Member(pid, role, qty))
-    groups = tuple(replace(x, members=tuple(members)) if x.id == set_id else
-                   replace(x, members=tuple(m for m in x.members if m.ref not in gone)) for x in d.groups)
+    groups = tuple(
+        replace(x, members=tuple(members))
+        if x.id == set_id
+        else replace(x, members=tuple(m for m in x.members if m.ref not in gone))
+        for x in d.groups
+    )
     links = d.links
     if contained_in is not None:
         container = resolve(d, contained_in)
@@ -127,8 +139,11 @@ def remove_group(d: DesignState, gid: str) -> DesignState:
     parts = tuple(p for p in d.parts if p.id not in gone)
     if not parts:
         raise ValueError("that would leave the design with no parts; to start over, replace the whole design")
-    groups = tuple(replace(x, members=tuple(m for m in x.members if m.ref not in gone and m.ref != gid))
-                   for x in d.groups if x.id != gid)
+    groups = tuple(
+        replace(x, members=tuple(m for m in x.members if m.ref not in gone and m.ref != gid))
+        for x in d.groups
+        if x.id != gid
+    )
     return replace(d, parts=parts, groups=tuple(x for x in groups if x.members))
 
 
@@ -149,8 +164,9 @@ def remove_link(d: DesignState, link_id: str) -> DesignState:
     return replace(d, links=tuple(lk for lk in d.links if lk.id != link_id))
 
 
-def add_stack(d: DesignState, tiers: list[str], pads: int = 0, pad_board: str | None = None,
-              contained_in: str | None = None) -> tuple[DesignState, str]:
+def add_stack(
+    d: DesignState, tiers: list[str], pads: int = 0, pad_board: str | None = None, contained_in: str | None = None
+) -> tuple[DesignState, str]:
     """Tiers of partition sets with layer pads between them, as one stack group."""
     from .boards import get_board
 

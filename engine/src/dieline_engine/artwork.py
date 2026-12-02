@@ -43,13 +43,14 @@ from typing import Any
 
 from . import artwork_sources as src
 from . import placement as pl
+from .curves import FIT_TOL_IN
 from .expressions import ExpressionError
 from .faces import Face, FaceMap
 from .features import Ctx, FeatureError, _env, _flat_prims, _inside_face, _retype, friendly
 from .geometry import PRECISION, Arc, Dieline, Line, LineType, Operation, Point, Segment, _round_pt
-from .curves import FIT_TOL_IN
 from .rules import PERF_CUT, PERF_TIE, RuleSpec
-from .shapes import Prim, bbox as prim_bbox, transform
+from .shapes import bbox as prim_bbox
+from .shapes import transform
 
 KINDS = ("shape", "stencil_text", "stroke_text", "sketch", "import")
 RULES = ("cut", "crease", "perforation", "partial_cut", "annotation")
@@ -58,8 +59,13 @@ MAX_ARTWORK = 20
 EDGE_CLEARANCE_IN = 0.25
 BRIDGE_MIN_IN = 3 / 16
 PROVENANCE = {"library": "library artwork", "import": "imported artwork", "sketch": "agent sketch"}
-RULE_LINE = {"cut": LineType.CUT, "crease": LineType.CREASE, "perforation": LineType.PERFORATION,
-             "partial_cut": LineType.SCORE, "annotation": LineType.ANNOTATION}
+RULE_LINE = {
+    "cut": LineType.CUT,
+    "crease": LineType.CREASE,
+    "perforation": LineType.PERFORATION,
+    "partial_cut": LineType.SCORE,
+    "annotation": LineType.ANNOTATION,
+}
 PROVISIONAL = {
     "bend_radius": "1/8 in minimum bend radius (3/16 in for 3 pt rule on double wall)",
     "acute": "35 deg minimum angle at a corner",
@@ -71,8 +77,20 @@ PROVISIONAL = {
 }
 
 FIELDS: dict[str, set[str]] = {
-    "shape": {"shape", "width", "height", "diameter", "corner_radius", "sides", "points", "inner_ratio", "outline",
-              "length", "head_length", "shaft_width"},
+    "shape": {
+        "shape",
+        "width",
+        "height",
+        "diameter",
+        "corner_radius",
+        "sides",
+        "points",
+        "inner_ratio",
+        "outline",
+        "length",
+        "head_length",
+        "shaft_width",
+    },
     "stencil_text": {"text", "height", "spacing"},
     "stroke_text": {"text", "height", "spacing"},
     "sketch": {"sketch", "width", "height", "closed"},
@@ -112,11 +130,15 @@ def normalize(item: Any, aid: str | None = None, *, trusted: bool = False) -> di
     allowed = FIELDS[kind] | COMMON | (TRUSTED if kind == "import" else set())
     unknown = sorted(set(item) - allowed)
     if unknown:
-        raise ArtworkError(f"{what} has no field(s) {', '.join(unknown)}; a {kind} takes "
-                           f"{', '.join(sorted(FIELDS[kind] | (COMMON - {'id', 'kind', 'bound'})))}")
+        raise ArtworkError(
+            f"{what} has no field(s) {', '.join(unknown)}; a {kind} takes "
+            f"{', '.join(sorted(FIELDS[kind] | (COMMON - {'id', 'kind', 'bound'})))}"
+        )
     if not trusted and "source" in item:
-        raise ArtworkError(f"{what}: an import's file and geometry come only from the designer's approval of the "
-                           "import; give its path instead")
+        raise ArtworkError(
+            f"{what}: an import's file and geometry come only from the designer's approval of the "
+            "import; give its path instead"
+        )
     out: dict[str, Any] = {"kind": kind}
     if aid or item.get("id"):
         out["id"] = aid or item["id"]
@@ -130,18 +152,21 @@ def normalize(item: Any, aid: str | None = None, *, trusted: bool = False) -> di
         if rule not in RULES:
             raise ArtworkError(f"{what}.rule must be one of {', '.join(RULES)}")
         if kind == "stroke_text" and rule in ("cut", "perforation", "partial_cut"):
-            raise ArtworkError(f"{what}: stroke text is single lines; cutting them would make hairline slits, so "
-                               "it can only be a crease (embossed) or annotation. Use stencil_text for cut lettering")
+            raise ArtworkError(
+                f"{what}: stroke text is single lines; cutting them would make hairline slits, so "
+                "it can only be a crease (embossed) or annotation. Use stencil_text for cut lettering"
+            )
         out["rule"] = rule
     lr = item.get("loop_rules")
     if lr is not None:
         if not isinstance(lr, dict) or len(lr) > 600:
-            raise ArtworkError(f"{what}.loop_rules must map outline numbers to rules, e.g. {{\"2\": \"crease\"}}")
+            raise ArtworkError(f'{what}.loop_rules must map outline numbers to rules, e.g. {{"2": "crease"}}')
         clean = {}
         for k, v in lr.items():
             if not str(k).isdigit() or int(k) < 1 or v not in RULES:
-                raise ArtworkError(f"{what}.loop_rules: {k!r}: {v!r} isn't an outline number and a rule "
-                                   f"({', '.join(RULES)})")
+                raise ArtworkError(
+                    f"{what}.loop_rules: {k!r}: {v!r} isn't an outline number and a rule ({', '.join(RULES)})"
+                )
             if kind == "stroke_text" and v in ("cut", "perforation", "partial_cut"):
                 raise ArtworkError(f"{what}: stroke text can only be a crease or annotation")
             clean[str(int(k))] = v
@@ -150,13 +175,13 @@ def normalize(item: Any, aid: str | None = None, *, trusted: bool = False) -> di
     if isl is not None:
         if isinstance(isl, str):
             if isl not in FIXES:
-                raise ArtworkError(f"{what}.islands must be one of {', '.join(FIXES)}, or a map from island ids "
-                                   "(i1, i2, ...) to those")
+                raise ArtworkError(
+                    f"{what}.islands must be one of {', '.join(FIXES)}, or a map from island ids (i1, i2, ...) to those"
+                )
         elif isinstance(isl, dict):
             for k, v in isl.items():
                 if not (isinstance(k, str) and k.startswith("i") and k[1:].isdigit()) or v not in FIXES:
-                    raise ArtworkError(f"{what}.islands: {k!r}: {v!r} isn't an island id and one of "
-                                       f"{', '.join(FIXES)}")
+                    raise ArtworkError(f"{what}.islands: {k!r}: {v!r} isn't an island id and one of {', '.join(FIXES)}")
         else:
             raise ArtworkError(f"{what}.islands must be one of {', '.join(FIXES)} or a map from island ids")
         out["islands"] = isl
@@ -187,9 +212,16 @@ def normalize(item: Any, aid: str | None = None, *, trusted: bool = False) -> di
             v = _length(item, key, what)
             if v is not None:
                 out[key] = v
-        need = {"circle": ("diameter",), "ellipse": ("width", "height"), "rounded_rect": ("width", "height"),
-                "polygon": ("diameter",), "star": ("diameter",), "heart": ("width", "height"),
-                "smiley": ("diameter",), "arrow": ("length", "width")}[shape]
+        need = {
+            "circle": ("diameter",),
+            "ellipse": ("width", "height"),
+            "rounded_rect": ("width", "height"),
+            "polygon": ("diameter",),
+            "star": ("diameter",),
+            "heart": ("width", "height"),
+            "smiley": ("diameter",),
+            "arrow": ("length", "width"),
+        }[shape]
         missing = [k for k in need if k not in out]
         if missing:
             raise ArtworkError(f"{what}: a {shape} needs {' and '.join(missing)}")
@@ -277,8 +309,9 @@ def _closed(item: dict, out: dict, what: str) -> None:
             out["closed"] = True
 
 
-def upsert(existing: list[dict[str, Any]], items: list[Any] | None, remove: list[Any] | None, *,
-           trusted: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
+def upsert(
+    existing: list[dict[str, Any]], items: list[Any] | None, remove: list[Any] | None, *, trusted: bool = False
+) -> tuple[list[dict[str, Any]], list[str]]:
     """Batch upsert by id: an item without an id is new (a1, a2, ...), an item with an id changes that
     artwork (fields left out keep their values, so moving it doesn't resend a sketch), `remove` deletes."""
     arts = [copy.deepcopy(a) for a in existing]
@@ -300,8 +333,10 @@ def upsert(existing: list[dict[str, Any]], items: list[Any] | None, remove: list
         aid = item.get("id")
         if aid is None:
             if item.get("kind") == "import" and not trusted:
-                raise ArtworkError("an import is shown to the designer first and added only when they approve it; "
-                                   "call set_artwork with just that item (kind import, path, placement)")
+                raise ArtworkError(
+                    "an import is shown to the designer first and added only when they approve it; "
+                    "call set_artwork with just that item (kind import, path, placement)"
+                )
             n += 1
             aid = f"a{n}"
             new = normalize({k: v for k, v in item.items() if k not in ("id", "bound")}, aid, trusted=trusted)
@@ -309,22 +344,27 @@ def upsert(existing: list[dict[str, Any]], items: list[Any] | None, remove: list
             by_id[aid] = new
         else:
             if aid not in by_id:
-                raise ArtworkError(f"no artwork {aid!r}; artwork: {', '.join(by_id) or 'none'} (leave id out to add "
-                                   "a new one)")
+                raise ArtworkError(
+                    f"no artwork {aid!r}; artwork: {', '.join(by_id) or 'none'} (leave id out to add a new one)"
+                )
             old = by_id[aid]
             if "kind" in item and item["kind"] != old["kind"]:
                 raise ArtworkError(f"{aid} is {old['kind']}; remove it and add a {item['kind']} instead")
-            if not trusted and ("source" in item or (old["kind"] == "import" and "path" in item
-                                                     and item["path"] != old.get("path"))):
-                raise ArtworkError(f"{aid}: an import's file can only change through a new import the designer "
-                                   "approves; remove it and import the other file")
+            if not trusted and (
+                "source" in item or (old["kind"] == "import" and "path" in item and item["path"] != old.get("path"))
+            ):
+                raise ArtworkError(
+                    f"{aid}: an import's file can only change through a new import the designer "
+                    "approves; remove it and import the other file"
+                )
             merged = {**old, **{k: v for k, v in item.items() if k != "bound"}}
             if isinstance(item.get("placement"), dict) and isinstance(old.get("placement"), dict):
                 merged["placement"] = {**old["placement"], **item["placement"]}
             for key in ("width", "height", "fit_box"):  # a new size replaces the old one
                 if key in item:
-                    for other in ("width", "height", "fit_box", "diameter") if old["kind"] in ("sketch", "import") \
-                            else ():
+                    for other in (
+                        ("width", "height", "fit_box", "diameter") if old["kind"] in ("sketch", "import") else ()
+                    ):
                         if other != key:
                             merged.pop(other, None)
             merged.pop("bound", None)
@@ -363,8 +403,9 @@ def for_agent(params: dict[str, Any]) -> dict[str, Any]:
         a = dict(a)
         if isinstance(a.get("source"), dict):
             s = a["source"]
-            a["source"] = {k: s[k] for k in ("name", "format", "sha256") if k in s} | \
-                {"geometry": f"{len(s.get('geometry') or [])} outlines (stored)"}
+            a["source"] = {k: s[k] for k in ("name", "format", "sha256") if k in s} | {
+                "geometry": f"{len(s.get('geometry') or [])} outlines (stored)"
+            }
         out["artwork"].append(a)
     out.pop("acknowledged", None)
     return out
@@ -453,20 +494,47 @@ class Art:
 
         h.update(repr(("face", self.face)).encode())
         if face is not None:
-            h.update(repr((round(face.width, 6), round(face.height, 6), r6(face.origin), r6(face.x_axis),
-                           r6(face.y_axis), [r6(q) for q in face.polygon])).encode())
+            h.update(
+                repr(
+                    (
+                        round(face.width, 6),
+                        round(face.height, 6),
+                        r6(face.origin),
+                        r6(face.x_axis),
+                        r6(face.y_axis),
+                        [r6(q) for q in face.polygon],
+                    )
+                ).encode()
+            )
         for op in sorted(self.ops, key=lambda o: o.id):
             h.update(repr((op.id, op.kind, op.closed, op.rule)).encode())
         for s in sorted(self.segs(), key=lambda s: (s.start, s.end)):
-            h.update(repr((s.type.value, s.start, s.end, getattr(s, "center", None), getattr(s, "clockwise", None),
-                           getattr(s, "full_circle", None))).encode())
+            h.update(
+                repr(
+                    (
+                        s.type.value,
+                        s.start,
+                        s.end,
+                        getattr(s, "center", None),
+                        getattr(s, "clockwise", None),
+                        getattr(s, "full_circle", None),
+                    )
+                ).encode()
+            )
         return h.hexdigest()[:16]
 
     def to_dict(self, units: str = "in") -> dict[str, Any]:
         out: dict[str, Any] = {
-            "id": self.id, "kind": "artwork", "artwork_kind": self.kind, "label": self.label, "status": self.status,
-            "faces": [self.face] if self.face else [], "copies": 1, "summary": self.words,
-            "selector": self.spec.get("placement", {}).get("on"), "provenance": PROVENANCE[self.provenance],
+            "id": self.id,
+            "kind": "artwork",
+            "artwork_kind": self.kind,
+            "label": self.label,
+            "status": self.status,
+            "faces": [self.face] if self.face else [],
+            "copies": 1,
+            "summary": self.words,
+            "selector": self.spec.get("placement", {}).get("on"),
+            "provenance": PROVENANCE[self.provenance],
         }
         if self.agent_drawn:
             out["agent_drawn"] = True
@@ -480,9 +548,10 @@ class Art:
             out["region"] = [round(v, 4) for v in b]
             out["copy_regions"] = [out["region"]]
         if self.islands:
-            out["islands"] = [{"id": i.id, "status": i.status, "fix": i.fix,
-                               **({"reason": i.reason} if i.reason else {})}
-                              for i in self.islands]
+            out["islands"] = [
+                {"id": i.id, "status": i.status, "fix": i.fix, **({"reason": i.reason} if i.reason else {})}
+                for i in self.islands
+            ]
         rules: dict[str, int] = {}
         for c in self.live():
             rules[c.rule] = rules.get(c.rule, 0) + len(c.loops)
@@ -529,7 +598,7 @@ def local(spec: dict[str, Any], ctx: Ctx, what: str) -> src.Local:
 
 # Fitted imports, by what decides them (geometry, size, closed): a design is built several times a
 # request (store, checks, scene), and a large spline is seconds of fitting each time.
-_FITTED: "OrderedDict[str, tuple]" = OrderedDict()
+_FITTED: OrderedDict[str, tuple] = OrderedDict()
 _FITTED_MAX = 16
 _FITTED_LOCK = threading.Lock()
 
@@ -537,8 +606,9 @@ _FITTED_LOCK = threading.Lock()
 def _fitted(geometry: Any, sz: dict[str, Any], natural: float | None, closed: bool, what: str) -> tuple:
     from .artwork_import import from_json  # noqa: PLC0415
 
-    key = hashlib.sha256(json.dumps([geometry, sz, natural, closed, FIT_TOL_IN], sort_keys=True,
-                                    default=str).encode()).hexdigest()  # `what` only words errors
+    key = hashlib.sha256(
+        json.dumps([geometry, sz, natural, closed, FIT_TOL_IN], sort_keys=True, default=str).encode()
+    ).hexdigest()  # `what` only words errors
     with _FITTED_LOCK:
         hit = _FITTED.get(key)
         if hit is not None:
@@ -574,9 +644,11 @@ def _imported(spec: dict[str, Any], ctx: Ctx, what: str) -> src.Local:
     box, k, cs, fallback = _fitted(source["geometry"], sz, natural, bool(spec.get("closed")), what)
     w, h = (box[2] - box[0]) * k, (box[3] - box[1]) * k
     fmt = str(source.get("format", "file")).upper()
-    words = (f"imported {fmt} {source.get('name', '')} (sha256 {str(source.get('sha256', ''))[:12]}), "
-             f"{fmt_in(round(w * 64) / 64)} x {fmt_in(round(h * 64) / 64)} in, {len(cs)} outline"
-             f"{'s' if len(cs) != 1 else ''}")
+    words = (
+        f"imported {fmt} {source.get('name', '')} (sha256 {str(source.get('sha256', ''))[:12]}), "
+        f"{fmt_in(round(w * 64) / 64)} x {fmt_in(round(h * 64) / 64)} in, {len(cs)} outline"
+        f"{'s' if len(cs) != 1 else ''}"
+    )
     out = src.Local(cs, "import", words, fallback=fallback)
     if source.get("unsupported"):
         out.notes.append(("info", f"imported without what it couldn't read: {'; '.join(source['unsupported'])}"))
@@ -596,21 +668,35 @@ def _rule_of(spec: dict[str, Any], c: src.Contour, n: int) -> str:
     return "crease" if spec["kind"] == "stroke_text" else "cut"
 
 
-def _opspec(aid: str, n: int, rule: str, closed: bool, pointage: float | None, part_pointage: float,
-            ends: tuple[str, ...] = ()) -> Operation:
+def _opspec(
+    aid: str, n: int, rule: str, closed: bool, pointage: float | None, part_pointage: float, ends: tuple[str, ...] = ()
+) -> Operation:
     p = pointage if pointage is not None else part_pointage
     oid = f"{aid}.{n}"
     if rule == "cut":
         return Operation(oid, "artwork", closed=True, rule=RuleSpec("cut", p) if pointage is not None else None)
     if rule == "crease":
-        return Operation(oid, "artwork_crease", closed=closed, open_ends="none" if closed else "free",
-                         ends_on=ends, crosses=ends, rule=RuleSpec("crease", p) if pointage is not None else None)
+        return Operation(
+            oid,
+            "artwork_crease",
+            closed=closed,
+            open_ends="none" if closed else "free",
+            ends_on=ends,
+            crosses=ends,
+            rule=RuleSpec("crease", p) if pointage is not None else None,
+        )
     if rule == "perforation":
-        return Operation(oid, "artwork_perf", closed=closed, open_ends="none" if closed else "free",
-                         rule=RuleSpec("perforation", p, cut=PERF_CUT, tie=PERF_TIE))
+        return Operation(
+            oid,
+            "artwork_perf",
+            closed=closed,
+            open_ends="none" if closed else "free",
+            rule=RuleSpec("perforation", p, cut=PERF_CUT, tie=PERF_TIE),
+        )
     if rule == "partial_cut":
-        return Operation(oid, "artwork_partial", closed=closed, open_ends="none" if closed else "free",
-                         rule=RuleSpec("cut_score", p))
+        return Operation(
+            oid, "artwork_partial", closed=closed, open_ends="none" if closed else "free", rule=RuleSpec("cut_score", p)
+        )
     return Operation(oid, "annotation", open_ends="free")
 
 
@@ -630,8 +716,10 @@ def _draft(a: Art, ctx: Ctx, part_pointage: float) -> None:
     except (pl.PlacementError, ExpressionError) as exc:
         raise ArtworkError(str(exc)) from None
     if len(copies) != 1:
-        raise ArtworkError(f"{a.name} goes on one face; {place['on']!r} is {len(copies)} faces "
-                           f"({', '.join(c.face for c in copies)}). Name one face, or add an item per face")
+        raise ArtworkError(
+            f"{a.name} goes on one face; {place['on']!r} is {len(copies)} faces "
+            f"({', '.join(c.face for c in copies)}). Name one face, or add an item per face"
+        )
     cp = copies[0]
     face = ctx.fm.faces[cp.face]
     a.face = cp.face
@@ -644,9 +732,11 @@ def _draft(a: Art, ctx: Ctx, part_pointage: float) -> None:
         if rule == "cut" and spec["kind"] == "stroke_text":
             rule = "crease"
         if not c.closed and rule in ("cut", "perforation", "partial_cut"):
-            raise ArtworkError(f"{a.name}: outline {n} ({c.label}) is an open path, and an open path can't be "
-                               f"{rule.replace('_', ' ')}: close it (Z, or closed: true to snap ends within 0.005 in) "
-                               "or make it a crease or annotation")
+            raise ArtworkError(
+                f"{a.name}: outline {n} ({c.label}) is an open path, and an open path can't be "
+                f"{rule.replace('_', ' ')}: close it (Z, or closed: true to snap ends within 0.005 in) "
+                "or make it a crease or annotation"
+            )
         if c.snapped:
             lines.append(f"outline {n}'s ends snapped closed ({c.snapped:.4f} in)")
         src.mark_corners(c)
@@ -683,8 +773,13 @@ def _draft(a: Art, ctx: Ctx, part_pointage: float) -> None:
     if lines:
         a.words += "; " + "; ".join(lines)
     if loc.fallback:
-        a.notes.append(("info", f"{a.name}: {loc.fallback} short straight chord{'s' if loc.fallback > 1 else ''} "
-                                "stand in where arcs couldn't fit its curves (within 0.002 in)"))
+        a.notes.append(
+            (
+                "info",
+                f"{a.name}: {loc.fallback} short straight chord{'s' if loc.fallback > 1 else ''} "
+                "stand in where arcs couldn't fit its curves (within 0.002 in)",
+            )
+        )
     a.bridge_width = _bridge_width(spec, ctx, a.name)
 
 
@@ -696,8 +791,10 @@ def _bridge_width(spec: dict[str, Any], ctx: Ctx, what: str) -> float:
         return lo
     w = ctx.size(spec["bridge_width"], f"{what} bridge_width")
     if w < lo - 1e-9:
-        raise ArtworkError(f"{what}: bridge_width {fmt_in(round(w * 1024) / 1024)} in is under the minimum "
-                           f"max(3/16 in, 1.5 x CAL) = {fmt_in(round(lo * 1024) / 1024)} in")
+        raise ArtworkError(
+            f"{what}: bridge_width {fmt_in(round(w * 1024) / 1024)} in is under the minimum "
+            f"max(3/16 in, 1.5 x CAL) = {fmt_in(round(lo * 1024) / 1024)} in"
+        )
     return w
 
 
@@ -725,8 +822,11 @@ def _monotone(s: Segment) -> list[tuple[Point, Point, Point | None, float, float
     out = []
     for u0, u1 in zip(cuts, cuts[1:]):
         p0 = s.start if u0 == 0 else (c[0] + r * math.cos(a0 + sweep * u0), c[1] + r * math.sin(a0 + sweep * u0))
-        p1 = (s.end if not s.full_circle else s.start) if u1 == 1 else \
-            (c[0] + r * math.cos(a0 + sweep * u1), c[1] + r * math.sin(a0 + sweep * u1))
+        p1 = (
+            (s.end if not s.full_circle else s.start)
+            if u1 == 1
+            else (c[0] + r * math.cos(a0 + sweep * u1), c[1] + r * math.sin(a0 + sweep * u1))
+        )
         side = math.cos(a0 + sweep * (u0 + u1) / 2)
         out.append((p0, p1, c, r, 1.0 if side >= 0 else -1.0))
     return out
@@ -770,7 +870,7 @@ class _Loop:
     drawn: Drawn | None
     index: int  # which loop of the Drawn
     depth: int = 0
-    parent: "_Loop | None" = None
+    parent: _Loop | None = None
 
 
 def _nest(loops: list[_Loop]) -> None:
@@ -778,9 +878,14 @@ def _nest(loops: list[_Loop]) -> None:
     boxes = [_box(lp.segs) for lp in loops]
     for i, lp in enumerate(loops):
         p = _mid(lp.segs[0])
-        inside = [j for j, other in enumerate(loops) if j != i and
-                  boxes[j][0] <= p[0] <= boxes[j][2] and boxes[j][1] <= p[1] <= boxes[j][3] and
-                  contains(other.segs, p)]
+        inside = [
+            j
+            for j, other in enumerate(loops)
+            if j != i
+            and boxes[j][0] <= p[0] <= boxes[j][2]
+            and boxes[j][1] <= p[1] <= boxes[j][3]
+            and contains(other.segs, p)
+        ]
         lp.depth = len(inside) + 1
         lp.parent = None
         if inside:
@@ -790,8 +895,11 @@ def _nest(loops: list[_Loop]) -> None:
 
 def _depth_of(loops: list[_Loop], j: int, boxes) -> int:
     p = _mid(loops[j].segs[0])
-    return sum(1 for k, o in enumerate(loops) if k != j and boxes[k][0] <= p[0] <= boxes[k][2]
-               and boxes[k][1] <= p[1] <= boxes[k][3] and contains(o.segs, p))
+    return sum(
+        1
+        for k, o in enumerate(loops)
+        if k != j and boxes[k][0] <= p[0] <= boxes[k][2] and boxes[k][1] <= p[1] <= boxes[k][3] and contains(o.segs, p)
+    )
 
 
 def _face_loops(arts: list[Art], d: Dieline, face: str) -> list[_Loop]:
@@ -826,12 +934,16 @@ def _seg_split(s: Segment, p: Point) -> list[Segment]:
     if s.full_circle:
         if p == s.start:
             return [s]
-        return [Arc(s.start, p, s.center, s.clockwise, s.type, False, s.op),
-                Arc(p, s.start, s.center, s.clockwise, s.type, False, s.op)]
+        return [
+            Arc(s.start, p, s.center, s.clockwise, s.type, False, s.op),
+            Arc(p, s.start, s.center, s.clockwise, s.type, False, s.op),
+        ]
     if p == s.start or p == s.end:
         return [s]
-    return [Arc(s.start, p, s.center, s.clockwise, s.type, False, s.op),
-            Arc(p, s.end, s.center, s.clockwise, s.type, False, s.op)]
+    return [
+        Arc(s.start, p, s.center, s.clockwise, s.type, False, s.op),
+        Arc(p, s.end, s.center, s.clockwise, s.type, False, s.op),
+    ]
 
 
 def _ray_hits(o: Point, u: Point, segs: list[tuple[Segment, str]]) -> list[tuple[float, int, Point, float]]:
@@ -923,13 +1035,21 @@ def _split_on(soup: list[tuple[Segment, str]], p: Point, tag: str) -> bool:
         if _key(s.start) == _key(p) or _key(s.end) == _key(p):
             return True
         if _Piece(s, dummy).dist(p) <= 1e-6:
-            soup[i:i + 1] = [(q, t) for q in _seg_split(s, p)]
+            soup[i : i + 1] = [(q, t) for q in _seg_split(s, p)]
             return True
     return False
 
 
-def _corridor(soup: list[tuple[Segment, str]], others: list[tuple[Segment, str]], c: Point, u: Point, off: float,
-              w: float, lt: LineType, op: str) -> bool:
+def _corridor(
+    soup: list[tuple[Segment, str]],
+    others: list[tuple[Segment, str]],
+    c: Point,
+    u: Point,
+    off: float,
+    w: float,
+    lt: LineType,
+    op: str,
+) -> bool:
     """One bridge from the island (tag I) across the hole to the board beyond its outer loop (tag P),
     going along u from the line through c offset by `off`. Changes soup in place when it fits."""
     n = (-u[1], u[0])
@@ -959,7 +1079,7 @@ def _corridor(soup: list[tuple[Segment, str]], others: list[tuple[Segment, str]]
     work = list(soup)
     # Split the island and the outer loop where the corridor's sides cross them.
     pts = []
-    for q, h1, h2 in sides:
+    for _q, h1, h2 in sides:
         for h, tag in ((h1, "I"), (h2, "P")):
             p = _round_pt(h[2])
             if not _split_on(work, p, tag):
@@ -1044,8 +1164,9 @@ def _retag(s: Segment, op: str) -> Segment:
     return Arc(s.start, s.end, s.center, s.clockwise, s.type, s.full_circle, op)
 
 
-def bridge(island: _Loop, hole: _Loop, children: list[_Loop], others: list[Segment], w: float,
-           flute_axis: str) -> tuple[list[list[Segment]], int, set[Segment]] | None:
+def bridge(
+    island: _Loop, hole: _Loop, children: list[_Loop], others: list[Segment], w: float, flute_axis: str
+) -> tuple[list[list[Segment]], int, set[Segment]] | None:
     """Two corridors of board from the island across its hole. Returns the redrawn loops (the hole's
     outer loop and the island's loop become the pieces of the hole between the corridors), the
     number of bridges, and the corridor sides. Corridors run across the flutes when they can."""
@@ -1132,8 +1253,16 @@ def _islands(arts: list[Art], d: Dieline, flute_axis: str) -> list[dict[str, Any
                     changed = True  # its loop or hole was just redrawn: work it out again next pass
                     continue
                 iid = f"i{len(owner.islands) + 1}"
-                isl = Island(iid, lp.drawn.n if lp.drawn else 0, lp.parent.drawn.n if lp.parent and lp.parent.drawn
-                             else None, None, "open", point=_mid(lp.segs[0]), region=_box(lp.segs), segs=key)
+                isl = Island(
+                    iid,
+                    lp.drawn.n if lp.drawn else 0,
+                    lp.parent.drawn.n if lp.parent and lp.parent.drawn else None,
+                    None,
+                    "open",
+                    point=_mid(lp.segs[0]),
+                    region=_box(lp.segs),
+                    segs=key,
+                )
                 fixes = owner.spec.get("islands")
                 fix = fixes if isinstance(fixes, str) else (fixes or {}).get(iid)
                 isl.fix = fix
@@ -1146,16 +1275,25 @@ def _islands(arts: list[Art], d: Dieline, flute_axis: str) -> list[dict[str, Any
                     continue
                 hole = lp.parent
                 if hole is None or hole.art is not owner or hole.drawn is None or lp.art is not owner:
-                    isl.status, isl.reason = "failed", ("its hole is a feature's or another artwork's, so this "
-                                                        "artwork can't redraw it; choose drop_out or move it")
+                    isl.status, isl.reason = (
+                        "failed",
+                        (
+                            "its hole is a feature's or another artwork's, so this "
+                            "artwork can't redraw it; choose drop_out or move it"
+                        ),
+                    )
                     continue
                 if fix == "partial_cut":
                     hd = hole.drawn
                     hd.rule = "partial_cut"
                     hd.loops = [[_retype(s, LineType.SCORE, s.op) for s in loop] for loop in hd.loops]
                     hd.kinds = {_retype(s, LineType.SCORE, s.op): k for s, k in hd.kinds.items()}
-                    owner.ops = [_opspec(owner.id, hd.n, "partial_cut", True, owner.spec.get("pointage"), 2.0)
-                                 if o.id == f"{owner.id}.{hd.n}" else o for o in owner.ops]
+                    owner.ops = [
+                        _opspec(owner.id, hd.n, "partial_cut", True, owner.spec.get("pointage"), 2.0)
+                        if o.id == f"{owner.id}.{hd.n}"
+                        else o
+                        for o in owner.ops
+                    ]
                     isl.status = "partial_cut"
                     changed = True
                     break  # everything inside the hole changes depth
@@ -1165,9 +1303,14 @@ def _islands(arts: list[Art], d: Dieline, flute_axis: str) -> list[dict[str, Any
                 others += [s for s in d.segments if s.type != LineType.ANNOTATION and s.op != "outline"]
                 got = bridge(lp, hole, children, others, owner.bridge_width, flute_axis)
                 if got is None:
-                    isl.status, isl.reason = "failed", ("two bridges couldn't be placed automatically (the corridors "
-                                                        "would cross other cuts or meet the outline at a shallow "
-                                                        "angle); choose drop_out or partial_cut, or change the artwork")
+                    isl.status, isl.reason = (
+                        "failed",
+                        (
+                            "two bridges couldn't be placed automatically (the corridors "
+                            "would cross other cuts or meet the outline at a shallow "
+                            "angle); choose drop_out or partial_cut, or change the artwork"
+                        ),
+                    )
                     continue
                 new_loops, count, sides = got
                 hd, idr = hole.drawn, lp.drawn
@@ -1186,8 +1329,11 @@ def _islands(arts: list[Art], d: Dieline, flute_axis: str) -> list[dict[str, Any
                 if not idr.loops:
                     idr.merged_into = hd.n
                 hd.radii += idr.radii
-                isl.status, isl.bridges, isl.width = ("bridged" if fix == "bridge" else "stencil"), count, \
-                    owner.bridge_width
+                isl.status, isl.bridges, isl.width = (
+                    ("bridged" if fix == "bridge" else "stencil"),
+                    count,
+                    owner.bridge_width,
+                )
                 changed = True
             if not changed:
                 break
@@ -1201,17 +1347,35 @@ def _islands(arts: list[Art], d: Dieline, flute_axis: str) -> list[dict[str, Any
                 if owner is None or key in handled:
                     continue
                 handled.add(key)
-                owner.islands.append(Island(
-                    f"i{len(owner.islands) + 1}", lp.drawn.n if lp.drawn else 0,
-                    lp.parent.drawn.n if lp.parent and lp.parent.drawn else None, None, "failed",
-                    f"the engine stopped working out this face's islands after {limit} passes; simplify the "
-                    "artwork or choose drop_out", _mid(lp.segs[0]), _box(lp.segs), segs=key))
+                owner.islands.append(
+                    Island(
+                        f"i{len(owner.islands) + 1}",
+                        lp.drawn.n if lp.drawn else 0,
+                        lp.parent.drawn.n if lp.parent and lp.parent.drawn else None,
+                        None,
+                        "failed",
+                        f"the engine stopped working out this face's islands after {limit} passes; simplify the "
+                        "artwork or choose drop_out",
+                        _mid(lp.segs[0]),
+                        _box(lp.segs),
+                        segs=key,
+                    )
+                )
         for a in arts:
             if a.face != face:
                 continue
             for isl in a.islands:
-                records.append({"artwork": a.id, "island": isl.id, "status": isl.status, "point": isl.point,
-                                "region": isl.region, "loop": isl.loop, "segs": isl.segs})
+                records.append(
+                    {
+                        "artwork": a.id,
+                        "island": isl.id,
+                        "status": isl.status,
+                        "point": isl.point,
+                        "region": isl.region,
+                        "loop": isl.loop,
+                        "segs": isl.segs,
+                    }
+                )
     return records
 
 
@@ -1225,8 +1389,10 @@ def _stale_by_role(a: Art, fm: FaceMap) -> None:
             a.status, a.reason = "stale", f"{face} no longer exists on this part; place {a.name} again"
             return
         if f.role != role:
-            a.status, a.reason = "stale", (f"{face} was the {role} panel and is now the {f.role} panel; place "
-                                           f"{a.name} again")
+            a.status, a.reason = (
+                "stale",
+                (f"{face} was the {role} panel and is now the {f.role} panel; place {a.name} again"),
+            )
             return
 
 
@@ -1310,8 +1476,12 @@ def apply(d: Dieline, items: list[dict[str, Any]], params: Any, board: Any) -> N
                     g = _retype(s, LineType.ANNOTATION, None)
                     a.ghost.append(g)
                     d.segments.append(g)
-                    tags[g] = {"feature_id": a.id, "face_id": a.face, "stale": True,
-                               "provenance": PROVENANCE[a.provenance]}
+                    tags[g] = {
+                        "feature_id": a.id,
+                        "face_id": a.face,
+                        "stale": True,
+                        "provenance": PROVENANCE[a.provenance],
+                    }
     d.extras["tags"] = tags
     d.extras["artwork"] = arts
     d.extras["artwork_islands"] = records
@@ -1322,5 +1492,9 @@ def _default_label(raw: dict[str, Any]) -> str:
     k = raw["kind"]
     if k == "shape":
         return str(raw.get("shape", "shape"))
-    return {"stencil_text": "stencil text", "stroke_text": "stroke text", "sketch": "sketch",
-            "import": "imported artwork"}[k]
+    return {
+        "stencil_text": "stencil text",
+        "stroke_text": "stroke text",
+        "sketch": "sketch",
+        "import": "imported artwork",
+    }[k]

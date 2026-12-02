@@ -29,11 +29,22 @@ from . import __version__, publish
 from . import designs as _d
 from .boards import get_board
 from .cf2 import read_cf2, write_cf2
-from .rules import rules_used
 from .checks import fmt_in, overall
 from .geometry import Dieline
-from .publish import (ChangedOnDisk, ExportExists, LockHeld, OwnedByAnother, PublishError, Unresolved, canon,
-                      key, valid_label, valid_sha, valid_txn)
+from .publish import (
+    ChangedOnDisk,
+    ExportExists,
+    LockHeld,
+    OwnedByAnother,
+    PublishError,
+    Unresolved,
+    canon,
+    key,
+    valid_label,
+    valid_sha,
+    valid_txn,
+)
+from .rules import rules_used
 
 JOB_VERSION = 2
 EXTENSIONS = {"cf2": ".cf2", "dxf": ".dxf"}
@@ -42,8 +53,21 @@ EXPORT_LOCK = threading.Lock()  # the UI's RPC pool and the agent workers share 
 Format = Literal["cf2", "dxf"]
 _SLUG = re.compile(r"[^A-Za-z0-9_-]+")
 
-__all__ = ["ExportExists", "LockHeld", "OwnedByAnother", "ChangedOnDisk", "PublishError", "Unresolved",
-           "ExportPart", "export", "export_design", "pickup", "plan", "recover_all", "open_job"]
+__all__ = [
+    "ExportExists",
+    "LockHeld",
+    "OwnedByAnother",
+    "ChangedOnDisk",
+    "PublishError",
+    "Unresolved",
+    "ExportPart",
+    "export",
+    "export_design",
+    "pickup",
+    "plan",
+    "recover_all",
+    "open_job",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,8 +116,7 @@ def _build(parts: list[ExportPart], formats: list[str], expand_perfs: bool = Fal
             raise _d.DesignCheckFailed(f"not exported: {name} fails its checks ({failed})")
         try:
             _d.check_rules(dieline, formats, expand_perfs)
-            texts = {f: (_d.write_cf2(dieline) if f == "cf2" else _d.write_dxf(dieline, expand_perfs))
-                     for f in formats}
+            texts = {f: (_d.write_cf2(dieline) if f == "cf2" else _d.write_dxf(dieline, expand_perfs)) for f in formats}
             _d.check_outputs(dieline, texts, expand_perfs)
         except _d.TargetBlocked as exc:
             raise _d.TargetBlocked(f"{name}: {exc}" if several else str(exc)) from exc
@@ -132,8 +155,10 @@ def _name_files(built: list[_Built], w: _Where) -> None:
             path = folder / (base + EXTENSIONS[f])
             k = key(path)
             if k in seen:
-                raise PublishError(f"parts {seen[k]} and {b.part.part_id} would both be written as {path.name}; "
-                                   "give them different piece numbers")
+                raise PublishError(
+                    f"parts {seen[k]} and {b.part.part_id} would both be written as {path.name}; "
+                    "give them different piece numbers"
+                )
             seen[k] = b.part.part_id
             b.targets[f] = path
 
@@ -150,9 +175,13 @@ def _check_lengths(built: list[_Built], w: _Where) -> None:
     """Every path the export could use, including staging, journals and archives, fits Windows' limit."""
     label = "x" * (len(w.stem) + publish.LABEL_EXTRA)
     txn = "0" * 16
-    paths: list[Path] = [w.job, publish.tmp_name(w.job), publish.tmp_name(w.main / f"{w.stem}{publish.JOURNAL}"),
-                         w.main / publish.STAGING / txn / f".manifest{publish.MANIFEST}.000000.tmp",
-                         w.main / "superseded" / label / w.job.name]
+    paths: list[Path] = [
+        w.job,
+        publish.tmp_name(w.job),
+        publish.tmp_name(w.main / f"{w.stem}{publish.JOURNAL}"),
+        w.main / publish.STAGING / txn / f".manifest{publish.MANIFEST}.000000.tmp",
+        w.main / "superseded" / label / w.job.name,
+    ]
     for b in built:
         for f, p in b.targets.items():
             sample = w.is_sample(f)
@@ -192,8 +221,10 @@ class _Prev:
 
 
 def _damaged(job: Path, why: str) -> PublishError:
-    return PublishError(f"the job record {job.name} looks edited or damaged ({why}); move it aside (and check its "
-                        "files by hand) before exporting under this name")
+    return PublishError(
+        f"the job record {job.name} looks edited or damaged ({why}); move it aside (and check its "
+        "files by hand) before exporting under this name"
+    )
 
 
 def _dxf_at_table(path: Any, stem: str, main: Path) -> Path | None:
@@ -212,8 +243,10 @@ def _claim_of(p: Path) -> Path | None:
     except PublishError:
         return None  # a drive root: never a sample table
     if index is None:
-        raise PublishError(f"the sample table's ownership index beside {p.parent} can't be read; check it by "
-                           "hand before exporting there")
+        raise PublishError(
+            f"the sample table's ownership index beside {p.parent} can't be read; check it by "
+            "hand before exporting there"
+        )
     c = index.get(key(p))
     return Path(c) if c else None
 
@@ -226,16 +259,19 @@ def _uses_table(folder: Path, job: Path) -> bool:
     except PublishError:
         return False
     if index is None:
-        raise PublishError(f"the sample table's ownership index beside {folder} can't be read; check it by hand "
-                           "before exporting there")
+        raise PublishError(
+            f"the sample table's ownership index beside {folder} can't be read; check it by hand before exporting there"
+        )
     return any(key(Path(c)) == key(job) for c in index.values())
 
 
 def _read_prev(job: Path, main: Path, stem: str, sample: Path | None = None) -> _Prev:
     real = publish.find(job)
     if real is not None and real.name != job.name:
-        raise PublishError(f"a job record {real.name} is already in {main}, differing from {job.name} only in case; "
-                           "export under that name, or rename it first")
+        raise PublishError(
+            f"a job record {real.name} is already in {main}, differing from {job.name} only in case; "
+            "export under that name, or rename it first"
+        )
     record = publish.read_json(job)
     if record is None:
         return _Prev()
@@ -286,9 +322,13 @@ def _read_prev(job: Path, main: Path, stem: str, sample: Path | None = None) -> 
                 raise _damaged(job, "a file entry isn't one this app writes")
             path = f.get("path")
             if f.get("destination") == "main":
-                if (not isinstance(path, str) or not Path(path).is_absolute() or canon(Path(path).parent) != canon(main)
-                        or not publish.belongs(Path(path).name, stem)
-                        or not Path(path).name.lower().endswith(EXTENSIONS[f["format"]])):
+                if (
+                    not isinstance(path, str)
+                    or not Path(path).is_absolute()
+                    or canon(Path(path).parent) != canon(main)
+                    or not publish.belongs(Path(path).name, stem)
+                    or not Path(path).name.lower().endswith(EXTENSIONS[f["format"]])
+                ):
                     raise _damaged(job, f"it lists {path!r}, which isn't one of this job's files")
                 prev.main_files.append((Path(path), f["sha256"]))
             elif f.get("destination") == "sample_table":
@@ -306,15 +346,23 @@ def _read_prev(job: Path, main: Path, stem: str, sample: Path | None = None) -> 
     if not isinstance(section, dict) or section.get("status") not in ("pending", "published"):
         raise _damaged(job, "its sample-table section isn't one this app writes")
     folder = section.get("folder")
-    if (not isinstance(folder, str) or not Path(folder).is_absolute() or not valid_txn(section.get("txn"))
-            or not valid_label(section.get("label")) or canon(Path(folder)) == canon(main)):
+    if (
+        not isinstance(folder, str)
+        or not Path(folder).is_absolute()
+        or not valid_txn(section.get("txn"))
+        or not valid_label(section.get("label"))
+        or canon(Path(folder)) == canon(main)
+    ):
         raise _damaged(job, "its sample-table section isn't one this app writes")
     folder_p = Path(folder)
     if any(canon(p.parent) != canon(folder_p) for p, _ in sample_files):
         raise _damaged(job, "a sample-table file isn't in its sample-table folder")
     listed = section.get("files")
-    if not isinstance(listed, list) or {key(Path(x)) for x in listed if isinstance(x, str)} != \
-            {key(p) for p, _ in sample_files} or len(listed) != len(sample_files):
+    if (
+        not isinstance(listed, list)
+        or {key(Path(x)) for x in listed if isinstance(x, str)} != {key(p) for p, _ in sample_files}
+        or len(listed) != len(sample_files)
+    ):
         raise _damaged(job, "its sample-table files don't match its parts")
     replaces = []
     for r in section.get("replaces", []) if isinstance(section.get("replaces"), list) else [None]:
@@ -339,20 +387,31 @@ def _read_prev(job: Path, main: Path, stem: str, sample: Path | None = None) -> 
         raise _damaged(job, "its waiting sample-table files don't match its parts")
     dsts = set()
     for m in moves:
-        if (not isinstance(m, dict) or m.get("kind") != "install" or not isinstance(m.get("src"), str)
-                or not isinstance(m.get("dst"), str) or not Path(m["src"]).is_absolute()
-                or not Path(m["dst"]).is_absolute() or canon(Path(m["src"]).parent) != canon(staging)
-                or not Path(m["src"]).name.endswith(Path(m["dst"]).name)
-                or shas.get(key(Path(m["dst"]))) != m.get("sha")):
+        if (
+            not isinstance(m, dict)
+            or m.get("kind") != "install"
+            or not isinstance(m.get("src"), str)
+            or not isinstance(m.get("dst"), str)
+            or not Path(m["src"]).is_absolute()
+            or not Path(m["dst"]).is_absolute()
+            or canon(Path(m["src"]).parent) != canon(staging)
+            or not Path(m["src"]).name.endswith(Path(m["dst"]).name)
+            or shas.get(key(Path(m["dst"]))) != m.get("sha")
+        ):
             raise _damaged(job, "its waiting sample-table files aren't where this app puts them")
         dsts.add(key(Path(m["dst"])))
     if dsts != set(shas):
         raise _damaged(job, "its waiting sample-table files don't match its parts")
     for p, sha in replaces:
         at_table(p, sha)
-    prev.pending = {"folder": str(folder_p.resolve()), "txn": section["txn"], "label": section["label"],
-                    "files": [p for p, _ in sample_files], "moves": [dict(m) for m in moves],
-                    "replaces": [(p, s) for p, s in replaces if (p, s) in prev.at_table]}
+    prev.pending = {
+        "folder": str(folder_p.resolve()),
+        "txn": section["txn"],
+        "label": section["label"],
+        "files": [p for p, _ in sample_files],
+        "moves": [dict(m) for m in moves],
+        "replaces": [(p, s) for p, s in replaces if (p, s) in prev.at_table],
+    }
     return prev
 
 
@@ -446,8 +505,9 @@ def _table_owner(path: Path, own: Path) -> str | None:
     return None
 
 
-def _check_set(built: list[_Built], w: _Where, prev: _Prev,
-               overwrite: bool) -> tuple[list[Path], list[Path], dict[str, str]]:
+def _check_set(
+    built: list[_Built], w: _Where, prev: _Prev, overwrite: bool
+) -> tuple[list[Path], list[Path], dict[str, str]]:
     """Ownership, hash and replacement checks. Returns the old files to move aside (main, sample table) and
     each one's hash as checked here: the export moves exactly that file, or nothing."""
     owners = _Ownership(w.job)
@@ -460,8 +520,7 @@ def _check_set(built: list[_Built], w: _Where, prev: _Prev,
     publish.check_target(w.job)
     recorded = {key(p): sha for p, sha in [*prev.main_files, *prev.at_table]}
     candidates: dict[str, Path] = {}
-    for p in [*(p for p, _ in prev.main_files), *(p for p, _ in prev.at_table), *(p for p, _ in targets),
-              *_family(w)]:
+    for p in [*(p for p, _ in prev.main_files), *(p for p, _ in prev.at_table), *(p for p, _ in targets), *_family(w)]:
         candidates.setdefault(key(p), p)
     old: list[Path] = []
     baseline: dict[str, str] = {}
@@ -476,8 +535,10 @@ def _check_set(built: list[_Built], w: _Where, prev: _Prev,
         sha = recorded.get(key(real))
         now = publish.file_digest(real)
         if now is None or (sha is not None and now != sha):
-            raise ChangedOnDisk(f"{real} changed since it was exported; move it aside (or put the exported file "
-                                "back) before replacing this set")
+            raise ChangedOnDisk(
+                f"{real} changed since it was exported; move it aside (or put the exported file "
+                "back) before replacing this set"
+            )
         old.append(real)
         baseline[key(real)] = now
     manifest = publish.find(w.job)
@@ -517,8 +578,15 @@ def artwork_record(d: Any) -> list[dict[str, Any]]:
 
     out = []
     for a in d.extras.get("artwork") or []:
-        item: dict[str, Any] = {"id": a.id, "label": a.label, "kind": a.kind, "status": a.status,
-                                "provenance": PROVENANCE[a.provenance], "face": a.face, "summary": a.words}
+        item: dict[str, Any] = {
+            "id": a.id,
+            "label": a.label,
+            "kind": a.kind,
+            "status": a.status,
+            "provenance": PROVENANCE[a.provenance],
+            "face": a.face,
+            "summary": a.words,
+        }
         if a.agent_drawn:
             item["agent_drawn"] = "agent-drawn artwork: verify before cutting"
         src = a.spec.get("source")
@@ -529,13 +597,22 @@ def artwork_record(d: Any) -> list[dict[str, Any]]:
         outlines = []
         for dr in a.live():
             for loop in dr.loops:
-                outlines.append({"rule": dr.rule, "segments": [
-                    ({"arc": [*s.start, *s.end, *s.center, int(s.clockwise), int(s.full_circle)]} if isinstance(s, Arc)
-                     else {"line": [*s.start, *s.end]}) for s in loop]})
+                outlines.append(
+                    {
+                        "rule": dr.rule,
+                        "segments": [
+                            (
+                                {"arc": [*s.start, *s.end, *s.center, int(s.clockwise), int(s.full_circle)]}
+                                if isinstance(s, Arc)
+                                else {"line": [*s.start, *s.end]}
+                            )
+                            for s in loop
+                        ],
+                    }
+                )
         item["outlines"] = outlines
         out.append(item)
     return out
-
 
 
 def _part_record(b: _Built, files: list[dict[str, Any]]) -> dict[str, Any]:
@@ -552,8 +629,14 @@ def _part_record(b: _Built, files: list[dict[str, Any]]) -> dict[str, Any]:
         "units": params.units,
         # Options resolved to their values, so a later default change can't alter a reopened job.
         "params": _d.record_params(params, b.dieline),
-        "board": {"code": board.id, "cal_in": board.cal, "il_in": board.il, "og_in": board.og,
-                  "crrv_in": board.crrv, "source": board.source},
+        "board": {
+            "code": board.id,
+            "cal_in": board.cal,
+            "il_in": board.il,
+            "og_in": board.og,
+            "crrv_in": board.crrv,
+            "source": board.source,
+        },
         "summary": b.dieline.meta,
         "checks": [r.to_dict() for r in b.results],
         "rules": [r.to_dict() for r in rules_used(b.dieline)],
@@ -573,12 +656,28 @@ def _geometry_digest(cf2: str) -> str:
 # ------------------------------------------------------------------ export
 
 
-def export(params: _d.BoxParams, output_dir: Path, filename: str | None = None, formats: list[Any] | None = None,
-           overwrite: bool = False, dxf_dir: Path | None = None, *,
-           check_cancel: Callable[[], None] | None = None, **kw: Any) -> dict:
+def export(
+    params: _d.BoxParams,
+    output_dir: Path,
+    filename: str | None = None,
+    formats: list[Any] | None = None,
+    overwrite: bool = False,
+    dxf_dir: Path | None = None,
+    *,
+    check_cancel: Callable[[], None] | None = None,
+    **kw: Any,
+) -> dict:
     """A design of one part, from its parameters alone."""
-    return export_design([ExportPart("p1", "box", params)], output_dir, filename, formats, overwrite, dxf_dir,
-                         check_cancel=check_cancel, **kw)
+    return export_design(
+        [ExportPart("p1", "box", params)],
+        output_dir,
+        filename,
+        formats,
+        overwrite,
+        dxf_dir,
+        check_cancel=check_cancel,
+        **kw,
+    )
 
 
 def export_design(
@@ -637,25 +736,63 @@ def export_design(
                     continue  # another export moved where the old set lives meanwhile; lock those too
                 recovered = _recover_stem(w, roots)
                 prev = _read_prev(w.job, w.main, w.stem, w.sample)
-                return _export_locked(built, w, prev, overwrite, design_id, revision, design_checks, structure,
-                                      ensure_active, confirm_pickup, on_pending, recovered)
+                return _export_locked(
+                    built,
+                    w,
+                    prev,
+                    overwrite,
+                    design_id,
+                    revision,
+                    design_checks,
+                    structure,
+                    ensure_active,
+                    confirm_pickup,
+                    on_pending,
+                    recovered,
+                )
         raise PublishError("other exports kept moving this set; try again")
 
 
-def _export_locked(built: list[_Built], w: _Where, prev: _Prev, overwrite: bool, design_id: str | None,
-                   revision: int | None, design_checks: list | None, structure: dict | None,
-                   ensure_active: Callable[[], None], confirm_pickup: bool,
-                   on_pending: Callable[[dict[str, Any]], None] | None, recovered: list[str]) -> dict:
+def _export_locked(
+    built: list[_Built],
+    w: _Where,
+    prev: _Prev,
+    overwrite: bool,
+    design_id: str | None,
+    revision: int | None,
+    design_checks: list | None,
+    structure: dict | None,
+    ensure_active: Callable[[], None],
+    confirm_pickup: bool,
+    on_pending: Callable[[dict[str, Any]], None] | None,
+    recovered: list[str],
+) -> dict:
     main_old, sample_old, baseline = _check_set(built, w, prev, overwrite)
     label = publish.label_for(w.stem)
-    main_installs = [publish.Install(p, b.texts[f].encode("ascii"))
-                     for b in built for f, p in b.targets.items() if not w.is_sample(f)]
-    sample_installs = [publish.Install(p, b.texts[f].encode("ascii"))
-                       for b in built for f, p in b.targets.items() if w.is_sample(f)]
+    main_installs = [
+        publish.Install(p, b.texts[f].encode("ascii"))
+        for b in built
+        for f, p in b.targets.items()
+        if not w.is_sample(f)
+    ]
+    sample_installs = [
+        publish.Install(p, b.texts[f].encode("ascii")) for b in built for f, p in b.targets.items() if w.is_sample(f)
+    ]
     sample_folder = w.sample if sample_installs else (sample_old[0].parent.resolve() if sample_old else None)
-    stxn = (publish.Txn(sample_folder, w.stem, sample_installs, sample_old, sample=True, label=label,
-                        extra={"manifest": str(w.job)}, expect=baseline)
-            if sample_folder is not None and (sample_installs or sample_old) else None)
+    stxn = (
+        publish.Txn(
+            sample_folder,
+            w.stem,
+            sample_installs,
+            sample_old,
+            sample=True,
+            label=label,
+            extra={"manifest": str(w.job)},
+            expect=baseline,
+        )
+        if sample_folder is not None and (sample_installs or sample_old)
+        else None
+    )
     if stxn is not None:
         stxn.extra["sample_txn"] = stxn.id
     needs_pickup = stxn is not None and (len(sample_installs) > 1 or bool(sample_old))
@@ -663,16 +800,26 @@ def _export_locked(built: list[_Built], w: _Where, prev: _Prev, overwrite: bool,
     shas = {key(i.path): i.sha for i in [*main_installs, *sample_installs]}
     part_records = []
     for b in built:
-        files = [{"format": f, "path": str(p), "sha256": shas[key(p)],
-                  "destination": "sample_table" if w.is_sample(f) else "main"} for f, p in b.targets.items()]
+        files = [
+            {
+                "format": f,
+                "path": str(p),
+                "sha256": shas[key(p)],
+                "destination": "sample_table" if w.is_sample(f) else "main",
+            }
+            for f, p in b.targets.items()
+        ]
         part_records.append(_part_record(b, files))
     txn = publish.Txn(w.main, w.stem, main_installs, main_old, label=label, expect=baseline)
     section = None
     smoves: list[dict[str, Any]] = []
 
     def drop_sample_staging() -> None:
-        if stxn is not None and not publish.main_committed({"stem": w.stem, "txn": txn.id}, w.main) \
-                and not txn.journal.exists():
+        if (
+            stxn is not None
+            and not publish.main_committed({"stem": w.stem, "txn": txn.id}, w.main)
+            and not txn.journal.exists()
+        ):
             publish._remove_staging(stxn.staging, publish.pending_dir(stxn.folder).parent)
 
     try:
@@ -684,7 +831,10 @@ def _export_locked(built: list[_Built], w: _Where, prev: _Prev, overwrite: bool,
                 if publish.file_digest(old_file) != baseline[key(old_file)]:
                     raise ChangedOnDisk(f"{old_file} changed during the export; nothing was changed, export again")
             section = {
-                "folder": str(stxn.folder), "txn": stxn.id, "status": "pending", "label": label,
+                "folder": str(stxn.folder),
+                "txn": stxn.id,
+                "status": "pending",
+                "label": label,
                 "files": [str(i.path) for i in sample_installs],
                 "replaces": [{"path": str(p), "sha256": baseline[key(p)]} for p in sample_old],
                 "moves": [{"kind": "install", "src": m["src"], "dst": m["dst"], "sha": m["sha"]} for m in smoves],
@@ -700,8 +850,11 @@ def _export_locked(built: list[_Built], w: _Where, prev: _Prev, overwrite: bool,
             "folder": str(w.main),
             "design_id": design_id,
             "revision": revision,
-            "exporter": {"profile": "default", "formats": w.fmts,
-                         "verified_rules": {f: sorted(t.value for t in _d.VERIFIED_RULES[f]) for f in w.fmts}},
+            "exporter": {
+                "profile": "default",
+                "formats": w.fmts,
+                "verified_rules": {f: sorted(t.value for t in _d.VERIFIED_RULES[f]) for f in w.fmts},
+            },
             "parts": part_records,
             "design_checks": design_checks or [],
             "groups": (structure or {}).get("groups", []),
@@ -726,21 +879,39 @@ def _export_locked(built: list[_Built], w: _Where, prev: _Prev, overwrite: bool,
     _drop_obsolete_pending(prev, stxn.id if stxn else None, w.job)
     result: dict[str, Any] = {
         "path": str(next(iter(built[0].targets.values()))),
-        "paths": [str(p) for b in built for p in b.targets.values()], "job_path": str(w.job),
-        "overall": overall([r for b in built for r in b.results]), "name": built[0].dieline.name,
-        "superseded": superseded, "recovered": recovered,
-        "files": [{"part_id": b.part.part_id, "label": b.part.label, "quantity": b.part.quantity, "format": f,
-                   "path": str(p), "destination": "sample_table" if w.is_sample(f) else "main"}
-                  for b in built for f, p in b.targets.items()],
+        "paths": [str(p) for b in built for p in b.targets.values()],
+        "job_path": str(w.job),
+        "overall": overall([r for b in built for r in b.results]),
+        "name": built[0].dieline.name,
+        "superseded": superseded,
+        "recovered": recovered,
+        "files": [
+            {
+                "part_id": b.part.part_id,
+                "label": b.part.label,
+                "quantity": b.part.quantity,
+                "format": f,
+                "path": str(p),
+                "destination": "sample_table" if w.is_sample(f) else "main",
+            }
+            for b in built
+            for f, p in b.targets.items()
+        ],
         "sample_table": {"status": "none"},
     }
     if stxn is None:
         return result
-    result["sample_table"] = {"status": "pending", "folder": str(stxn.folder), "txn": stxn.id,
-                              "files": section["files"], "replaces": [r["path"] for r in section["replaces"]]}
+    result["sample_table"] = {
+        "status": "pending",
+        "folder": str(stxn.folder),
+        "txn": stxn.id,
+        "files": section["files"],
+        "replaces": [r["path"] for r in section["replaces"]],
+    }
     if needs_pickup and not confirm_pickup:
         result["sample_table"]["reason"] = (
-            "replaces files the sample table may be reading" if sample_old else "several files must arrive together")
+            "replaces files the sample table may be reading" if sample_old else "several files must arrive together"
+        )
         if on_pending is not None:
             on_pending({"job_path": str(w.job), **result["sample_table"]})
         return result
@@ -751,8 +922,11 @@ def _export_locked(built: list[_Built], w: _Where, prev: _Prev, overwrite: bool,
         # A journal left behind means something needs the designer (a file that couldn't be put back, or
         # files that moved in while the record moved on); otherwise everything is back and waiting.
         kept = isinstance(exc, Unresolved) or stxn.journal.exists()
-        result["sample_table"]["error"] = (f"{exc}; resolve that before a pickup" if kept else
-                                           f"the sample-table files didn't move in ({exc}); they're waiting")
+        result["sample_table"]["error"] = (
+            f"{exc}; resolve that before a pickup"
+            if kept
+            else f"the sample-table files didn't move in ({exc}); they're waiting"
+        )
         if kept:
             result["sample_table"]["status"] = "blocked"
         if on_pending is not None:
@@ -763,8 +937,10 @@ def _export_locked(built: list[_Built], w: _Where, prev: _Prev, overwrite: bool,
 def _run_sample(stxn: publish.Txn, moves: list[dict[str, Any]], job: Path) -> list[str]:
     def mark() -> None:
         if not _mark_published(job, stxn.id):
-            raise PublishError("the files moved in, but the job record no longer waits for this set; its journal "
-                               "is kept")
+            raise PublishError(
+                "the files moved in, but the job record no longer waits for this set; its journal is kept"
+            )
+
     return publish.run(stxn, moves, lambda: None, after_moves=mark)
 
 
@@ -808,8 +984,10 @@ def pickup(job_path: Path, txn: str, *, break_lock: str | None = None) -> dict:
         if prev.published_txn == txn:
             return prev
         if prev.pending is None or prev.pending["txn"] != txn:
-            raise PublishError("this sample-table set was replaced by a newer export (or its sample table doesn't "
-                               "record this job); nothing to move")
+            raise PublishError(
+                "this sample-table set was replaced by a newer export (or its sample table doesn't "
+                "record this job); nothing to move"
+            )
         return prev
 
     with EXPORT_LOCK:
@@ -864,11 +1042,21 @@ def pickup(job_path: Path, txn: str, *, break_lock: str | None = None) -> dict:
                     raise OwnedByAnother(f"{f.name} belongs to the export {other} now; export this job again")
                 real = publish.find(f)
                 if real is not None and key(real) not in replaces:
-                    raise ChangedOnDisk(f"{real} appeared in the sample-table folder after the export; move it "
-                                        "aside before the pickup")
+                    raise ChangedOnDisk(
+                        f"{real} appeared in the sample-table folder after the export; move it aside before the pickup"
+                    )
             # A fresh archive folder for each attempt: an earlier attempt's kept files are never overwritten.
-            stxn = publish.Txn(folder, stem, [], archive, sample=True, label=publish.label_for(stem), id=txn,
-                               extra={"manifest": str(job), "sample_txn": txn}, expect=replaces)
+            stxn = publish.Txn(
+                folder,
+                stem,
+                [],
+                archive,
+                sample=True,
+                label=publish.label_for(stem),
+                id=txn,
+                extra={"manifest": str(job), "sample_txn": txn},
+                expect=replaces,
+            )
             superseded = _run_sample(stxn, moves, job)
             return {"status": "published", "files": [str(f) for f in pend["files"]], "superseded": superseded}
 
@@ -894,15 +1082,25 @@ def _recover_stem(w: _Where, roots: set[Path]) -> list[str]:
     notes, blocked = [], []
     sample_roots = [r for r in roots if canon(r) != canon(w.main)]
     parents = {canon(x) for x in sample_roots}
-    note, ok = publish.recover_journal(w.main / f"{w.stem}{publish.JOURNAL}", folder=w.main, sample=False,
-                                       archive_parents={canon(w.main)}, sample_roots=sample_roots,
-                                       committed=lambda j: publish.main_committed(j, w.main))
+    note, ok = publish.recover_journal(
+        w.main / f"{w.stem}{publish.JOURNAL}",
+        folder=w.main,
+        sample=False,
+        archive_parents={canon(w.main)},
+        sample_roots=sample_roots,
+        committed=lambda j: publish.main_committed(j, w.main),
+    )
     if note:
         (notes if ok else blocked).append(note)
     for r in sample_roots:
         note, ok = publish.recover_journal(
-            publish.pending_dir(r) / f"{w.stem}{publish.JOURNAL}", folder=r, sample=True, archive_parents=parents,
-            committed=lambda j: _sample_committed(j, w.job), roll_forward=lambda j: _sample_roll_forward(j, w.job))
+            publish.pending_dir(r) / f"{w.stem}{publish.JOURNAL}",
+            folder=r,
+            sample=True,
+            archive_parents=parents,
+            committed=lambda j: _sample_committed(j, w.job),
+            roll_forward=lambda j: _sample_roll_forward(j, w.job),
+        )
         if note:
             (notes if ok else blocked).append(note)
     publish.sweep_staging(w.main)
@@ -920,8 +1118,7 @@ def recover_all(output_dir: Path, dxf_dir: Path | None) -> list[str]:
 
     def discover() -> set[Path]:
         roots = {main}
-        if (dxf_dir is not None and dxf_dir.is_dir() and canon(dxf_dir) != canon(main)
-                and not _is_drive_root(dxf_dir)):
+        if dxf_dir is not None and dxf_dir.is_dir() and canon(dxf_dir) != canon(main) and not _is_drive_root(dxf_dir):
             roots.add(dxf_dir.resolve())
         try:
             manifests = [m for m in main.iterdir() if m.name.lower().endswith(publish.MANIFEST)]
@@ -929,8 +1126,11 @@ def recover_all(output_dir: Path, dxf_dir: Path | None) -> list[str]:
             manifests = []
         for m in manifests:
             try:
-                roots |= {r for r in _read_prev(m, main, m.name[: -len(publish.MANIFEST)]).sample_folders
-                          if not _is_drive_root(r)}
+                roots |= {
+                    r
+                    for r in _read_prev(m, main, m.name[: -len(publish.MANIFEST)]).sample_folders
+                    if not _is_drive_root(r)
+                }
             except PublishError:
                 continue
         return roots
@@ -948,8 +1148,10 @@ def recover_all(output_dir: Path, dxf_dir: Path | None) -> list[str]:
                     return notes
             except LockHeld:
                 return notes
-    notes.append("Other exports kept changing the job records while the app started; interrupted exports "
-                 "will be recovered on their next export.")
+    notes.append(
+        "Other exports kept changing the job records while the app started; interrupted exports "
+        "will be recovered on their next export."
+    )
     return notes
 
 
@@ -958,9 +1160,14 @@ def _recover_locked(main: Path, roots: set[Path], notes: list[str]) -> None:
     sample_roots = [r for r in roots if canon(r) != canon(main)]
     parents = {canon(x) for x in sample_roots}
     for jpath in publish.journals(main):
-        note, _ = publish.recover_journal(jpath, folder=main, sample=False, archive_parents={canon(main)},
-                                          sample_roots=sample_roots,
-                                          committed=lambda j: publish.main_committed(j, main))
+        note, _ = publish.recover_journal(
+            jpath,
+            folder=main,
+            sample=False,
+            archive_parents={canon(main)},
+            sample_roots=sample_roots,
+            committed=lambda j: publish.main_committed(j, main),
+        )
         if note:
             notes.append(note)
     for r in sample_roots:
@@ -971,13 +1178,21 @@ def _recover_locked(main: Path, roots: set[Path], notes: list[str]) -> None:
         for jpath in publish.journals(where):
             job = main / f"{jpath.name[: -len(publish.JOURNAL)]}{publish.MANIFEST}"
             body = publish.read_json(jpath)
-            if (isinstance(body, dict) and not body.get("_unreadable")
-                    and isinstance(body.get("manifest"), str) and key(Path(body["manifest"])) != key(job)):
+            if (
+                isinstance(body, dict)
+                and not body.get("_unreadable")
+                and isinstance(body.get("manifest"), str)
+                and key(Path(body["manifest"])) != key(job)
+            ):
                 continue  # another export folder's job: its own app recovers it
             note, _ = publish.recover_journal(
-                jpath, folder=r, sample=True, archive_parents=parents,
+                jpath,
+                folder=r,
+                sample=True,
+                archive_parents=parents,
                 committed=lambda j, job=job: _sample_committed(j, job),
-                roll_forward=lambda j, job=job: _sample_roll_forward(j, job))
+                roll_forward=lambda j, job=job: _sample_roll_forward(j, job),
+            )
             if note:
                 notes.append(note)
     publish.sweep_staging(main)
@@ -986,8 +1201,14 @@ def _recover_locked(main: Path, roots: set[Path], notes: list[str]) -> None:
 # ------------------------------------------------------------------ preview of an export
 
 
-def plan(parts: list[ExportPart], output_dir: Path, filename: str | None, formats: list[Any] | None,
-         dxf_dir: Path | None, dxf_expand_perfs: bool = False) -> dict:
+def plan(
+    parts: list[ExportPart],
+    output_dir: Path,
+    filename: str | None,
+    formats: list[Any] | None,
+    dxf_dir: Path | None,
+    dxf_expand_perfs: bool = False,
+) -> dict:
     """What an export would write, and whether it can: for the export bar, before the designer commits.
     The same checks as the export itself, without locking or writing. `formats` in the reply says each
     format's own readiness (a format blocked by an unverified rule), so the designer can untick it."""
@@ -1003,8 +1224,15 @@ def plan(parts: list[ExportPart], output_dir: Path, filename: str | None, format
             readiness[f] = {"ready": False, "blocking": [str(exc)]}
 
     def refused(msg: str, files: list | None = None, w: _Where | None = None) -> dict:
-        return {"ready": False, "blocking": [msg], "files": files or [], "job_path": str(w.job) if w else None,
-                "replaces": [], "pickup": False, "formats": readiness}
+        return {
+            "ready": False,
+            "blocking": [msg],
+            "files": files or [],
+            "job_path": str(w.job) if w else None,
+            "replaces": [],
+            "pickup": False,
+            "formats": readiness,
+        }
 
     try:
         built = _build(parts, fmts, dxf_expand_perfs)
@@ -1015,9 +1243,18 @@ def plan(parts: list[ExportPart], output_dir: Path, filename: str | None, format
         _name_files(built, w)
     except PublishError as exc:
         return refused(str(exc), w=w)
-    files = [{"part_id": b.part.part_id, "label": b.part.label, "quantity": b.part.quantity, "format": f,
-              "path": str(p), "destination": "sample_table" if w.is_sample(f) else "main"}
-             for b in built for f, p in b.targets.items()]
+    files = [
+        {
+            "part_id": b.part.part_id,
+            "label": b.part.label,
+            "quantity": b.part.quantity,
+            "format": f,
+            "path": str(p),
+            "destination": "sample_table" if w.is_sample(f) else "main",
+        }
+        for b in built
+        for f, p in b.targets.items()
+    ]
     try:
         _check_lengths(built, w)
         prev = _read_prev(w.job, w.main, w.stem, w.sample)
@@ -1027,8 +1264,16 @@ def plan(parts: list[ExportPart], output_dir: Path, filename: str | None, format
     manifest = publish.find(w.job)
     replaces = sorted({p.name for p in [*main_old, *sample_old]} | ({manifest.name} if manifest else set()))
     sample_new = [f for f in files if f["destination"] == "sample_table"]
-    return {"ready": True, "blocking": [], "files": files, "job_path": str(w.job), "stem": w.stem,
-            "replaces": replaces, "pickup": len(sample_new) > 1 or bool(sample_old), "formats": readiness}
+    return {
+        "ready": True,
+        "blocking": [],
+        "files": files,
+        "job_path": str(w.job),
+        "stem": w.stem,
+        "replaces": replaces,
+        "pickup": len(sample_new) > 1 or bool(sample_old),
+        "formats": readiness,
+    }
 
 
 # ------------------------------------------------------------------ reopening
@@ -1047,9 +1292,21 @@ def _fmt_value(v: Any) -> str:
     return str(v)
 
 
-_COMPARED = ("panels_in", "glue_lug_in", "lug_extension_in", "slot_in", "body_height_in", "top_depth_in",
-             "bottom_depth_in", "top_flaps_in", "bottom_flaps_in", "blank_in",
-             "piece_in", "slots_in", "end_legs_in")  # the last three: partition pieces
+_COMPARED = (
+    "panels_in",
+    "glue_lug_in",
+    "lug_extension_in",
+    "slot_in",
+    "body_height_in",
+    "top_depth_in",
+    "bottom_depth_in",
+    "top_flaps_in",
+    "bottom_flaps_in",
+    "blank_in",
+    "piece_in",
+    "slots_in",
+    "end_legs_in",
+)  # the last three: partition pieces
 
 
 def _changes(part: dict[str, Any], params: Any, design: dict[str, Any]) -> list[str]:
@@ -1104,8 +1361,9 @@ def verify_set(record: dict[str, Any]) -> tuple[str, list[str]]:
     job = main / f"{stem}{publish.MANIFEST}"
     live = publish.read_json(job)
     if not isinstance(live, dict) or not valid_txn(live.get("txn")) or live.get("txn") != record.get("txn"):
-        return "incomplete", ["A different export of this name is in its folder now; this record isn't the "
-                              "current set."]
+        return "incomplete", [
+            "A different export of this name is in its folder now; this record isn't the current set."
+        ]
     try:
         prev = _read_prev(job, main, stem)
     except PublishError as exc:
@@ -1157,8 +1415,12 @@ def _part_meta(p: dict[str, Any]) -> dict[str, Any]:
     if type(q) is not int or q < 1:
         raise ValueError("job file part quantity must be a whole number of at least 1")
     piece = p.get("piece_no")
-    return {"part_id": pid, "label": label or "box", "quantity": q,
-            "piece_no": piece if isinstance(piece, str) else None}
+    return {
+        "part_id": pid,
+        "label": label or "box",
+        "quantity": q,
+        "piece_no": piece if isinstance(piece, str) else None,
+    }
 
 
 def open_job(record: Any, mode: str = "regenerate") -> dict:
@@ -1177,19 +1439,37 @@ def open_job(record: Any, mode: str = "regenerate") -> dict:
     if type(version) is not int or version not in (1, 2):
         raise ValueError(f"invalid job file version {version!r}; expected 1 or {JOB_VERSION}")
     _strings(record, "stem", "exported_at", "engine")
-    meta = {"stem": record.get("stem") or None, "exported_at": record.get("exported_at"),
-            "engine": record.get("engine"), "version": version}
+    meta = {
+        "stem": record.get("stem") or None,
+        "exported_at": record.get("exported_at"),
+        "engine": record.get("engine"),
+        "version": version,
+    }
     if version == 1:
         if mode == "exported":
             raise ValueError("a version 1 job record keeps no exported geometry; it can only be regenerated")
         params = _d.BoxParams.model_validate(record.get("params"))
         design = _d.create_box(params)
-        return {**meta, "mode": "regenerate", "design": design, "changes": _changes(record, params, design),
-                "parts": [{"part_id": "p1", "label": "box", "quantity": 1, "piece_no": None,
-                           "params": design["params"], "changes": []}],
-                "groups": [], "links": [],
-                "set_status": "unverified",
-                "set_notes": ["A version 1 job record: it can only be regenerated with today's rules."]}
+        return {
+            **meta,
+            "mode": "regenerate",
+            "design": design,
+            "changes": _changes(record, params, design),
+            "parts": [
+                {
+                    "part_id": "p1",
+                    "label": "box",
+                    "quantity": 1,
+                    "piece_no": None,
+                    "params": design["params"],
+                    "changes": [],
+                }
+            ],
+            "groups": [],
+            "links": [],
+            "set_status": "unverified",
+            "set_notes": ["A version 1 job record: it can only be regenerated with today's rules."],
+        }
     parts = record.get("parts")
     if not isinstance(parts, list) or not parts or not all(isinstance(p, dict) for p in parts):
         raise ValueError("job file parts must be a list of parts")
@@ -1206,10 +1486,17 @@ def open_job(record: Any, mode: str = "regenerate") -> dict:
             except ValueError as exc:
                 raise ValueError(f"job file part {m['part_id']!r} geometry doesn't read: {exc}") from exc
             files = p.get("files") if isinstance(p.get("files"), list) else []
-            name = next((Path(f["path"]).name for f in files if isinstance(f, dict) and f.get("format") == "cf2"
-                         and isinstance(f.get("path"), str)), f"{p.get('name') or m['part_id']}.cf2")
-            shown.append({"part_id": m["part_id"], "label": m["label"], "quantity": m["quantity"], "name": name,
-                          "cf2": cf2})
+            name = next(
+                (
+                    Path(f["path"]).name
+                    for f in files
+                    if isinstance(f, dict) and f.get("format") == "cf2" and isinstance(f.get("path"), str)
+                ),
+                f"{p.get('name') or m['part_id']}.cf2",
+            )
+            shown.append(
+                {"part_id": m["part_id"], "label": m["label"], "quantity": m["quantity"], "name": name, "cf2": cf2}
+            )
         return {**meta, "mode": "exported", "parts": shown, "set_status": status, "set_notes": notes}
     groups, links = _structure(record)
     out_parts = []
@@ -1222,5 +1509,14 @@ def open_job(record: Any, mode: str = "regenerate") -> dict:
         out_parts.append({**m, "params": design["params"], "changes": _changes(p, params, design)})
     several = len(out_parts) > 1
     changes = [f"{p['label']}: {c}" if several else c for p in out_parts for c in p["changes"]]
-    return {**meta, "mode": "regenerate", "design": first, "changes": changes, "parts": out_parts,
-            "groups": groups, "links": links, "set_status": status, "set_notes": notes}
+    return {
+        **meta,
+        "mode": "regenerate",
+        "design": first,
+        "changes": changes,
+        "parts": out_parts,
+        "groups": groups,
+        "links": links,
+        "set_status": status,
+        "set_notes": notes,
+    }

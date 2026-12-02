@@ -46,8 +46,14 @@ class RefLine:
     span: tuple[Point, Point] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"id": self.id, "name": self.name, "kind": self.kind, "start": _r(self.start),
-                               "end": _r(self.end), "inward": _r(self.inward) if self.inward else None}
+        out: dict[str, Any] = {
+            "id": self.id,
+            "name": self.name,
+            "kind": self.kind,
+            "start": _r(self.start),
+            "end": _r(self.end),
+            "inward": _r(self.inward) if self.inward else None,
+        }
         if self.op:
             out["op"] = self.op
         if self.span:
@@ -67,8 +73,13 @@ class EdgeSpan:
     across: str | None  # creases: the face on the other side
 
     def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"side": self.side, "kind": self.kind, "start": _r(self.start), "end": _r(self.end),
-                               "op": self.op}
+        out: dict[str, Any] = {
+            "side": self.side,
+            "kind": self.kind,
+            "start": _r(self.start),
+            "end": _r(self.end),
+            "op": self.op,
+        }
         if self.across:
             out["across"] = self.across
         return out
@@ -123,8 +134,10 @@ class Face:
     up: str = ""  # in words, for a model: which way is up and what's on each side
 
     def to_flat(self, p: Point) -> Point:
-        return (self.origin[0] + p[0] * self.x_axis[0] + p[1] * self.y_axis[0],
-                self.origin[1] + p[0] * self.x_axis[1] + p[1] * self.y_axis[1])
+        return (
+            self.origin[0] + p[0] * self.x_axis[0] + p[1] * self.y_axis[0],
+            self.origin[1] + p[0] * self.x_axis[1] + p[1] * self.y_axis[1],
+        )
 
     def from_flat(self, p: Point) -> Point:
         dx, dy = p[0] - self.origin[0], p[1] - self.origin[1]
@@ -140,13 +153,19 @@ class Face:
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
-            "id": self.id, "kind": self.kind, "role": self.role, "orientation": self.up,
-            "width": round(self.width, 6), "height": round(self.height, 6),
-            "centre_x": round(self.centre_x, 6), "material_centre_x": round(self.material_centre_x, 6),
+            "id": self.id,
+            "kind": self.kind,
+            "role": self.role,
+            "orientation": self.up,
+            "width": round(self.width, 6),
+            "height": round(self.height, 6),
+            "centre_x": round(self.centre_x, 6),
+            "material_centre_x": round(self.material_centre_x, 6),
             "lines": {k: v.to_dict() for k, v in self.lines.items()},
             "keepouts": [k.to_dict() for k in self.keepouts],
             "edges": [e.to_dict() for e in self.edges],
-            "parent": self.parent, "hinge": self.hinge,
+            "parent": self.parent,
+            "hinge": self.hinge,
             "frame": {"origin_flat": _r(self.origin), "x_axis_flat": _r(self.x_axis), "y_axis_flat": _r(self.y_axis)},
         }
         for key in ("end", "outer", "panel"):
@@ -171,8 +190,15 @@ class Hinge:
     og: float
 
     def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "parent": self.parent, "child": self.child, "start": _r(self.start),
-                "end": _r(self.end), "il": self.il, "og": self.og}
+        return {
+            "id": self.id,
+            "parent": self.parent,
+            "child": self.child,
+            "start": _r(self.start),
+            "end": _r(self.end),
+            "il": self.il,
+            "og": self.og,
+        }
 
 
 @dataclass(slots=True)
@@ -188,7 +214,9 @@ class FaceMap:
         """Face ids for a selector, a face id, or a list of either (duplicates removed, order kept)."""
         items = selector if isinstance(selector, list) else [selector]
         if not items:
-            raise ValueError(f"an empty selection. Faces: {', '.join(self.faces)}; selectors: {', '.join(self.selectors)}")
+            raise ValueError(
+                f"an empty selection. Faces: {', '.join(self.faces)}; selectors: {', '.join(self.selectors)}"
+            )
         out: list[str] = []
         for item in items:
             if not isinstance(item, str):
@@ -198,11 +226,15 @@ class FaceMap:
             elif item in self.selectors:
                 found = self.selectors[item]
             elif item in self.unavailable:
-                raise ValueError(f"'{item}' isn't defined for this part: {self.unavailable[item]}. "
-                                 f"Faces: {', '.join(self.faces)}; selectors: {', '.join(self.selectors)}")
+                raise ValueError(
+                    f"'{item}' isn't defined for this part: {self.unavailable[item]}. "
+                    f"Faces: {', '.join(self.faces)}; selectors: {', '.join(self.selectors)}"
+                )
             else:
-                raise ValueError(f"no face or selector '{item}'. Faces: {', '.join(self.faces)}; "
-                                 f"selectors: {', '.join(self.selectors)}")
+                raise ValueError(
+                    f"no face or selector '{item}'. Faces: {', '.join(self.faces)}; "
+                    f"selectors: {', '.join(self.selectors)}"
+                )
             if not found:
                 raise ValueError(f"'{item}' matches no faces on this part. Faces: {', '.join(self.faces)}")
             out += [f for f in found if f not in out]
@@ -218,8 +250,12 @@ class FaceMap:
 
         faces = []
         for f in self.faces.values():
-            entry: dict[str, Any] = {"id": f.id, "role": f.role, "size_in": f"{size(f.width)} x {size(f.height)}",
-                                     "orientation": f.up}
+            entry: dict[str, Any] = {
+                "id": f.id,
+                "role": f.role,
+                "size_in": f"{size(f.width)} x {size(f.height)}",
+                "orientation": f.up,
+            }
             entry["edges"] = {side: f.lines[side].kind for side in ("top", "bottom", "left", "right")}
             entry["lines"] = sorted(n for n in f.lines if n not in ("top", "bottom", "left", "right"))
             if abs(f.centre_x - f.width / 2) > 1e-9:
@@ -227,17 +263,18 @@ class FaceMap:
             for k in f.keepouts:
                 x0, y0, x1, y1 = k.rect
                 entry.setdefault("keep_outs", []).append(
-                    f"{k.kind} ({k.side}): x {size(x0)} to {size(x1)}, y {size(y0)} to {size(y1)}")
+                    f"{k.kind} ({k.side}): x {size(x0)} to {size(x1)}, y {size(y0)} to {size(y1)}"
+                )
             if f.parent:
                 entry["hinged_to"] = f.parent
             faces.append(entry)
         return {
             "units": "in",
             "viewing": "Faces are seen from OUTSIDE the folded box. Sizes are width x height in the face's own frame "
-                       "(x right, y up from its bottom-left corner). Each face's orientation says which way is up "
-                       "and what is on its sides.",
+            "(x right, y up from its bottom-left corner). Each face's orientation says which way is up "
+            "and what is on its sides.",
             "folding": "Folded, the body panels go round the box in order P1, P2, P3, P4; P4's glue lug glues to "
-                       "P1's free edge. No panel is the front unless the user says so.",
+            "P1's free edge. No panel is the front unless the user says so.",
             "faces": faces,
             "selectors": dict(self.selectors),
             "unavailable_selectors": dict(self.unavailable),
@@ -248,7 +285,7 @@ class FaceMap:
             "viewing": self.viewing,
             "drawing_side": self.drawing_side,
             "frames": "Each face is seen from outside the folded box: +y up on the box (toward the free edge on a "
-                      "flap), +x to the right. Distances are in the face frame, from its bottom-left corner.",
+            "flap), +x to the right. Distances are in the face frame, from its bottom-left corner.",
             "faces": [f.to_dict() for f in self.faces.values()],
             "hinges": [h.to_dict() for h in self.hinges.values()],
             "selectors": {k: v for k, v in self.selectors.items()},
@@ -275,8 +312,9 @@ def _keep(f: Face, kind: str, rect: tuple[float, float, float, float], side: str
 # ------------------------------------------------------------------ slotted standards
 
 
-def _rect_face(fid: str, kind: str, role: str, x0: float, x1: float, y0: float, y1: float, *,
-               up: int, mirror: bool) -> Face:
+def _rect_face(
+    fid: str, kind: str, role: str, x0: float, x1: float, y0: float, y1: float, *, up: int, mirror: bool
+) -> Face:
     """A rectangular face from flat bounds. `up` is +1 when the face's +y is flat +y,
     -1 when it's flat -y. `mirror` is True for an outside view of an inside-up blank."""
     w, h = x1 - x0, y1 - y0
@@ -315,8 +353,12 @@ def _bare(text: str) -> str:
 
 def names_of(f: Face, side: str) -> str:
     k = f.lines[side].kind
-    return {"free_edge": "the free edge", "glue_score": "the glue score", "score": "a panel score",
-            "open_edge": "an open edge"}.get(k, k)
+    return {
+        "free_edge": "the free edge",
+        "glue_score": "the glue score",
+        "score": "a panel score",
+        "open_edge": "an open edge",
+    }.get(k, k)
 
 
 def _centre(f: Face, x: float) -> None:
@@ -324,9 +366,20 @@ def _centre(f: Face, x: float) -> None:
     f.lines["centre_x"] = RefLine(f"{f.id}.centre_x", "centre_x", "centre", (x, 0.0), (x, f.height), None)
 
 
-def slotted_faces(blank: Any, raw: list[float], board: Board, *, order: str, closure: str,
-                  top_style: str | None, bottom_style: str | None, use: str | None, half_slot: float,
-                  glue_taper: float, lap: tuple[float, float] = (0.0, 0.0)) -> FaceMap:
+def slotted_faces(
+    blank: Any,
+    raw: list[float],
+    board: Board,
+    *,
+    order: str,
+    closure: str,
+    top_style: str | None,
+    bottom_style: str | None,
+    use: str | None,
+    half_slot: float,
+    glue_taper: float,
+    lap: tuple[float, float] = (0.0, 0.0),
+) -> FaceMap:
     """The face map of a glued slotted blank, built from the `Blank` slotted.draw uses.
 
     raw: the standard's raw panels P1A..P4A (W or L). closure: inside | outside.
@@ -369,17 +422,32 @@ def slotted_faces(blank: Any, raw: list[float], board: Board, *, order: str, clo
         flat_bottom = "score" if blank.bottom else "open_edge"
         top_kind, bottom_kind = (flat_bottom, flat_top) if tray else (flat_top, flat_bottom)
         both_open = top_kind == bottom_kind == "open_edge"  # a tube: name each opening
-        _edges(f, {
-            "top": ("top_score" if top_kind == "score" else "top_open_edge" if both_open else "open_edge", top_kind),
-            "bottom": ("bottom_score" if bottom_kind == "score" else "bottom_open_edge" if both_open else "open_edge",
-                       bottom_kind),
-            "left": (side_name(left, "left"), left),
-            "right": (side_name(right, "right"), right),
-        })
-        up_word = ("away from the flaps (a tray: its flaps are the bottom)" if tray else
-                   "toward the top flaps" if blank.top else "toward the top of the drawing")
-        f.up = (f"{roles[i]} panel seen from outside; +y is up on the box ({up_word}); its left side is "
-                f"{names_of(f, 'left')}, its right side {names_of(f, 'right')}")
+        _edges(
+            f,
+            {
+                "top": (
+                    "top_score" if top_kind == "score" else "top_open_edge" if both_open else "open_edge",
+                    top_kind,
+                ),
+                "bottom": (
+                    "bottom_score" if bottom_kind == "score" else "bottom_open_edge" if both_open else "open_edge",
+                    bottom_kind,
+                ),
+                "left": (side_name(left, "left"), left),
+                "right": (side_name(right, "right"), right),
+            },
+        )
+        up_word = (
+            "away from the flaps (a tray: its flaps are the bottom)"
+            if tray
+            else "toward the top flaps"
+            if blank.top
+            else "toward the top of the drawing"
+        )
+        f.up = (
+            f"{roles[i]} panel seen from outside; +y is up on the box ({up_word}); its left side is "
+            f"{names_of(f, 'left')}, its right side {names_of(f, 'right')}"
+        )
         w = f.width
         if i == 0:  # measured from the P1/P2 score, the side that isn't the free edge
             at, dirn = (w, -1) if left == "free_edge" else (0.0, 1)
@@ -408,18 +476,33 @@ def slotted_faces(blank: Any, raw: list[float], board: Board, *, order: str, clo
     score_side = "left" if lug.x_axis[0] < 0 else "right"
     other_side = "left" if score_side == "right" else "right"
     lug_tb = (("top_score", "score"), ("bottom_score", "score")) if e else (("top", "datum"), ("bottom", "datum"))
-    _edges(lug, {"top": lug_tb[0], "bottom": lug_tb[1],
-                 score_side: ("glue_score", "glue_score"), other_side: ("free_edge", "free_edge")})
-    lug.up = (f"glue lug seen from outside; +y is up on the box; its {score_side} side is the glue score, its "
-              f"{other_side} side the free edge; it glues to P1's free edge (inside or outside, per the joint)")
+    _edges(
+        lug,
+        {
+            "top": lug_tb[0],
+            "bottom": lug_tb[1],
+            score_side: ("glue_score", "glue_score"),
+            other_side: ("free_edge", "free_edge"),
+        },
+    )
+    lug.up = (
+        f"glue lug seen from outside; +y is up on the box; its {score_side} side is the glue score, its "
+        f"{other_side} side the free edge; it glues to P1's free edge (inside or outside, per the joint)"
+    )
     _centre(lug, lug.width / 2)
     lug.material_centre_x = lug.width / 2
     lug.parent, lug.hinge = "P4", "hinge_glue"
     if e:
         lug.polygon = lug.corners_flat()
     else:  # tapered corners at the free end
-        lug.polygon = [(X(c4), y1), (X(c4 + h), y1), (X(x_end), y1 + t), (X(x_end), y2 - t), (X(c4 + h), y2),
-                       (X(c4), y2)]
+        lug.polygon = [
+            (X(c4), y1),
+            (X(c4 + h), y1),
+            (X(x_end), y1 + t),
+            (X(x_end), y2 - t),
+            (X(c4 + h), y2),
+            (X(c4), y2),
+        ]
     faces["glue_lug"] = lug
     hinge("hinge_glue", "P4", "glue_lug", (X(c4), y1), (X(c4), y2))
 
@@ -427,10 +510,18 @@ def slotted_faces(blank: Any, raw: list[float], board: Board, *, order: str, clo
     if e:
         for end, ya, yb in (("bottom", y1 - e, y1), ("top", y2, y2 + e)):
             fid = f"glue_lug_ext_{end}"
-            f = _rect_face(fid, "lug_ext", "lug_ext", X(x_end), X(c4 + h), ya, yb,
-                           up=1 if end == "top" else -1, mirror=True)
-            _edges(f, {"top": ("free_edge", "cut"), "bottom": ("hinge", "score"),
-                       "left": ("left", "cut"), "right": ("right", "cut")})
+            f = _rect_face(
+                fid, "lug_ext", "lug_ext", X(x_end), X(c4 + h), ya, yb, up=1 if end == "top" else -1, mirror=True
+            )
+            _edges(
+                f,
+                {
+                    "top": ("free_edge", "cut"),
+                    "bottom": ("hinge", "score"),
+                    "left": ("left", "cut"),
+                    "right": ("right", "cut"),
+                },
+            )
             f.up = "glue lug extension seen from outside with its free edge up; its hinge is at the bottom"
             _centre(f, f.width / 2)
             f.material_centre_x = f.width / 2
@@ -453,10 +544,18 @@ def slotted_faces(blank: Any, raw: list[float], board: Board, *, order: str, clo
             depth = row[i % 2]
             fid = f"{end}_flap_P{i + 1}"
             ya, yb = (y, y + depth) if flat_end == "top" else (y - depth, y)
-            f = _rect_face(fid, "flap", "flap", X(hi_x), X(lo_x), ya, yb, up=1 if flat_end == "top" else -1,
-                           mirror=True)
-            _edges(f, {"top": ("free_edge", "cut"), "bottom": ("hinge", "score"),
-                       "left": ("left", "cut"), "right": ("right", "cut")})
+            f = _rect_face(
+                fid, "flap", "flap", X(hi_x), X(lo_x), ya, yb, up=1 if flat_end == "top" else -1, mirror=True
+            )
+            _edges(
+                f,
+                {
+                    "top": ("free_edge", "cut"),
+                    "bottom": ("hinge", "score"),
+                    "left": ("left", "cut"),
+                    "right": ("right", "cut"),
+                },
+            )
             body = faces[f"P{i + 1}"]
             # Which of the flap's own edges is which, from the flap's own two ends (exact, however
             # narrow): its lo end is toward the previous panel (P1: the free edge), its hi end
@@ -469,9 +568,11 @@ def slotted_faces(blank: Any, raw: list[float], board: Board, *, order: str, clo
                 flat_x = f.to_flat((fx, 0.0))[0]
                 at_lo = abs(flat_x - lo_flat) < abs(flat_x - hi_flat)
                 sides[fs] = names_of(body, body_high if at_lo else body_low)
-            f.up = (f"{end} flap of P{i + 1}, seen from outside with its free edge up (flat, as hinged); its hinge "
-                    f"is at the bottom; its left side is on P{i + 1}'s {_bare(sides['left'])} side, its right side "
-                    f"on P{i + 1}'s {_bare(sides['right'])} side")
+            f.up = (
+                f"{end} flap of P{i + 1}, seen from outside with its free edge up (flat, as hinged); its hinge "
+                f"is at the bottom; its left side is on P{i + 1}'s {_bare(sides['left'])} side, its right side "
+                f"on P{i + 1}'s {_bare(sides['right'])} side"
+            )
             # Its assembled centre is its panel's: carry the panel's centre line across.
             centre_flat = body.to_flat((body.centre_x, 0.0))
             _centre(f, f.from_flat((centre_flat[0], f.origin[1]))[0])
@@ -490,8 +591,13 @@ def slotted_faces(blank: Any, raw: list[float], board: Board, *, order: str, clo
     side = "outside" if closure == "outside" else "inside"
     free_left = p1.lines["left"].kind == "free_edge"
     x0, x1 = (0.0, gw) if free_left else (p1.width - gw, p1.width)
-    _keep(p1, "glue_landing", (x0, 0.0, x1, p1.height), side,
-          f"the glue lug lands here ({side} face), {gw:g} in wide along the free edge")
+    _keep(
+        p1,
+        "glue_landing",
+        (x0, 0.0, x1, p1.height),
+        side,
+        f"the glue lug lands here ({side} face), {gw:g} in wide along the free edge",
+    )
     if e:  # the extended lug also lands on P1's flaps, up from their hinges
         free_flat_x = p1.to_flat((0.0, 0.0) if free_left else (p1.width, 0.0))[0]
         for end in ("top", "bottom"):
@@ -501,8 +607,13 @@ def slotted_faces(blank: Any, raw: list[float], board: Board, *, order: str, clo
             fx = fl.from_flat((free_flat_x, fl.origin[1]))[0]
             strip = min(gw, fl.width)  # the extension's outer edge is flush with the lug's
             gx0, gx1 = (0.0, strip) if abs(fx) <= abs(fx - fl.width) else (fl.width - strip, fl.width)
-            _keep(fl, "glue_landing", (gx0, 0.0, gx1, e), side,
-                  f"the extended glue lug lands here, {e:g} in up from the hinge")
+            _keep(
+                fl,
+                "glue_landing",
+                (gx0, 0.0, gx1, e),
+                side,
+                f"the extended glue lug lands here, {e:g} in up from the hinge",
+            )
 
     # --- flaps over flaps when the box is closed, worked out in the assembled plane (nominal,
     # from the score lines; each flap reaches its depth less IL in from its wall, and the walls are
@@ -539,9 +650,11 @@ def slotted_faces(blank: Any, raw: list[float], board: Board, *, order: str, clo
                 # face opposite ways), so the band only covers where B really is.
                 bx0, bx1 = A.centre_x + B.centre_x - B.width, A.centre_x + B.centre_x
                 over = lap_ > A.height
-                note = (f"overlaps the opposite flap by about {lap_:.4g} in when closed; which one is on top "
-                        "depends on the order they close" + ("; the opposite flap reaches past this flap's hinge"
-                                                             if over else ""))
+                note = (
+                    f"overlaps the opposite flap by about {lap_:.4g} in when closed; which one is on top "
+                    "depends on the order they close"
+                    + ("; the opposite flap reaches past this flap's hinge" if over else "")
+                )
                 _keep(A, "overlap_band", (bx0, A.height - lap_, bx1, A.height), "conditional", note)
             # On a regular or gap/lap box the inner flaps close first and the outer flaps lie over them.
             if style not in ("regular", "gap_lap") or A.outer:
@@ -554,8 +667,13 @@ def slotted_faces(blank: Any, raw: list[float], board: Board, *, order: str, clo
                 x0, x1 = (wall - reach[j], wall) if on_right else (wall, wall + reach[j])
                 # Flap j's end at this corner: it's the corner toward j's previous panel when A is j's next.
                 y0 = setback(j, toward_next=(toward == "previous"))
-                _keep(A, "covered", (x0, y0, x1, A.height), "outside",
-                      f"covered by P{j + 1}'s flap when the box is closed")
+                _keep(
+                    A,
+                    "covered",
+                    (x0, y0, x1, A.height),
+                    "outside",
+                    f"covered by P{j + 1}'s flap when the box is closed",
+                )
 
     fm = FaceMap(faces, hinges)
     body_ids = [f"P{i}" for i in range(1, 5)]
@@ -602,8 +720,12 @@ def attach_edges(fm: FaceMap, d: Any, tol: float = 1e-6) -> None:
                 lat = [abs((p_[0] - a[0]) * uy - (p_[1] - a[1]) * ux) for p_ in (sg.start, sg.end)]
                 if max(lat) > tol:
                     continue
-                t0, t1 = sorted(((sg.start[0] - a[0]) * ux + (sg.start[1] - a[1]) * uy,
-                                 (sg.end[0] - a[0]) * ux + (sg.end[1] - a[1]) * uy))
+                t0, t1 = sorted(
+                    (
+                        (sg.start[0] - a[0]) * ux + (sg.start[1] - a[1]) * uy,
+                        (sg.end[0] - a[0]) * ux + (sg.end[1] - a[1]) * uy,
+                    )
+                )
                 lo, hi = max(t0, 0.0), min(t1, L)
                 if hi - lo > tol:
                     pieces.append((lo, hi, sg))
@@ -621,12 +743,17 @@ def attach_edges(fm: FaceMap, d: Any, tol: float = 1e-6) -> None:
             mine = [e for e in spans if e.side == side]
             creases = [e for e in mine if e.kind == "crease"]
             cuts = [e for e in mine if e.kind == "cut"]
-            for ln in [f.lines[side]] + [x for x in f.lines.values() if x is not f.lines[side]
-                                          and x.start == f.lines[side].start and x.end == f.lines[side].end]:
+            for ln in [f.lines[side]] + [
+                x
+                for x in f.lines.values()
+                if x is not f.lines[side] and x.start == f.lines[side].start and x.end == f.lines[side].end
+            ]:
                 if creases and ln.kind in ("score", "glue_score"):
                     c = max(creases, key=lambda e: math.dist(e.start, e.end))
                     ln.op, ln.span = c.op, (c.start, c.end)
-                elif cuts and ln.kind in ("free_edge", "open_edge") and ln.name not in ("top", "bottom", "left", "right"):
+                elif (
+                    cuts and ln.kind in ("free_edge", "open_edge") and ln.name not in ("top", "bottom", "left", "right")
+                ):
                     pts = [p_ for e in cuts for p_ in (e.start, e.end)]
                     axis = 1 if side in ("left", "right") else 0
                     lo_p, hi_p = min(pts, key=lambda q: q[axis]), max(pts, key=lambda q: q[axis])

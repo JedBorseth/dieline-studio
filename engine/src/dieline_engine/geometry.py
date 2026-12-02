@@ -109,7 +109,7 @@ class Operation:
     # How it's made (rules.RuleSpec); None means the plain rule of its line type at the part's pointage.
     rule: object | None = None
 
-    def allows(self, other: "Operation", what: str) -> bool:
+    def allows(self, other: Operation, what: str) -> bool:
         names = self.ends_on if what == "ends_on" else self.crosses
         return "*" in names or other.kind in names or other.id in names
 
@@ -137,10 +137,17 @@ class Dieline:
     def add_line(self, start: Point, end: Point, type: LineType, op: str | None = None) -> None:
         self.segments.append(Line(_round_pt(start), _round_pt(end), type, op))
 
-    def add_arc(self, start: Point, end: Point, center: Point, clockwise: bool, type: LineType,
-                full_circle: bool = False, op: str | None = None) -> None:
-        self.segments.append(Arc(_round_pt(start), _round_pt(end), _round_pt(center), clockwise, type,
-                                 full_circle, op))
+    def add_arc(
+        self,
+        start: Point,
+        end: Point,
+        center: Point,
+        clockwise: bool,
+        type: LineType,
+        full_circle: bool = False,
+        op: str | None = None,
+    ) -> None:
+        self.segments.append(Arc(_round_pt(start), _round_pt(end), _round_pt(center), clockwise, type, full_circle, op))
 
     def add_polyline(self, points: list[Point], type: LineType, closed: bool = False, op: str | None = None) -> None:
         pts = list(points)

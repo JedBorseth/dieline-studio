@@ -185,11 +185,7 @@ class SettingsStore:
                 raise ValueError(f"search_provider must be one of {', '.join(SEARCH_PROVIDERS)}")
             new.search_provider = changes["search_provider"]
         credentials = {"api_key": KEYRING_USER, **{f"{p}_api_key": user for p, user in SEARCH_KEY_USERS.items()}}
-        secrets = {
-            user: self._validate_key(key, changes[key])
-            for key, user in credentials.items()
-            if key in changes
-        }
+        secrets = {user: self._validate_key(key, changes[key]) for key, user in credentials.items() if key in changes}
         if "reference_dirs" in changes:
             dirs = changes["reference_dirs"] or []
             if not isinstance(dirs, list) or not all(isinstance(d, str) for d in dirs):

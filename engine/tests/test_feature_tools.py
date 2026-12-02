@@ -6,8 +6,10 @@ from dieline_engine import designs
 from dieline_engine.designs import BoxParams
 
 BOX = {"style": "reg-glio-nx", "length": 14, "width": 10, "depth": 12, "units": "in", "board": "32 B KR"}
-HH = {"kind": "handhole", "placement": {"on": "end_panels", "x": "centred",
-                                        "y": {"from": "top_score", "to": "near_edge", "distance": 2}}}
+HH = {
+    "kind": "handhole",
+    "placement": {"on": "end_panels", "x": "centred", "y": {"from": "top_score", "to": "near_edge", "distance": 2}},
+}
 
 
 def build(feats, **kw):
@@ -17,8 +19,14 @@ def build(feats, **kw):
 def test_the_picture_labels_faces_from_the_face_map_and_shows_offsets():
     from dieline_engine import render
 
-    flap = {"kind": "hand_flap", "profile": "rect", "width": 3, "height": 3, "hinge": "left",
-            "placement": {"on": "P2", "x": "centred", "y": {"from": "top_score", "to": "near_edge", "distance": 2}}}
+    flap = {
+        "kind": "hand_flap",
+        "profile": "rect",
+        "width": 3,
+        "height": 3,
+        "hinge": "left",
+        "placement": {"on": "P2", "x": "centred", "y": {"from": "top_score", "to": "near_edge", "distance": 2}},
+    }
     d = build([flap])
     png, info = render.render_png(d)
     assert png[:4] == b"\x89PNG"
@@ -66,16 +74,35 @@ def test_create_box_with_features_and_set_features_upsert(tmp_path):
     out = ag._dispatch(t, "create_box", {**BOX, "features": [HH]}, "c1")
     assert out["features"][0]["id"] == "f1" and out["features"][0]["faces"] == ["P1", "P3"]
     assert out["_image"][:4] == b"\x89PNG"
-    out = ag._dispatch(t, "set_features", {"items": [{"kind": "vent", "placement": {
-        "on": "P2", "x": "centred", "y": "centred"}}]}, "c2")
+    out = ag._dispatch(
+        t,
+        "set_features",
+        {"items": [{"kind": "vent", "placement": {"on": "P2", "x": "centred", "y": "centred"}}]},
+        "c2",
+    )
     assert [f["id"] for f in out["features"]] == ["f1", "f2"] and out["revision"] == 2
-    out = ag._dispatch(t, "set_features", {"items": [{"id": "f1", "placement": {
-        "y": {"from": "top_score", "to": "centre", "distance": 3}}}], "remove": ["f2"]}, "c3")
-    assert [f["id"] for f in out["features"]] == ["f1"] and "3 from top_score to its centre" in \
-        out["features"][0]["summary"]
+    out = ag._dispatch(
+        t,
+        "set_features",
+        {
+            "items": [{"id": "f1", "placement": {"y": {"from": "top_score", "to": "centre", "distance": 3}}}],
+            "remove": ["f2"],
+        },
+        "c3",
+    )
+    assert [f["id"] for f in out["features"]] == ["f1"] and "3 from top_score to its centre" in out["features"][0][
+        "summary"
+    ]
     # A retry of the same call returns the first result and changes nothing.
-    again = ag._dispatch(t, "set_features", {"items": [{"id": "f1", "placement": {
-        "y": {"from": "top_score", "to": "centre", "distance": 3}}}], "remove": ["f2"]}, "c3")
+    again = ag._dispatch(
+        t,
+        "set_features",
+        {
+            "items": [{"id": "f1", "placement": {"y": {"from": "top_score", "to": "centre", "distance": 3}}}],
+            "remove": ["f2"],
+        },
+        "c3",
+    )
     assert again["revision"] == out["revision"]
 
 
@@ -83,11 +110,37 @@ def test_set_features_refuses_what_cant_be_placed_and_keeps_the_revision(tmp_pat
     ag, t = _agent(tmp_path)
     ag._dispatch(t, "create_box", BOX, "c1")
     with pytest.raises(ValueError, match="outside its face"):
-        ag._dispatch(t, "set_features", {"items": [{"kind": "handhole", "placement": {
-            "on": "P1", "x": "centred", "y": {"from": "top_score", "to": "near_edge", "distance": 30}}}]}, "c2")
+        ag._dispatch(
+            t,
+            "set_features",
+            {
+                "items": [
+                    {
+                        "kind": "handhole",
+                        "placement": {
+                            "on": "P1",
+                            "x": "centred",
+                            "y": {"from": "top_score", "to": "near_edge", "distance": 30},
+                        },
+                    }
+                ]
+            },
+            "c2",
+        )
     with pytest.raises(ValueError, match="to is required"):
-        ag._dispatch(t, "set_features", {"items": [{"kind": "handhole", "placement": {
-            "on": "P1", "x": "centred", "y": {"from": "top_score", "distance": 2}}}]}, "c3")
+        ag._dispatch(
+            t,
+            "set_features",
+            {
+                "items": [
+                    {
+                        "kind": "handhole",
+                        "placement": {"on": "P1", "x": "centred", "y": {"from": "top_score", "distance": 2}},
+                    }
+                ]
+            },
+            "c3",
+        )
     with pytest.raises(ValueError, match="no argument"):
         ag._dispatch(t, "set_features", {"items": [HH], "points": [[0, 0]]}, "c4")
     with pytest.raises(ValueError, match="no field"):
@@ -109,8 +162,17 @@ def test_dry_run_resolves_without_changing_and_a_resize_can_leave_a_feature_stal
     with pytest.raises(ValueError, match="stale"):
         ag._dispatch(t, "export_files", {"filename": "x"}, "c5")
     # A resize can carry the fix in the same call.
-    fixed = ag._dispatch(t, "update_part", {"depth": 12, "features": {"items": [
-        {"id": "f1", "placement": {"y": {"from": "top_score", "to": "near_edge", "distance": 1}}}]}}, "c6")
+    fixed = ag._dispatch(
+        t,
+        "update_part",
+        {
+            "depth": 12,
+            "features": {
+                "items": [{"id": "f1", "placement": {"y": {"from": "top_score", "to": "near_edge", "distance": 1}}}]
+            },
+        },
+        "c6",
+    )
     assert fixed["features"][0]["status"] == "ok"
 
 
@@ -125,6 +187,12 @@ def test_update_part_with_a_new_feature_that_cant_fit_is_refused(tmp_path):
 def test_the_system_prompt_carries_the_placement_rules():
     from dieline_engine.agent import SYSTEM_PROMPT
 
-    for words in ("OUTSIDE the folded box", "near_edge, far_edge or", "ask which", "Read-back",
-                  "never copy", "feature:p1/f1"):
+    for words in (
+        "OUTSIDE the folded box",
+        "near_edge, far_edge or",
+        "ask which",
+        "Read-back",
+        "never copy",
+        "feature:p1/f1",
+    ):
         assert words in SYSTEM_PROMPT

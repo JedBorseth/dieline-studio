@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .artwork import EDGE_CLEARANCE_IN, PROVISIONAL, Art, Drawn, _bridge_min, _web_min
+from .artwork import EDGE_CLEARANCE_IN, PROVISIONAL, Art, Drawn, _web_min
 from .checks import CheckResult, fmt_in
 from .faces import Face, FaceMap
 from .features import _bounds
@@ -57,8 +57,9 @@ def _where(fm: FaceMap, art: Art, p: Point) -> str:
     return f"{art.id} on {f.id} at ({fmt_in(_r(q[0]))}, {fmt_in(_r(q[1]))})"
 
 
-def _agg(cid: str, label: str, samples: list[tuple[float, str, Art, Point]], unit: str, limit: str,
-         worst_low: bool = True) -> CheckResult | None:
+def _agg(
+    cid: str, label: str, samples: list[tuple[float, str, Art, Point]], unit: str, limit: str, worst_low: bool = True
+) -> CheckResult | None:
     """One result for a check: the count, the worst value and up to five places."""
     if not samples:
         return None
@@ -73,9 +74,12 @@ def _agg(cid: str, label: str, samples: list[tuple[float, str, Art, Point]], uni
         if len(places) == 5:
             break
     arts = {s[2].id for s in samples}
-    msg = (f"{len(samples)} {label} (worst {fmt_in(_r(worst[0])) if unit == 'in' else f'{worst[0]:.0f}'}"
-           f"{' in' if unit == 'in' else ' deg'}; limit {limit}, provisional): " + "; ".join(places)
-           + (" ..." if len(samples) > len(places) else ""))
+    msg = (
+        f"{len(samples)} {label} (worst {fmt_in(_r(worst[0])) if unit == 'in' else f'{worst[0]:.0f}'}"
+        f"{' in' if unit == 'in' else ' deg'}; limit {limit}, provisional): "
+        + "; ".join(places)
+        + (" ..." if len(samples) > len(places) else "")
+    )
     p = worst[3]
     region = (p[0] - 0.25, p[1] - 0.25, p[0] + 0.25, p[1] + 0.25)
     return CheckResult(cid, "warn", msg, "artwork", None, worst[2].id if len(arts) == 1 else None, region)
@@ -118,8 +122,12 @@ def _seg_dist(a: list[Segment], b: list[Segment], limit: float) -> tuple[float, 
     for p in pa:
         for q in pb:
             pad = min(best[0], limit)
-            if p.box[0] - pad > q.box[2] or q.box[0] - pad > p.box[2] or \
-                    p.box[1] - pad > q.box[3] or q.box[1] - pad > p.box[3]:
+            if (
+                p.box[0] - pad > q.box[2]
+                or q.box[0] - pad > p.box[2]
+                or p.box[1] - pad > q.box[3]
+                or q.box[1] - pad > p.box[3]
+            ):
                 continue
             dist, pt, _ = _closest(p, q)
             if dist < best[0]:
@@ -142,14 +150,31 @@ def check_artwork(d: Dieline) -> list[CheckResult]:
     live = [a for a in arts if a.status == "ok"]
     for a in arts:
         if a.status == "stale":
-            out.append(CheckResult(f"artwork_{a.id}", "stale", f"{a.name} is stale: {a.reason}. It isn't drawn and "
-                                   "blocks export until it's placed again or removed", "artwork", None, a.id))
+            out.append(
+                CheckResult(
+                    f"artwork_{a.id}",
+                    "stale",
+                    f"{a.name} is stale: {a.reason}. It isn't drawn and "
+                    "blocks export until it's placed again or removed",
+                    "artwork",
+                    None,
+                    a.id,
+                )
+            )
     for a in live:
         if a.agent_drawn:
-            out.append(CheckResult(f"artwork_{a.id}_agent_drawn", "info",
-                                   f"agent-drawn artwork: {a.name}'s outline was sketched by the agent, not taken from "
-                                   "the library or a file; verify its shape and size before cutting", "artwork", None,
-                                   a.id, _bounds(a.segs())))
+            out.append(
+                CheckResult(
+                    f"artwork_{a.id}_agent_drawn",
+                    "info",
+                    f"agent-drawn artwork: {a.name}'s outline was sketched by the agent, not taken from "
+                    "the library or a file; verify its shape and size before cutting",
+                    "artwork",
+                    None,
+                    a.id,
+                    _bounds(a.segs()),
+                )
+            )
         for k, (status, msg) in enumerate(a.notes):
             out.append(CheckResult(f"artwork_{a.id}_note{k + 1}", status, msg, "artwork", None, a.id))
         out += _islands(a)
@@ -191,18 +216,35 @@ def check_artwork(d: Dieline) -> list[CheckResult]:
                     if not isinstance(s, Line) or dr.kinds.get(s, "line") not in ("line", "bridge"):
                         continue
                     nxt = (i + 1) % n if dr.closed else i + 1
-                    ends = (i in at_corner or (not dr.closed and i == 0)) and \
-                        (nxt in at_corner or (not dr.closed and i == n - 1))
+                    ends = (i in at_corner or (not dr.closed and i == 0)) and (
+                        nxt in at_corner or (not dr.closed and i == n - 1)
+                    )
                     if ends and s.length < SHORT_MIN - TOL:
                         short.append((s.length, _where(fm, a, s.start), a, s.start))
     for res in (
-        _agg("artwork_bend_radius", f"curve{'s' if len(bends) != 1 else ''} tighter than the rule bends", bends,
-             "in", " / ".join(f"{fmt_in(x)} in" for x in sorted(limits or {BEND_MIN})) +
-             " on the rule's centre line" + (" (3/16 in for 3 pt rule on double wall)" if len(limits) > 1 else "")),
-        _agg("artwork_acute", f"corner{'s' if len(acute) != 1 else ''} under {ACUTE_DEG:g} deg (they pinch the "
-             "dieboard)", acute, "deg", f"{ACUTE_DEG:g} deg"),
-        _agg("artwork_short", f"straight{'s' if len(short) != 1 else ''} under {fmt_in(SHORT_MIN)} in between "
-             "corners", short, "in", f"{fmt_in(SHORT_MIN)} in"),
+        _agg(
+            "artwork_bend_radius",
+            f"curve{'s' if len(bends) != 1 else ''} tighter than the rule bends",
+            bends,
+            "in",
+            " / ".join(f"{fmt_in(x)} in" for x in sorted(limits or {BEND_MIN}))
+            + " on the rule's centre line"
+            + (" (3/16 in for 3 pt rule on double wall)" if len(limits) > 1 else ""),
+        ),
+        _agg(
+            "artwork_acute",
+            f"corner{'s' if len(acute) != 1 else ''} under {ACUTE_DEG:g} deg (they pinch the dieboard)",
+            acute,
+            "deg",
+            f"{ACUTE_DEG:g} deg",
+        ),
+        _agg(
+            "artwork_short",
+            f"straight{'s' if len(short) != 1 else ''} under {fmt_in(SHORT_MIN)} in between corners",
+            short,
+            "in",
+            f"{fmt_in(SHORT_MIN)} in",
+        ),
         _thin_webs(d, live, fm, cal),
     ):
         if res is not None:
@@ -230,9 +272,16 @@ def check_artwork(d: Dieline) -> list[CheckResult]:
                 depth = min(box[2], x1) - max(box[0], x0)
                 what = "the glue landing zone" if k.kind == "glue_landing" else f"the {k.kind.replace('_', ' ')}"
                 keep.append((depth, f"{a.id} enters {what} on {f.id} by {fmt_in(_r(depth))} in ({k.side})", a, p))
-    for res in (_agg("artwork_edge", f"artwork closer than {fmt_in(EDGE_CLEARANCE_IN)} in to its face's edge", edge,
-                     "in", f"{fmt_in(EDGE_CLEARANCE_IN)} in"),
-                _agg("artwork_keepout", "artwork in a keep-out zone", keep, "in", "none", worst_low=False)):
+    for res in (
+        _agg(
+            "artwork_edge",
+            f"artwork closer than {fmt_in(EDGE_CLEARANCE_IN)} in to its face's edge",
+            edge,
+            "in",
+            f"{fmt_in(EDGE_CLEARANCE_IN)} in",
+        ),
+        _agg("artwork_keepout", "artwork in a keep-out zone", keep, "in", "none", worst_low=False),
+    ):
         if res is not None:
             out.append(res)
     # ---- suspicious artwork
@@ -241,10 +290,19 @@ def check_artwork(d: Dieline) -> list[CheckResult]:
     # ---- the read-back, and what's provisional
     if live:
         words = "; ".join(f"{a.name}: {a.words}" for a in live)
-        out.append(CheckResult("artwork", "pass", f"{len(live)} artwork item{'s' if len(live) > 1 else ''} placed. "
-                               f"{words}", "artwork"))
-        out.append(CheckResult("artwork_limits", "warn", "artwork limits are provisional until the die maker confirms "
-                               "them: " + "; ".join(PROVISIONAL.values()), "calibration"))
+        out.append(
+            CheckResult(
+                "artwork", "pass", f"{len(live)} artwork item{'s' if len(live) > 1 else ''} placed. {words}", "artwork"
+            )
+        )
+        out.append(
+            CheckResult(
+                "artwork_limits",
+                "warn",
+                "artwork limits are provisional until the die maker confirms them: " + "; ".join(PROVISIONAL.values()),
+                "calibration",
+            )
+        )
     return out
 
 
@@ -259,9 +317,13 @@ def _islands(a: Art) -> list[CheckResult]:
         return []
     open_ = [i for i in a.islands if i.status in ("open", "failed")]
     done = [i for i in a.islands if i.status not in ("open", "failed")]
-    words = {"bridged": "bridged", "stencil": "held by stencil breaks", "partial_cut": "kept by turning the hole's "
-             "outer loop into a partial cut (an explicit choice: it changes what's made)",
-             "drop_out": "accepted as a drop-out (an explicit choice: it falls out of the blank)"}
+    words = {
+        "bridged": "bridged",
+        "stencil": "held by stencil breaks",
+        "partial_cut": "kept by turning the hole's "
+        "outer loop into a partial cut (an explicit choice: it changes what's made)",
+        "drop_out": "accepted as a drop-out (an explicit choice: it falls out of the blank)",
+    }
     out = []
     if open_:
         bw = fmt_in(_r(a.bridge_width))
@@ -270,17 +332,27 @@ def _islands(a: Art) -> list[CheckResult]:
         y0 = min(i.region[1] for i in open_)
         x1 = max(i.region[2] for i in open_)
         y1 = max(i.region[3] for i in open_)
-        out.append(CheckResult(f"artwork_{a.id}_islands", "fail",
-                               f"{a.name} leaves {len(open_)} island{'s' if len(open_) > 1 else ''} of board with "
-                               f"nothing holding {'them' if len(open_) > 1 else 'it'}: {', '.join(parts)}. Choose for "
-                               f"each (islands): bridge (two {bw} in corridors of board, across the flutes), stencil, "
-                               "partial_cut (the hole's outer loop becomes a partial cut) or drop_out (it falls out). "
-                               "Export is blocked until then", "artwork", None, a.id, (x0, y0, x1, y1)))
+        out.append(
+            CheckResult(
+                f"artwork_{a.id}_islands",
+                "fail",
+                f"{a.name} leaves {len(open_)} island{'s' if len(open_) > 1 else ''} of board with "
+                f"nothing holding {'them' if len(open_) > 1 else 'it'}: {', '.join(parts)}. Choose for "
+                f"each (islands): bridge (two {bw} in corridors of board, across the flutes), stencil, "
+                "partial_cut (the hole's outer loop becomes a partial cut) or drop_out (it falls out). "
+                "Export is blocked until then",
+                "artwork",
+                None,
+                a.id,
+                (x0, y0, x1, y1),
+            )
+        )
     if done:
-        listed = "; ".join(f"{i.id} {words[i.status]}" + (f" ({i.bridges} x {fmt_in(_r(i.width))} in)" if i.bridges
-                                                           else "") for i in done)
-        out.append(CheckResult(f"artwork_{a.id}_islands_handled", "info", f"{a.name}: {listed}", "artwork", None,
-                               a.id))
+        listed = "; ".join(
+            f"{i.id} {words[i.status]}" + (f" ({i.bridges} x {fmt_in(_r(i.width))} in)" if i.bridges else "")
+            for i in done
+        )
+        out.append(CheckResult(f"artwork_{a.id}_islands_handled", "info", f"{a.name}: {listed}", "artwork", None, a.id))
     return out
 
 
@@ -326,8 +398,13 @@ def _thin_webs(d: Dieline, live: list[Art], fm: FaceMap, cal: float) -> CheckRes
                 dist, p = _seg_dist(segs, fsegs, lim)
                 if TOL < dist < lim - TOL:
                     samples.append((dist, _where(fm, a, p) + " to a feature", a, p))
-    return _agg("artwork_web", f"web{'s' if len(samples) != 1 else ''} of board thinner than the limit between cuts",
-                samples, "in", f"max(1/8, 2 x CAL) = {fmt_in(_r(lim))} in")
+    return _agg(
+        "artwork_web",
+        f"web{'s' if len(samples) != 1 else ''} of board thinner than the limit between cuts",
+        samples,
+        "in",
+        f"max(1/8, 2 x CAL) = {fmt_in(_r(lim))} in",
+    )
 
 
 def _flags(a: Art, fm: FaceMap, acks: set[str]) -> list[CheckResult]:
@@ -363,27 +440,37 @@ def _flags(a: Art, fm: FaceMap, acks: set[str]) -> list[CheckResult]:
                     t1 = (p1[0] - e0[0]) * v[0] + (p1[1] - e0[1]) * v[1]
                     if dist <= NEAR and max(t0, t1) > 0 and min(t0, t1) < L:
                         what = "hinge" if kind == "crease" else "edge"
-                        flag("parallel", f"a {fmt_in(_r(s.length))} in straight {fmt_in(_r(dist))} in from and "
-                                         f"parallel to {f.id}'s {what} (it looks like a fold or a slot)",
-                             _bounds([s]))
+                        flag(
+                            "parallel",
+                            f"a {fmt_in(_r(s.length))} in straight {fmt_in(_r(dist))} in from and "
+                            f"parallel to {f.id}'s {what} (it looks like a fold or a slot)",
+                            _bounds([s]),
+                        )
                         break
             bx = _bounds(loop)
             fb = _face_box(f, bx)
             w, h = fb[2] - fb[0], fb[3] - fb[1]
             # 2. a slot-like rectangle near an edge, at any angle (its narrowest enclosing rectangle)
             sw, sl = _oriented_size([f.from_flat(q) for s in loop for q in _seg_points(s)])
-            if dr.closed and dr.rule in ("cut",) and sw <= SLOT_WIDTH + TOL and \
-                    sl >= SLOT_RATIO * max(sw, 1e-9):
+            if dr.closed and dr.rule in ("cut",) and sw <= SLOT_WIDTH + TOL and sl >= SLOT_RATIO * max(sw, 1e-9):
                 gap = min(fb[0], fb[1], f.width - fb[2], f.height - fb[3])
                 straight = sum(s.length for s in loop if isinstance(s, Line))
                 total = sum(s.length for s in loop)
                 if gap <= NEAR and straight >= 0.5 * total:
-                    flag("slot", f"a slot-like {fmt_in(_r(sl))} x {fmt_in(_r(sw))} in cut {fmt_in(_r(gap))} in from "
-                                 f"{f.id}'s edge (it looks like a slot)", bx)
+                    flag(
+                        "slot",
+                        f"a slot-like {fmt_in(_r(sl))} x {fmt_in(_r(sw))} in cut {fmt_in(_r(gap))} in from "
+                        f"{f.id}'s edge (it looks like a slot)",
+                        bx,
+                    )
             # 3. spanning most of the face
             if w > SPAN * f.width + TOL or h > SPAN * f.height + TOL:
-                flag("span", f"an outline {fmt_in(_r(w))} x {fmt_in(_r(h))} in on the {fmt_in(_r(f.width))} x "
-                             f"{fmt_in(_r(f.height))} in face {f.id} (over {SPAN:.0%} of it)", bx)
+                flag(
+                    "span",
+                    f"an outline {fmt_in(_r(w))} x {fmt_in(_r(h))} in on the {fmt_in(_r(f.width))} x "
+                    f"{fmt_in(_r(f.height))} in face {f.id} (over {SPAN:.0%} of it)",
+                    bx,
+                )
             # 4. crease or perforation artwork longer than half what it could fold across. One straight is
             # measured against the face's chord in its own direction (up a shallow face that's less than
             # along it, and it changes smoothly with the angle); anything else against the shorter side.
@@ -397,22 +484,50 @@ def _flags(a: Art, fm: FaceMap, acks: set[str]) -> list[CheckResult]:
                     dim = min(f.width, f.height)
                     across = f"{f.id}'s {fmt_in(_r(dim))} in shorter side"
                 if length > RULE_SPAN * dim + TOL:
-                    flag("rule", f"a {dr.rule} {fmt_in(_r(length))} in long on {f.id}, over half "
-                                 f"{across} (it could act as a fold)", bx)
+                    flag(
+                        "rule",
+                        f"a {dr.rule} {fmt_in(_r(length))} in long on {f.id}, over half "
+                        f"{across} (it could act as a fold)",
+                        bx,
+                    )
     out = []
     for kind, items in found.items():
         key = f"{a.id}:{kind}:{fp}"
-        region = (min(r[0] for _, r in items), min(r[1] for _, r in items), max(r[2] for _, r in items),
-                  max(r[3] for _, r in items))
+        region = (
+            min(r[0] for _, r in items),
+            min(r[1] for _, r in items),
+            max(r[2] for _, r in items),
+            max(r[3] for _, r in items),
+        )
         listed = "; ".join(m for m, _ in items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
         if key in acks:
-            out.append(CheckResult(f"artwork_{a.id}_flag_{kind}", "info",
-                                   f"suspicious artwork, acknowledged by the designer: {a.name}: {listed}", "artwork",
-                                   None, a.id, region, ack=key, acknowledged=True))
+            out.append(
+                CheckResult(
+                    f"artwork_{a.id}_flag_{kind}",
+                    "info",
+                    f"suspicious artwork, acknowledged by the designer: {a.name}: {listed}",
+                    "artwork",
+                    None,
+                    a.id,
+                    region,
+                    ack=key,
+                    acknowledged=True,
+                )
+            )
         else:
-            out.append(CheckResult(f"artwork_{a.id}_flag_{kind}", "fail",
-                                   f"suspicious artwork: {a.name}: {listed}. Export is blocked until the designer "
-                                   "acknowledges it in the checks panel", "artwork", None, a.id, region, ack=key))
+            out.append(
+                CheckResult(
+                    f"artwork_{a.id}_flag_{kind}",
+                    "fail",
+                    f"suspicious artwork: {a.name}: {listed}. Export is blocked until the designer "
+                    "acknowledges it in the checks panel",
+                    "artwork",
+                    None,
+                    a.id,
+                    region,
+                    ack=key,
+                )
+            )
     return out
 
 
@@ -457,8 +572,14 @@ def _straight_runs(loop: list[Segment], dr: Drawn) -> list[Line]:
             last.append(s)
         else:
             runs.append([s])
-    if dr.closed and len(runs) > 1 and runs[0] and runs[-1] and _collinear(runs[0][0], runs[-1][0]) and \
-            math.dist(runs[-1][-1].end, runs[0][0].start) <= 1e-6:
+    if (
+        dr.closed
+        and len(runs) > 1
+        and runs[0]
+        and runs[-1]
+        and _collinear(runs[0][0], runs[-1][0])
+        and math.dist(runs[-1][-1].end, runs[0][0].start) <= 1e-6
+    ):
         runs[0] = runs.pop() + runs[0]
     return [Line(r[0].start, r[-1].end, r[0].type, r[0].op) for r in runs if r]
 
@@ -501,9 +622,9 @@ def _oriented_size(pts: list[Point]) -> tuple[float, float]:
         u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
         along = [(q[0] - a[0]) * u[0] + (q[1] - a[1]) * u[1] for q in hull]
         across = [-(q[0] - a[0]) * u[1] + (q[1] - a[1]) * u[0] for q in hull]
-        w, l = max(across) - min(across), max(along) - min(along)
+        w, length = max(across) - min(across), max(along) - min(along)
         if w < best[0]:
-            best = (w, l)
+            best = (w, length)
     return best
 
 

@@ -57,8 +57,15 @@ class Registry:
         self._order: list[tuple[str, str]] = []
         self._next: dict[str, int] = {}
 
-    def offer(self, session: str, found: list[dict[str, Any]], binding: tuple[str, int] | None,
-              contained_in: str | None = None, label: str | None = None, turn: int = 0) -> list[dict[str, Any]]:
+    def offer(
+        self,
+        session: str,
+        found: list[dict[str, Any]],
+        binding: tuple[str, int] | None,
+        contained_in: str | None = None,
+        label: str | None = None,
+        turn: int = 0,
+    ) -> list[dict[str, Any]]:
         """Register candidates; returns them with their ids (c1, c2, ... never reused in a session)."""
         out = []
         with self._lock:
@@ -68,8 +75,19 @@ class Registry:
                 cid = f"c{n}"
                 spec = PartitionSpec.model_validate(c["spec"])
                 summary = {k: v for k, v in c.items() if k != "spec"}
-                cand = Candidate(cid, session, spec, binding, _boards(spec), spec.rules, contained_in, label,
-                                 bool(c.get("degenerate")), summary, turn)
+                cand = Candidate(
+                    cid,
+                    session,
+                    spec,
+                    binding,
+                    _boards(spec),
+                    spec.rules,
+                    contained_in,
+                    label,
+                    bool(c.get("degenerate")),
+                    summary,
+                    turn,
+                )
                 self._by_id[(session, cid)] = cand
                 self._order.append((session, cid))
                 out.append({"id": cid, **summary})
@@ -86,8 +104,10 @@ class Registry:
         if cand is None:
             raise ValueError(f"no layout candidate {cid!r} in this chat; run create_partition in product mode again")
         if cand.binding != binding:
-            raise ValueError(f"layout candidate {cid} has expired: the design changed since it was offered. Run "
-                             "create_partition in product mode again for fresh candidates")
+            raise ValueError(
+                f"layout candidate {cid} has expired: the design changed since it was offered. Run "
+                "create_partition in product mode again for fresh candidates"
+            )
         if cand.rules != RULES_VERSION:
             raise ValueError(f"layout candidate {cid} has expired: the partition rules changed since it was offered")
         if _boards(cand.spec) != cand.boards:

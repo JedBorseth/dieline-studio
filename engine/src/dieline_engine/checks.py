@@ -8,13 +8,11 @@ only when it comes from the shop's standards or machines.
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 from dataclasses import asdict, dataclass
 
 from .geometry import EPS, Dieline, LineType
 from .topology import Issue, Report, validate
-
 
 # pass | info | warn | fail | not_applicable | unavailable | stale. A refused
 # mutation is not a check: it never becomes a revision (docs/DESIGN-SYSTEM.md, "Checks").
@@ -25,10 +23,20 @@ CATEGORIES = ("geometry", "feature", "fold", "partition", "artwork", "fit", "mac
 # What each of the engine's own checks is about, for the checks panel: actionable ones
 # (geometry, feature, fold, partition, artwork, fit) are kept apart from notices.
 CATEGORY_OF = {
-    "line_types": "geometry", "zero_length": "geometry", "closed_outline": "geometry", "overlaps": "geometry",
-    "crossings": "geometry", "material": "geometry", "clearance": "geometry", "length_width": "geometry",
-    "machines": "machine", "preflight_panels": "machine", "preflight_pointage": "machine",
-    "board": "calibration", "rounding": "calibration", "calibration": "calibration",
+    "line_types": "geometry",
+    "zero_length": "geometry",
+    "closed_outline": "geometry",
+    "overlaps": "geometry",
+    "crossings": "geometry",
+    "material": "geometry",
+    "clearance": "geometry",
+    "length_width": "geometry",
+    "machines": "machine",
+    "preflight_panels": "machine",
+    "preflight_pointage": "machine",
+    "board": "calibration",
+    "rounding": "calibration",
+    "calibration": "calibration",
 }
 # Checks named by prefix: stale links, partition pieces and sets, fit links and stacks.
 PREFIX_CATEGORY = (("link_", "geometry"), ("partition_", "partition"), ("fit_", "fit"), ("stack_", "fit"))
@@ -50,8 +58,7 @@ class CheckResult:
     def to_dict(self) -> dict[str, object]:
         out = asdict(self)
         if out.get("category") is None:
-            cat = CATEGORY_OF.get(self.id) or next(
-                (c for pre, c in PREFIX_CATEGORY if self.id.startswith(pre)), None)
+            cat = CATEGORY_OF.get(self.id) or next((c for pre, c in PREFIX_CATEGORY if self.id.startswith(pre)), None)
             if cat:
                 out["category"] = cat
         if out.get("region") is not None:
@@ -91,9 +98,17 @@ class Machine:
 MACHINES: list[Machine] = [
     # Whether the slotter has a rotary die station isn't confirmed (its name says die-cutter), so a part
     # with die-cut features isn't listed for it until the shop says so.
-    Machine("Printing slotter die-cutter", (1625 / 25.4, 4600 / 25.4), (450 / 25.4, 650 / 25.4),
-            feed=True, skip_feed_along=2200 / 25.4, process="slotting", die_cut=None, rotations=(0,),
-            feed_axis="y"),
+    Machine(
+        "Printing slotter die-cutter",
+        (1625 / 25.4, 4600 / 25.4),
+        (450 / 25.4, 650 / 25.4),
+        feed=True,
+        skip_feed_along=2200 / 25.4,
+        process="slotting",
+        die_cut=None,
+        rotations=(0,),
+        feed_axis="y",
+    ),
     Machine("Flatbed 60 x 46", (46.0, 60.0), (10.0, 15.0)),
     Machine("Bausse 44 x 33", (33.0, 44.0), (16.0, 20.0)),
     Machine("Pioneer 120 x 100", (120.0, 100.0), (20.4375, 23.625)),
@@ -126,7 +141,11 @@ def check_topology(d: Dieline, report: Report | None = None) -> list[CheckResult
     out: list[CheckResult] = []
     groups = [
         ("zero_length", ("zero_length", "arc"), "no zero-length segments, arcs consistent"),
-        ("closed_outline", ("open_end", "branch", "outline", "weld"), "cut outline is closed; open ends are all declared"),
+        (
+            "closed_outline",
+            ("open_end", "branch", "outline", "weld"),
+            "cut outline is closed; open ends are all declared",
+        ),
         ("overlaps", ("overlap",), "no duplicate or overlapping segments"),
         ("crossings", ("crossing", "tangent", "contact"), "no undeclared crossings or contacts"),
     ]
@@ -145,11 +164,16 @@ def check_topology(d: Dieline, report: Report | None = None) -> list[CheckResult
     # An island the artwork checks own (unhandled, so they fail it, or an accepted drop-out) is reported
     # there, with its fix. Only that exact island: its board's boundary must be the recorded loop. A
     # split, an island the artwork says it bridged or cut round, or one nothing recorded stays here.
-    owned = {frozenset(rec.get("segs") or ()) for rec in d.extras.get("artwork_islands") or []  # type: ignore[union-attr]
-             if rec.get("status") in ("open", "failed", "drop_out") and rec.get("segs")}
+    owned = {
+        frozenset(rec.get("segs") or ())
+        for rec in d.extras.get("artwork_islands") or []  # type: ignore[union-attr]
+        if rec.get("status") in ("open", "failed", "drop_out") and rec.get("segs")
+    }
     if owned:
+
         def mine(i: Issue) -> bool:
             return i.kind == "island" and frozenset(i.segs) in owned
+
         r = Report(r.invalid, [i for i in r.islands if not mine(i)], r.near_misses, r.material_faces)
     off = [i for i in r.invalid if i.kind == "off_board"]
     if off:
@@ -157,8 +181,9 @@ def check_topology(d: Dieline, report: Report | None = None) -> list[CheckResult
     elif r.invalid:
         out.append(CheckResult("material", "unavailable", "not checked until the geometry above is valid"))
     elif r.islands:
-        out.append(CheckResult("material", "fail", _sample(r.islands, d.units) +
-                               "; bridge it, or accept that it drops out"))
+        out.append(
+            CheckResult("material", "fail", _sample(r.islands, d.units) + "; bridge it, or accept that it drops out")
+        )
     else:
         out.append(CheckResult("material", "pass", "the blank is one connected piece"))
     if r.near_misses:
@@ -210,24 +235,39 @@ def check_machines(d: Dieline, machines: list[Machine] = MACHINES) -> CheckResul
     fits = {m.name: _fit(w, h, m) for m in machines}
     size = f"blank {fmt_in(w)} x {fmt_in(h)} in"
     if die_cut:
-        size = (f"{size} with {die_cut} die-cut feature{'s' if die_cut > 1 else ''} (die-cutting machines only"
-                + (f"; {', '.join(unconfirmed)} not listed until its die-cutting is confirmed" if unconfirmed else "")
-                + ")")
+        size = (
+            f"{size} with {die_cut} die-cut feature{'s' if die_cut > 1 else ''} (die-cutting machines only"
+            + (f"; {', '.join(unconfirmed)} not listed until its die-cutting is confirmed" if unconfirmed else "")
+            + ")"
+        )
     ok = [n for n, f in fits.items() if f == "fits"]
     skip = [n for n, f in fits.items() if f == "skip"]
     small = [n for n, f in fits.items() if f == "small"]
     if ok:
         extra = f"; {', '.join(skip)} in skip-feed" if skip else ""
-        return CheckResult("machines", "pass", f"{size} is within the sheet limits of {', '.join(ok)}{extra} "
-                                               "(trims and layout not checked)")
+        return CheckResult(
+            "machines",
+            "pass",
+            f"{size} is within the sheet limits of {', '.join(ok)}{extra} (trims and layout not checked)",
+        )
     if skip:
-        return CheckResult("machines", "warn", f"{size} is within the sheet limits only on the "
-                                               f"{', '.join(skip)} in skip-feed mode (trims and layout not checked)")
+        return CheckResult(
+            "machines",
+            "warn",
+            f"{size} is within the sheet limits only on the "
+            f"{', '.join(skip)} in skip-feed mode (trims and layout not checked)",
+        )
     if small:
-        return CheckResult("machines", "warn", f"{size} is under the minimum sheet of {', '.join(small)}; "
-                                               "run it multi-up or on the sample table")
-    return CheckResult("machines", "warn", f"{size} is larger than every R&L machine's maximum sheet; "
-                                           "it needs another route (or a two-piece design)")
+        return CheckResult(
+            "machines",
+            "warn",
+            f"{size} is under the minimum sheet of {', '.join(small)}; run it multi-up or on the sample table",
+        )
+    return CheckResult(
+        "machines",
+        "warn",
+        f"{size} is larger than every R&L machine's maximum sheet; it needs another route (or a two-piece design)",
+    )
 
 
 def check_preflight(d: Dieline) -> list[CheckResult]:
@@ -244,11 +284,14 @@ def check_preflight(d: Dieline) -> list[CheckResult]:
     limit = cal + 1 / 32
     diffs = [abs(p[0] - p[2]), abs(p[1] - p[3])]
     if max(diffs) > limit + 1e-9:
-        out.append(CheckResult(
-            "preflight_panels", "warn",
-            f"matching panels differ by {fmt_in(max(diffs))} in; Preflight flags more than CAL + 1/32 "
-            f"({fmt_in(limit)} in)",
-        ))
+        out.append(
+            CheckResult(
+                "preflight_panels",
+                "warn",
+                f"matching panels differ by {fmt_in(max(diffs))} in; Preflight flags more than CAL + 1/32 "
+                f"({fmt_in(limit)} in)",
+            )
+        )
     else:
         out.append(CheckResult("preflight_panels", "pass", "matching panels within Preflight's CAL + 1/32"))
     # Checks 15/16 "Crease/Knife pointage allowed by caliper", corrugated rows:
@@ -256,11 +299,14 @@ def check_preflight(d: Dieline) -> list[CheckResult]:
     # and 5 pt from 4.7625 to 25.4 mm.
     pointage = float(meta.get("pointage", 2))  # type: ignore[arg-type]
     if pointage == 2 and cal > 0.1875 + 1e-9:
-        out.append(CheckResult(
-            "preflight_pointage", "warn",
-            f"2 pt rules on a {fmt_in(cal)} in board; Preflight allows 2 pt only up to 3/16 in. "
-            "The standards draw 2 pt; confirm what the die maker wants",
-        ))
+        out.append(
+            CheckResult(
+                "preflight_pointage",
+                "warn",
+                f"2 pt rules on a {fmt_in(cal)} in board; Preflight allows 2 pt only up to 3/16 in. "
+                "The standards draw 2 pt; confirm what the die maker wants",
+            )
+        )
     return out
 
 
@@ -275,39 +321,52 @@ def check_standard(d: Dieline) -> list[CheckResult]:
     if length >= width:
         out.append(CheckResult("length_width", "pass", "length >= width"))
     else:
-        out.append(CheckResult("length_width", "fail",
-                               f"Length must be >= Width ({meta['standard']} check); swap L and W"))
+        out.append(
+            CheckResult("length_width", "fail", f"Length must be >= Width ({meta['standard']} check); swap L and W")
+        )
     cal = fmt_in(float(meta["cal_in"]))  # type: ignore[arg-type]
     il = fmt_in(float(meta["il_in"]))  # type: ignore[arg-type]
     source = meta.get("board_source")
     if source == "artioscad":
         out.append(CheckResult("board", "pass", f"{meta['board']} values from ArtiosCAD (CAL {cal}, IL {il})"))
     elif source == "derived":
-        out.append(CheckResult(
-            "board", "warn",
-            f"{meta['board']} CAL {cal}, IL {il} inferred from real R&L designs; confirm in ArtiosCAD's board library",
-        ))
+        out.append(
+            CheckResult(
+                "board",
+                "warn",
+                f"{meta['board']} CAL {cal}, IL {il} inferred from real R&L designs; confirm in ArtiosCAD's board library",
+            )
+        )
     else:
-        out.append(CheckResult(
-            "board", "warn",
-            f"{meta['board']} uses nominal CAL {cal}, IL {il}; confirm in ArtiosCAD's board library before production",
-        ))
+        out.append(
+            CheckResult(
+                "board",
+                "warn",
+                f"{meta['board']} uses nominal CAL {cal}, IL {il}; confirm in ArtiosCAD's board library before production",
+            )
+        )
     rounded = meta.get("rounded_in") or {}
     between = {k: v for k, v in rounded.items() if abs(v * 16 - round(v * 16)) > 1e-9}  # type: ignore[union-attr]
     if between:
         listed = ", ".join(f"{k} {fmt_in(v)}" for k, v in between.items())
-        out.append(CheckResult(
-            "rounding", "warn",
-            f"{listed} fall between sixteenths. {meta['standard']} rounds these to 1/16. "
-            "Verify the resulting score and flap positions in ArtiosCAD.",
-        ))
+        out.append(
+            CheckResult(
+                "rounding",
+                "warn",
+                f"{listed} fall between sixteenths. {meta['standard']} rounds these to 1/16. "
+                "Verify the resulting score and flap positions in ArtiosCAD.",
+            )
+        )
     elif rounded:
         out.append(CheckResult("rounding", "pass", "the standard's rounded values are already on 1/16"))
     if not meta.get("calibrated", False):
-        out.append(CheckResult(
-            "calibration", "warn",
-            f"formulas copied from the {meta['standard']} standard; not yet verified by an ArtiosCAD rebuild",
-        ))
+        out.append(
+            CheckResult(
+                "calibration",
+                "warn",
+                f"formulas copied from the {meta['standard']} standard; not yet verified by an ArtiosCAD rebuild",
+            )
+        )
     return out
 
 

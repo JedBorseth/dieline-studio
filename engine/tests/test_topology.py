@@ -11,7 +11,8 @@ from dieline_engine.cf2 import read_cf2, write_cf2
 from dieline_engine.checks import CheckResult, overall, run_checks
 from dieline_engine.designs import BoxParams, GeometryRefused, TargetBlocked, check_outputs
 from dieline_engine.dxf import cutting_order, read_dxf, write_dxf
-from dieline_engine.geometry import Arc, Dieline, Line, LineType as T, Operation
+from dieline_engine.geometry import Arc, Dieline, Line, Operation
+from dieline_engine.geometry import LineType as T
 from dieline_engine.styles import STYLES, Dims, get_style
 from dieline_engine.topology import reconstruct, validate
 
@@ -143,17 +144,21 @@ def test_cut_on_a_crease_is_refused():
     d = rsc()
     crease = next(s for s in d.segments if s.op == "hinge_P2_P3")
     d.add_op(Operation("bad", "slit", open_ends="free"))
-    d.add_line(crease.start, ((crease.start[0] + crease.end[0]) / 2, (crease.start[1] + crease.end[1]) / 2),
-               T.CUT, op="bad")
+    d.add_line(
+        crease.start, ((crease.start[0] + crease.end[0]) / 2, (crease.start[1] + crease.end[1]) / 2), T.CUT, op="bad"
+    )
     assert "overlap" in {i.kind for i in validate(d).invalid}
 
 
-@pytest.mark.parametrize("arc,problem", [
-    (Arc((1, 0), (1, 0), (0, 0), False, T.CUT), "coincide"),  # short arc collapsed to a point, not flagged
-    (Arc((1, 0), (0, 1), (0, 0), False, T.CUT, full_circle=True), "full circle"),
-    (Arc((1, 0), (0, 1.01), (0, 0), False, T.CUT), "radii differ"),
-    (Arc((0, 0), (0, 0), (0, 0), False, T.CUT, full_circle=True), "zero-radius"),
-])
+@pytest.mark.parametrize(
+    "arc,problem",
+    [
+        (Arc((1, 0), (1, 0), (0, 0), False, T.CUT), "coincide"),  # short arc collapsed to a point, not flagged
+        (Arc((1, 0), (0, 1), (0, 0), False, T.CUT, full_circle=True), "full circle"),
+        (Arc((1, 0), (0, 1.01), (0, 0), False, T.CUT), "radii differ"),
+        (Arc((0, 0), (0, 0), (0, 0), False, T.CUT, full_circle=True), "zero-radius"),
+    ],
+)
 def test_arc_invariants(arc, problem):
     d = Dieline("arcs", units="in")
     d.segments.append(arc)
@@ -233,13 +238,16 @@ def test_invalid_geometry_is_refused_before_it_becomes_a_design(monkeypatch):
         designs.create_box(BoxParams(style="reg-glio-nx", length=14, width=8, depth=6))
 
 
-@pytest.mark.parametrize("found,expected", [
-    (["pass", "info", "not_applicable"], "pass"),
-    (["pass", "unavailable"], "warn"),
-    (["warn", "info"], "warn"),
-    (["warn", "stale"], "fail"),
-    (["fail", "pass"], "fail"),
-])
+@pytest.mark.parametrize(
+    "found,expected",
+    [
+        (["pass", "info", "not_applicable"], "pass"),
+        (["pass", "unavailable"], "warn"),
+        (["warn", "info"], "warn"),
+        (["warn", "stale"], "fail"),
+        (["fail", "pass"], "fail"),
+    ],
+)
 def test_overall_precedence(found, expected):
     assert overall([CheckResult(str(i), s, "") for i, s in enumerate(found)]) == expected
 
@@ -321,8 +329,9 @@ def test_a_slit_cutting_a_cap_off_a_circle_splits_it():
     assert r.ok and [i.kind for i in r.islands] == ["split"]
     # A chord meeting the circle at 0.7 degrees runs within the tolerance of it for 0.0008":
     # coincident rules, refused (any crossing or meeting under about 3-6 degrees is).
-    d.segments[-1] = Line((5 + math.cos(0.03), 5 + math.sin(0.03)), (5 + math.cos(0.055), 5 + math.sin(0.055)),
-                          T.CUT, "slit")
+    d.segments[-1] = Line(
+        (5 + math.cos(0.03), 5 + math.sin(0.03)), (5 + math.cos(0.055), 5 + math.sin(0.055)), T.CUT, "slit"
+    )
     assert "overlap" in {i.kind for i in validate(d).invalid}
 
 
@@ -352,8 +361,9 @@ def test_strict_dxf_read_back_refuses_a_degenerate_arc():
 
 
 def test_wide_inch_blank_exports_dxf(tmp_path):
-    out = designs.export(BoxParams(style="reg-glio-nx", length=100, width=60, depth=6), tmp_path, "wide",
-                         ["cf2", "dxf"])
+    out = designs.export(
+        BoxParams(style="reg-glio-nx", length=100, width=60, depth=6), tmp_path, "wide", ["cf2", "dxf"]
+    )
     assert len(out["paths"]) == 2
 
 
@@ -527,7 +537,10 @@ def test_rotated_obround_in_obround_is_an_island_in_every_output():
     obround(d, "outer", c, 3.625, 1.375, angle=math.radians(15))
     obround(d, "inner", c, 2.5, 0.75, angle=math.radians(15))
     assert [i.kind for i in validate(d).islands] == ["island"]
-    for text, reader in ((write_cf2(d), lambda t: read_cf2(t).dieline), (write_dxf(d), lambda t: read_dxf(t, "in", strict=True)[0])):
+    for text, reader in (
+        (write_cf2(d), lambda t: read_cf2(t).dieline),
+        (write_dxf(d), lambda t: read_dxf(t, "in", strict=True)[0]),
+    ):
         recon, reason = reconstruct(d, reader(text))
         assert reason is None
         assert [i.kind for i in validate(recon).islands] == ["island"]
@@ -563,6 +576,7 @@ def test_short_line_tangent_to_a_large_arc_joins():
         tangent = (-math.sin(a), math.cos(a))
         d.add_line(end, (end[0] + 0.125 * tangent[0], end[1] + 0.125 * tangent[1]), T.CREASE, "p")
         from dieline_engine.topology import _Arrangement, _Piece, ensure_ops, op_of  # noqa: PLC0415
+
         ops = ensure_ops(d)
         arr = _Arrangement([_Piece(s, op_of(s, ops)) for s in d.segments], 1e-5)
         assert len(arr.nodes) == 3, deg  # start, shared joint, end
@@ -729,10 +743,15 @@ def test_strict_dxf_refuses_malformed_arcs_and_radii():
     d = pad()
     hole(d, "c", (5, 5), 1.0)
     good = write_dxf(d)
-    bad_arc = good.replace("CIRCLE", "ARC").replace(" 40\r\n1\r\n", " 40\r\n1\r\n 50\r\n-1383\r\n 51\r\n-1023.0000000000001\r\n")
+    bad_arc = good.replace("CIRCLE", "ARC").replace(
+        " 40\r\n1\r\n", " 40\r\n1\r\n 50\r\n-1383\r\n 51\r\n-1023.0000000000001\r\n"
+    )
     bad_radius = good.replace(" 40\r\n1\r\n", " 40\r\n-1\r\n")
-    nan_line = good.replace("LINE\r\n  8\r\nDesign\r\n  6\r\nCONTINUOUS\r\n 62\r\n1\r\n 10\r\n0\r\n",
-                            "LINE\r\n  8\r\nDesign\r\n  6\r\nCONTINUOUS\r\n 62\r\n1\r\n 10\r\nnan\r\n", 1)
+    nan_line = good.replace(
+        "LINE\r\n  8\r\nDesign\r\n  6\r\nCONTINUOUS\r\n 62\r\n1\r\n 10\r\n0\r\n",
+        "LINE\r\n  8\r\nDesign\r\n  6\r\nCONTINUOUS\r\n 62\r\n1\r\n 10\r\nnan\r\n",
+        1,
+    )
     for text in (bad_arc, bad_radius, nan_line):
         assert text != good
         with pytest.raises(TargetBlocked):
@@ -745,8 +764,10 @@ def test_full_circle_coverage_counts_the_gap_across_its_seam():
     d.add_arc((6, 5), (6, 5), (5, 5), False, T.CREASE, True, "c")
     out = pad()
     g = 0.00015
-    out.segments += [Arc((5 + math.cos(g), 5 + math.sin(g)), (4, 5), (5, 5), False, T.CREASE),
-                     Arc((4, 5), (5 + math.cos(-g), 5 + math.sin(-g)), (5, 5), False, T.CREASE)]
+    out.segments += [
+        Arc((5 + math.cos(g), 5 + math.sin(g)), (4, 5), (5, 5), False, T.CREASE),
+        Arc((4, 5), (5 + math.cos(-g), 5 + math.sin(-g)), (5, 5), False, T.CREASE),
+    ]
     recon, reason = reconstruct(d, out)
     assert recon is None and "missing" in reason
 
@@ -789,9 +810,13 @@ def test_welded_contour_area_doesnt_depend_on_position():
     for x in (0.0, -50.02, 1234.5):
         d = Dieline("tiny", units="in")
         d.add_op(Operation("outline", "outline", closed=True))
-        d.segments += [Line(a, b, T.CUT, "outline") for a, b in zip(
-            [(x, -0.000004), (x + 0.01, -0.000004), (x + 0.01, 0.01), (x, 0.01)],
-            [(x + 0.01, -0.000004), (x + 0.01, 0.01), (x, 0.01), (x, 0)])]
+        d.segments += [
+            Line(a, b, T.CUT, "outline")
+            for a, b in zip(
+                [(x, -0.000004), (x + 0.01, -0.000004), (x + 0.01, 0.01), (x, 0.01)],
+                [(x + 0.01, -0.000004), (x + 0.01, 0.01), (x, 0.01), (x, 0)],
+            )
+        ]
         r = validate(d)
         assert r.ok and r.material_faces == 1, (x, r.invalid)
 
@@ -932,11 +957,14 @@ def test_nearby_distinct_nodes_dont_tear_a_path_open():
     assert "open_end" not in {i.kind for i in validate(d).invalid}
 
 
-@pytest.mark.parametrize("a,b,ends", [
-    (((2, 5), (12, 5)), ((2, 5), (12, 5.00002)), False),  # same op, tilted: within tol for 5"
-    (((2, 5), (12, 5)), ((4, 5.000004), (10, 5.000015)), True),
-    (((3, 3), (4, 3)), ((3.999995, 3.000002), (5, 3.000002)), True),  # 5e-6" overlap, 2e-6" apart
-])
+@pytest.mark.parametrize(
+    "a,b,ends",
+    [
+        (((2, 5), (12, 5)), ((2, 5), (12, 5.00002)), False),  # same op, tilted: within tol for 5"
+        (((2, 5), (12, 5)), ((4, 5.000004), (10, 5.000015)), True),
+        (((3, 3), (4, 3)), ((3.999995, 3.000002), (5, 3.000002)), True),  # 5e-6" overlap, 2e-6" apart
+    ],
+)
 def test_tilted_and_shifted_overlaps_are_caught(a, b, ends):
     d = pad(size=20)
     if ends:
@@ -989,7 +1017,7 @@ def test_overlap_check_doesnt_depend_on_segment_order(line_first):
 def test_large_circles_keep_two_close_intersections():
     from dieline_engine.topology import _roots_circle_circle  # noqa: PLC0415
 
-    dx = math.sqrt(50 ** 2 - 4e-5 ** 2)
+    dx = math.sqrt(50**2 - 4e-5**2)
     roots = _roots_circle_circle((110 - dx, 110), 50.0, (110 + dx, 110), 50.0)
     assert len(roots) == 2 and math.isclose(math.dist(*roots), 8e-5, rel_tol=1e-3)
     # Between those roots the circles stay within the tolerance of each other: coincident.
@@ -997,7 +1025,7 @@ def test_large_circles_keep_two_close_intersections():
     d = pad(size=220)
     d.add_op(Operation("a", "hinge", open_ends="free"))
     d.add_op(Operation("b", "hinge", open_ends="free", crosses=("a",)))
-    dx = math.sqrt(50 ** 2 - 5.0 ** 2)  # crossing at about 11 degrees
+    dx = math.sqrt(50**2 - 5.0**2)  # crossing at about 11 degrees
     for name, cx in (("a", 110 - dx), ("b", 110 + dx)):
         d.segments.append(Arc((cx + 50, 110), (cx + 50, 110), (cx, 110), False, T.CREASE, True, name))
     assert validate(d).ok, validate(d).invalid
@@ -1028,8 +1056,15 @@ def test_a_disjoint_partial_arc_doesnt_cover_the_source():
     d.add_op(Operation("s", "slit", open_ends="free"))
     d.segments.append(Arc((6, 5), (5 + math.cos(0.000012), 5 + math.sin(0.000012)), (5, 5), False, T.CUT, False, "s"))
     out = pad()
-    out.segments.append(Arc((5 + math.cos(0.000013), 5 + math.sin(0.000013)),
-                            (5 + math.cos(0.000025), 5 + math.sin(0.000025)), (5, 5), False, T.CUT))
+    out.segments.append(
+        Arc(
+            (5 + math.cos(0.000013), 5 + math.sin(0.000013)),
+            (5 + math.cos(0.000025), 5 + math.sin(0.000025)),
+            (5, 5),
+            False,
+            T.CUT,
+        )
+    )
     recon, _ = reconstruct(d, out)
     assert recon is None
 
@@ -1043,7 +1078,7 @@ def test_declared_shallow_crossings_are_still_coincident(kind):
     if kind == "line":
         d.segments.append(Line((2, 5.9998), (8, 5.9998), T.CREASE, "x"))
     else:
-        dx = math.sqrt(1 - 0.02 ** 2)
+        dx = math.sqrt(1 - 0.02**2)
         d.segments[-1] = Arc((5 - dx + 1, 5), (5 - dx + 1, 5), (5 - dx, 5), False, T.CREASE, True, "c")
         d.segments.append(Arc((5 + dx + 1, 5), (5 + dx + 1, 5), (5 + dx, 5), False, T.CREASE, True, "x"))
     assert "overlap" in {i.kind for i in validate(d).invalid}
@@ -1058,9 +1093,11 @@ def test_an_untagged_rule_doesnt_switch_off_the_outline():
 
 def test_absurd_coordinates_block_the_file_instead_of_crashing():
     d = pad()
-    text = write_dxf(d).replace("  0\r\nENDSEC\r\n  0\r\nEOF",
-                                "  0\r\nLINE\r\n  8\r\nDesign\r\n 62\r\n2\r\n 10\r\n1e308\r\n 20\r\n5\r\n"
-                                " 11\r\n1e308\r\n 21\r\n6\r\n  0\r\nENDSEC\r\n  0\r\nEOF")
+    text = write_dxf(d).replace(
+        "  0\r\nENDSEC\r\n  0\r\nEOF",
+        "  0\r\nLINE\r\n  8\r\nDesign\r\n 62\r\n2\r\n 10\r\n1e308\r\n 20\r\n5\r\n"
+        " 11\r\n1e308\r\n 21\r\n6\r\n  0\r\nENDSEC\r\n  0\r\nEOF",
+    )
     with pytest.raises(TargetBlocked):
         check_outputs(d, {"dxf": text})
     big = pad()
@@ -1102,8 +1139,15 @@ def test_a_mirrored_disjoint_partial_arc_doesnt_cover_the_source():
     d.add_op(Operation("s", "slit", open_ends="free"))
     d.segments.append(Arc((6, 5), (5 + math.cos(0.000012), 5 + math.sin(0.000012)), (5, 5), False, T.CUT, False, "s"))
     out = pad()
-    out.segments.append(Arc((5 + math.cos(-0.000013), 5 + math.sin(-0.000013)),
-                            (5 + math.cos(-0.000001), 5 + math.sin(-0.000001)), (5, 5), False, T.CUT))
+    out.segments.append(
+        Arc(
+            (5 + math.cos(-0.000013), 5 + math.sin(-0.000013)),
+            (5 + math.cos(-0.000001), 5 + math.sin(-0.000001)),
+            (5, 5),
+            False,
+            T.CUT,
+        )
+    )
     recon, _ = reconstruct(d, out)
     assert recon is None
 

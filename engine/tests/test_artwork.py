@@ -32,8 +32,13 @@ def checks(out, prefix="artwork"):
 
 def ring(levels, fix=None, width=5):
     shapes = [{"type": "circle", "cx": 50, "cy": 50, "r": r} for r in (48, 36, 24, 12)[:levels]]
-    return {"kind": "sketch", "sketch": {"shapes": shapes}, "width": width, "placement": MID,
-            **({"islands": fix} if fix else {})}
+    return {
+        "kind": "sketch",
+        "sketch": {"shapes": shapes},
+        "width": width,
+        "placement": MID,
+        **({"islands": fix} if fix else {}),
+    }
 
 
 # ------------------------------------------------------------------ biarc fitting
@@ -43,13 +48,16 @@ def _dev(curve, prims, n=2000):
     return max(min(curves.prim_point_dist(p, curve.point(i / n)) for p in prims) for i in range(n + 1))
 
 
-@pytest.mark.parametrize("curve", [
-    curves.Bezier(((0, 0), (1, 2), (3, -2), (4, 0))),
-    curves.Bezier(((0, 0), (2, 3), (4, 0))),
-    curves.EllipseArc((0, 0), 3, 1.2, 0.4, 0.0, math.tau),
-    curves.AxisEllipse((1, 1), (2, 0.5), (-0.3, 1.0), 0.3, 4.0),
-    curves.Nurbs(3, (0, 0, 0, 0, 0.3, 0.7, 1, 1, 1, 1), ((0, 0), (1, 3), (2, -1), (3, 2), (4, 0), (5, 1))),
-])
+@pytest.mark.parametrize(
+    "curve",
+    [
+        curves.Bezier(((0, 0), (1, 2), (3, -2), (4, 0))),
+        curves.Bezier(((0, 0), (2, 3), (4, 0))),
+        curves.EllipseArc((0, 0), 3, 1.2, 0.4, 0.0, math.tau),
+        curves.AxisEllipse((1, 1), (2, 0.5), (-0.3, 1.0), 0.3, 4.0),
+        curves.Nurbs(3, (0, 0, 0, 0, 0.3, 0.7, 1, 1, 1, 1), ((0, 0), (1, 3), (2, -1), (3, 2), (4, 0), (5, 1))),
+    ],
+)
 def test_biarcs_fit_within_the_tolerance_with_arcs(curve):
     f = curves.fit(curve, 0.002)
     assert f.fallback == 0 and any(p.center is not None for p in f.prims)
@@ -72,7 +80,7 @@ def test_a_tighter_tolerance_takes_more_arcs_and_a_cusp_falls_back_to_reported_c
 def test_source_curvature_is_kept_for_the_bend_check():
     e = curves.EllipseArc((0, 0), 2, 0.5, 0, 0, math.tau)
     rmin = min(r for r, _ in e.radius_samples())
-    assert rmin == pytest.approx(0.5 ** 2 / 2, rel=1e-6)  # b^2/a at the ends of the long axis
+    assert rmin == pytest.approx(0.5**2 / 2, rel=1e-6)  # b^2/a at the ends of the long axis
 
 
 def test_svg_arc_radius_correction_is_reported_and_refused_over_one_percent():
@@ -90,13 +98,19 @@ def test_svg_arc_radius_correction_is_reported_and_refused_over_one_percent():
 # ------------------------------------------------------------------ sources
 
 
-@pytest.mark.parametrize("shape", [
-    {"shape": "circle", "diameter": 2}, {"shape": "ellipse", "width": 3, "height": 1.5},
-    {"shape": "rounded_rect", "width": 3, "height": 2, "corner_radius": 0.25},
-    {"shape": "polygon", "sides": 6, "diameter": 3, "corner_radius": 0.2},
-    {"shape": "star", "points": 5, "diameter": 3}, {"shape": "heart", "width": 3, "height": 3},
-    {"shape": "smiley", "diameter": 2, "outline": "crease"}, {"shape": "arrow", "length": 4, "width": 2},
-])
+@pytest.mark.parametrize(
+    "shape",
+    [
+        {"shape": "circle", "diameter": 2},
+        {"shape": "ellipse", "width": 3, "height": 1.5},
+        {"shape": "rounded_rect", "width": 3, "height": 2, "corner_radius": 0.25},
+        {"shape": "polygon", "sides": 6, "diameter": 3, "corner_radius": 0.2},
+        {"shape": "star", "points": 5, "diameter": 3},
+        {"shape": "heart", "width": 3, "height": 3},
+        {"shape": "smiley", "diameter": 2, "outline": "crease"},
+        {"shape": "arrow", "length": 4, "width": 2},
+    ],
+)
 def test_every_library_shape_draws_valid_geometry(shape):
     out, d = made({"kind": "shape", **shape, "placement": MID})
     f = out["features"][0]
@@ -121,8 +135,10 @@ def test_the_stencil_font_has_no_islands_and_keeps_its_breaks():
         for ch in glyphs.GLYPHS:
             polys = glyphs.stencil_glyph(ch, gap)
             assert polys, ch
-    out, d = made({"kind": "stencil_text", "text": "ABDOPQR", "height": 1.5, "placement": MID},
-                  {"kind": "stencil_text", "text": "04689", "height": 1.5, "placement": {**MID, "on": "P4"}})
+    out, d = made(
+        {"kind": "stencil_text", "text": "ABDOPQR", "height": 1.5, "placement": MID},
+        {"kind": "stencil_text", "text": "04689", "height": 1.5, "placement": {**MID, "on": "P4"}},
+    )
     assert out["features"][0]["status"] == "ok", out["features"][0].get("reason")
     assert "artwork_a1_islands" not in checks(out) and validate(d).islands == []
 
@@ -144,9 +160,17 @@ def test_stroke_text_is_crease_or_annotation_never_cut():
 
 def test_the_sketch_canvas_is_svg_coordinates_scaled_uniformly():
     # A bar along the canvas's top (small y) lands at the top of the face.
-    top = {"kind": "sketch", "sketch": {"shapes": [{"type": "rect", "x": 0, "y": 0, "width": 100, "height": 10},
-                                                    {"type": "circle", "cx": 50, "cy": 80, "r": 10}]},
-           "width": 4, "placement": MID}
+    top = {
+        "kind": "sketch",
+        "sketch": {
+            "shapes": [
+                {"type": "rect", "x": 0, "y": 0, "width": 100, "height": 10},
+                {"type": "circle", "cx": 50, "cy": 80, "r": 10},
+            ]
+        },
+        "width": 4,
+        "placement": MID,
+    }
     _, d = made(top)
     art = d.extras["artwork"][0]
     f = d.faces.faces["P2"]
@@ -165,8 +189,13 @@ def test_open_sketch_paths_are_never_closed_silently():
     assert out["features"][0]["status"] == "stale" and "open path" in out["features"][0]["reason"]
     out, _ = made({**open_path, "rule": "crease"})
     assert out["features"][0]["status"] == "ok"
-    near = {"kind": "sketch", "sketch": {"paths": ["M 10 10 L 90 10 L 50 90 L 10.1 10"]}, "width": 3,
-            "closed": True, "placement": MID}
+    near = {
+        "kind": "sketch",
+        "sketch": {"paths": ["M 10 10 L 90 10 L 50 90 L 10.1 10"]},
+        "width": 3,
+        "closed": True,
+        "placement": MID,
+    }
     out, _ = made(near)  # 0.1 canvas units at 3.75 in per 100: 0.004 in, within 0.005
     assert out["features"][0]["status"] == "ok" and "snapped" in out["features"][0]["summary"]
     far = {**near, "sketch": {"paths": ["M 10 10 L 90 10 L 50 90 L 11 10"]}}
@@ -179,8 +208,12 @@ def test_open_sketch_paths_are_never_closed_silently():
 
 
 def test_sketch_curves_are_fitted_at_final_size():
-    sk = {"kind": "sketch", "sketch": {"paths": ["M 10 50 C 10 0 90 0 90 50 C 90 100 10 100 10 50 Z"]},
-          "width": 6, "placement": MID}
+    sk = {
+        "kind": "sketch",
+        "sketch": {"paths": ["M 10 50 C 10 0 90 0 90 50 C 90 100 10 100 10 50 Z"]},
+        "width": 6,
+        "placement": MID,
+    }
     _, d = made(sk)
     dr = d.extras["artwork"][0].drawn[0]
     assert {dr.kinds[s] for s in dr.segs} == {"fit"} and all(isinstance(s, Arc) for s in dr.segs)
@@ -204,8 +237,7 @@ def test_svg_import_reads_units_transforms_and_use_and_lists_what_it_cant():
     assert len(p.subs) == 6  # rect, two subpaths, the used dot, the ellipse, the stroke-only line
     assert any("<text>" in u for u in p.unsupported) and any("hidden" in u for u in p.unsupported)
     assert any("fill-rule" in n for n in p.notes) and any("stroke-only" in n for n in p.notes)
-    dot = next(s for s in p.subs if len(s.pieces) == 1 and isinstance(s.pieces[0], asrc.Prim)
-               and s.pieces[0].full)
+    dot = next(s for s in p.subs if len(s.pieces) == 1 and isinstance(s.pieces[0], asrc.Prim) and s.pieces[0].full)
     c = dot.pieces[0].center
     assert c == pytest.approx((310, -110))  # used at (300, 100) inside translate(10, 10), y flipped up
 
@@ -227,8 +259,15 @@ def test_svg_parser_refuses_entities_and_dtds():
 
 
 def _dxf(entities, header="", blocks=""):
-    return ("0\nSECTION\n2\nHEADER\n" + header + "0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n" + blocks +
-            "0\nENDSEC\n0\nSECTION\n2\nENTITIES\n" + entities + "0\nENDSEC\n0\nEOF\n").encode()
+    return (
+        "0\nSECTION\n2\nHEADER\n"
+        + header
+        + "0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n"
+        + blocks
+        + "0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"
+        + entities
+        + "0\nENDSEC\n0\nEOF\n"
+    ).encode()
 
 
 def test_dxf_bulges_blocks_mirrored_and_scaled_inserts_and_units():
@@ -248,10 +287,12 @@ def test_dxf_bulges_blocks_mirrored_and_scaled_inserts_and_units():
 
 
 def test_dxf_ellipse_spline_chaining_colours_and_refusals():
-    ents = ("0\nELLIPSE\n10\n0\n20\n0\n11\n2\n21\n0\n40\n0.5\n41\n0\n42\n6.283185307179586\n"
-            "0\nLINE\n62\n2\n10\n10\n20\n0\n11\n12\n21\n0\n0\nLINE\n62\n2\n10\n12\n20\n0\n11\n12\n21\n2\n"
-            "0\nSPLINE\n71\n3\n40\n0\n40\n0\n40\n0\n40\n0\n40\n1\n40\n1\n40\n1\n40\n1\n"
-            "10\n20\n20\n0\n10\n21\n20\n2\n10\n23\n20\n2\n10\n24\n20\n0\n0\nTEXT\n1\nhi\n")
+    ents = (
+        "0\nELLIPSE\n10\n0\n20\n0\n11\n2\n21\n0\n40\n0.5\n41\n0\n42\n6.283185307179586\n"
+        "0\nLINE\n62\n2\n10\n10\n20\n0\n11\n12\n21\n0\n0\nLINE\n62\n2\n10\n12\n20\n0\n11\n12\n21\n2\n"
+        "0\nSPLINE\n71\n3\n40\n0\n40\n0\n40\n0\n40\n0\n40\n1\n40\n1\n40\n1\n40\n1\n"
+        "10\n20\n20\n0\n10\n21\n20\n2\n10\n23\n20\n2\n10\n24\n20\n0\n0\nTEXT\n1\nhi\n"
+    )
     p = ai.parse_dxf(_dxf(ents))
     assert p.units_in is None and p.unsupported == ["TEXT"]
     rules = [s.rule for s in p.subs]
@@ -275,8 +316,13 @@ def test_stored_import_geometry_round_trips_and_is_checked():
 def test_an_import_item_can_only_carry_geometry_when_trusted():
     from dieline_engine import artwork
 
-    item = {"kind": "import", "path": "x.svg", "width": 2, "placement": MID,
-            "source": {"geometry": ai.to_json(ai.parse_svg(SVG).subs), "units_in": 0.01, "name": "x.svg"}}
+    item = {
+        "kind": "import",
+        "path": "x.svg",
+        "width": 2,
+        "placement": MID,
+        "source": {"geometry": ai.to_json(ai.parse_svg(SVG).subs), "units_in": 0.01, "name": "x.svg"},
+    }
     with pytest.raises(artwork.ArtworkError, match="designer's approval"):
         artwork.normalize(item)
     with pytest.raises(artwork.ArtworkError, match="approve"):
@@ -366,15 +412,27 @@ def test_an_island_inside_a_features_hole_counts_features_and_artwork_together()
 
 
 def test_bend_radius_acute_short_and_thin_web_checks_aggregate():
-    small = {"kind": "shape", "shape": "circle", "diameter": 0.2, "placement": {
-        "on": "P2", "x": "centred", "y": {"from": "top_score", "to": "near_edge", "distance": 2}}}
+    small = {
+        "kind": "shape",
+        "shape": "circle",
+        "diameter": 0.2,
+        "placement": {"on": "P2", "x": "centred", "y": {"from": "top_score", "to": "near_edge", "distance": 2}},
+    }
     star = {"kind": "shape", "shape": "star", "points": 5, "diameter": 3, "inner_ratio": 0.2, "placement": MID}
-    tiny_edge = {"kind": "sketch", "sketch": {"shapes": [{"type": "polygon", "points": [[0, 0], [100, 0], [100, 100],
-                                                                                        [1, 100], [0, 99]]}]},
-                 "width": 2, "placement": {"on": "P3", "x": "centred", "y": "centred"}}
-    pair = {"kind": "sketch", "sketch": {"shapes": [{"type": "circle", "cx": 30, "cy": 50, "r": 19},
-                                                    {"type": "circle", "cx": 70, "cy": 50, "r": 19}]},
-            "width": 3, "placement": {"on": "P4", "x": "centred", "y": "centred"}}
+    tiny_edge = {
+        "kind": "sketch",
+        "sketch": {"shapes": [{"type": "polygon", "points": [[0, 0], [100, 0], [100, 100], [1, 100], [0, 99]]}]},
+        "width": 2,
+        "placement": {"on": "P3", "x": "centred", "y": "centred"},
+    }
+    pair = {
+        "kind": "sketch",
+        "sketch": {
+            "shapes": [{"type": "circle", "cx": 30, "cy": 50, "r": 19}, {"type": "circle", "cx": 70, "cy": 50, "r": 19}]
+        },
+        "width": 3,
+        "placement": {"on": "P4", "x": "centred", "y": "centred"},
+    }
     out, _ = made(small, star, tiny_edge, pair)
     c = checks(out)
     assert c["artwork_bend_radius"]["status"] == "warn" and "a1" in c["artwork_bend_radius"]["message"]
@@ -395,32 +453,58 @@ def test_bend_check_uses_the_source_curve_not_the_fit():
 
 
 def test_placement_edge_clearance_keepouts_and_outside_face():
-    near = {"kind": "shape", "shape": "circle", "diameter": 1, "placement": {
-        "on": "P2", "x": {"from": "left", "to": "near_edge", "distance": 0.125}, "y": "centred"}}
-    glue = {"kind": "shape", "shape": "circle", "diameter": 1, "placement": {
-        "on": "P1", "x": {"from": "free_edge", "to": "near_edge", "distance": 0.5}, "y": "centred"}}
+    near = {
+        "kind": "shape",
+        "shape": "circle",
+        "diameter": 1,
+        "placement": {"on": "P2", "x": {"from": "left", "to": "near_edge", "distance": 0.125}, "y": "centred"},
+    }
+    glue = {
+        "kind": "shape",
+        "shape": "circle",
+        "diameter": 1,
+        "placement": {"on": "P1", "x": {"from": "free_edge", "to": "near_edge", "distance": 0.5}, "y": "centred"},
+    }
     out, _ = made(near, glue)
     c = checks(out)
     assert c["artwork_edge"]["status"] == "warn" and "a1" in c["artwork_edge"]["message"]
     assert c["artwork_keepout"]["status"] == "warn" and "glue" in c["artwork_keepout"]["message"]
-    off = {"kind": "shape", "shape": "circle", "diameter": 3, "placement": {
-        "on": "P2", "x": {"from": "left", "to": "near_edge", "distance": 13}, "y": "centred"}}
+    off = {
+        "kind": "shape",
+        "shape": "circle",
+        "diameter": 3,
+        "placement": {"on": "P2", "x": {"from": "left", "to": "near_edge", "distance": 13}, "y": "centred"},
+    }
     out, _ = made(off)
     assert out["features"][0]["status"] == "stale" and "outside" in out["features"][0]["reason"]
 
 
 # ------------------------------------------------------------------ suspicious artwork
 
-SLOT = {"kind": "sketch", "sketch": {"shapes": [{"type": "rect", "x": 0, "y": 0, "width": 100, "height": 10}]},
-        "width": 3, "placement": {"on": "P2", "x": "centred",
-                                  "y": {"from": "top_score", "to": "near_edge", "distance": 0.5}}}
+SLOT = {
+    "kind": "sketch",
+    "sketch": {"shapes": [{"type": "rect", "x": 0, "y": 0, "width": 100, "height": 10}]},
+    "width": 3,
+    "placement": {"on": "P2", "x": "centred", "y": {"from": "top_score", "to": "near_edge", "distance": 0.5}},
+}
 
 
 def test_each_suspicious_flag_blocks_export_until_acknowledged():
-    long_crease = {"kind": "sketch", "sketch": {"paths": ["M 0 50 L 100 50"]}, "width": 8, "rule": "crease",
-                   "placement": {"on": "P1", "x": "centred", "y": "centred"}}
-    big = {"kind": "shape", "shape": "rounded_rect", "width": 12, "height": 3, "corner_radius": 0.5,
-           "placement": {"on": "P4", "x": "centred", "y": "centred"}}
+    long_crease = {
+        "kind": "sketch",
+        "sketch": {"paths": ["M 0 50 L 100 50"]},
+        "width": 8,
+        "rule": "crease",
+        "placement": {"on": "P1", "x": "centred", "y": "centred"},
+    }
+    big = {
+        "kind": "shape",
+        "shape": "rounded_rect",
+        "width": 12,
+        "height": 3,
+        "corner_radius": 0.5,
+        "placement": {"on": "P4", "x": "centred", "y": "centred"},
+    }
     out, _ = made(SLOT, long_crease, big)
     c = checks(out)
     assert c["artwork_a1_flag_slot"]["status"] == "fail" and c["artwork_a1_flag_parallel"]["status"] == "fail"
@@ -438,8 +522,10 @@ def test_each_suspicious_flag_blocks_export_until_acknowledged():
 def test_an_acknowledgement_is_for_exactly_that_geometry():
     out, _ = made(SLOT)
     keys = [x["ack"] for x in checks(out).values() if x.get("ack")]
-    moved = {**SLOT, "placement": {**SLOT["placement"], "y": {"from": "top_score", "to": "near_edge",
-                                                              "distance": 0.625}}}
+    moved = {
+        **SLOT,
+        "placement": {**SLOT["placement"], "y": {"from": "top_score", "to": "near_edge", "distance": 0.625}},
+    }
     out, _ = made(moved, acknowledged=keys)
     assert checks(out)["artwork_a1_flag_slot"]["status"] == "fail"
 
@@ -451,11 +537,17 @@ def test_an_acknowledgement_is_for_exactly_that_geometry():
 
 
 def test_cut_and_crease_artwork_read_back_from_cf2_and_dxf(tmp_path):
-    arts = [ring(2, "bridge", 3),
-            {"kind": "stencil_text", "text": "OK", "height": 2, "placement": {"on": "P1", "x": "centred",
-                                                                              "y": "centred"}},
-            {"kind": "shape", "shape": "smiley", "diameter": 1.5, "outline": "crease",
-             "placement": {"on": "P3", "x": "centred", "y": "centred"}}]
+    arts = [
+        ring(2, "bridge", 3),
+        {"kind": "stencil_text", "text": "OK", "height": 2, "placement": {"on": "P1", "x": "centred", "y": "centred"}},
+        {
+            "kind": "shape",
+            "shape": "smiley",
+            "diameter": 1.5,
+            "outline": "crease",
+            "placement": {"on": "P3", "x": "centred", "y": "centred"},
+        },
+    ]
     p = params(*arts)
     d = designs.build(p)
     assert designs.create_box(p)["targets"]["cf2"]["ready"]
@@ -476,8 +568,10 @@ def test_perforation_and_partial_cut_artwork_block_the_targets_but_crease_does_n
 def test_scene_tags_provenance_and_the_features_list_has_the_artwork():
     from dieline_engine.designstore import scene
 
-    out, d = made(ring(2, "bridge", 3), {"kind": "shape", "shape": "star", "diameter": 2,
-                                         "placement": {"on": "P1", "x": "centred", "y": "centred"}})
+    out, d = made(
+        ring(2, "bridge", 3),
+        {"kind": "shape", "shape": "star", "diameter": 2, "placement": {"on": "P1", "x": "centred", "y": "centred"}},
+    )
     sc = scene(d)
     provs = {s["provenance"] for s in sc if s.get("feature_id")}
     assert provs == {"agent sketch", "library artwork"}
@@ -496,8 +590,16 @@ def test_a_resize_re_resolves_artwork_and_can_leave_it_stale():
 
 
 def test_mm_parts_take_artwork_sizes_in_their_units():
-    p = BoxParams.model_validate({**BOX, "units": "mm", "length": 356, "width": 254, "depth": 254, "artwork": [
-        {"kind": "shape", "shape": "circle", "diameter": 50.8, "placement": MID}]})
+    p = BoxParams.model_validate(
+        {
+            **BOX,
+            "units": "mm",
+            "length": 356,
+            "width": 254,
+            "depth": 254,
+            "artwork": [{"kind": "shape", "shape": "circle", "diameter": 50.8, "placement": MID}],
+        }
+    )
     d = designs.build(p)
     s = d.extras["artwork"][0].segs()[0]
     assert d.units == "in" and s.radius == pytest.approx(1.0, abs=1e-5) and s.type == LineType.CUT
@@ -517,8 +619,9 @@ def test_dxf_arcs_on_a_mirrored_extrusion_and_the_import_limits():
     many = "".join(f"0\nLINE\n10\n{i}\n20\n0\n11\n{i}\n21\n1\n" for i in range(ai.MAX_ENTITIES + 1))
     with pytest.raises(ai.ImportRefused, match="entities"):
         ai.parse_dxf(_dxf(many))
-    wiggle = asrc.Sub([asrc.Prim((i * 0.01, 0.0), ((i + 1) * 0.01, (i % 2) * 0.01)) for i in range(6000)], False,
-                      "crease")
+    wiggle = asrc.Sub(
+        [asrc.Prim((i * 0.01, 0.0), ((i + 1) * 0.01, (i % 2) * 0.01)) for i in range(6000)], False, "crease"
+    )
     with pytest.raises(asrc.SourceError, match="segments"):
         asrc.finish([wiggle], 1.0, declared_closed=False)
 
@@ -535,8 +638,10 @@ def test_stencil_islands_fix_is_reported_as_stencil_breaks():
 
 def _seven_islands(fix="bridge"):
     """An outer square ring round six circle rings: seven islands, all on P2."""
-    shapes = [{"type": "rect", "x": 0, "y": 0, "width": 100, "height": 100},
-              {"type": "rect", "x": 6, "y": 6, "width": 88, "height": 88}]
+    shapes = [
+        {"type": "rect", "x": 0, "y": 0, "width": 100, "height": 100},
+        {"type": "rect", "x": 6, "y": 6, "width": 88, "height": 88},
+    ]
     for cx, cy in ((25, 25), (50, 25), (75, 25), (25, 70), (50, 70), (75, 70)):
         shapes += [{"type": "circle", "cx": cx, "cy": cy, "r": 9}, {"type": "circle", "cx": cx, "cy": cy, "r": 5}]
     return {"kind": "sketch", "sketch": {"shapes": shapes}, "width": 6, "placement": MID, "islands": fix}
@@ -565,10 +670,18 @@ def test_an_island_left_inside_bridged_artwork_fails_material_and_export_refuses
     # Feature windows 1 1/2 and 1/2 square, one inside the other, inside a bridged artwork ring: the
     # small window's middle is loose board no artwork owns. It must fail, not hide in a1's bounding box.
     win = [{"kind": "window", "shape": "rect", "width": w, "height": w, "placement": MID} for w in (1.5, 0.5)]
-    ring_a = {"kind": "sketch", "sketch": {"shapes": [{"type": "rect", "x": 0, "y": 0, "width": 100, "height": 100},
-                                                      {"type": "rect", "x": 10, "y": 10, "width": 80,
-                                                       "height": 80}]},
-              "width": 3, "placement": MID, "islands": "bridge"}
+    ring_a = {
+        "kind": "sketch",
+        "sketch": {
+            "shapes": [
+                {"type": "rect", "x": 0, "y": 0, "width": 100, "height": 100},
+                {"type": "rect", "x": 10, "y": 10, "width": 80, "height": 80},
+            ]
+        },
+        "width": 3,
+        "placement": MID,
+        "islands": "bridge",
+    }
     p = BoxParams.model_validate({**BOX, "features": win, "artwork": [ring_a]})
     out = designs.create_box(p)
     assert out["features"][2]["islands"][0]["status"] == "bridged"
@@ -599,6 +712,7 @@ def test_the_material_check_leaves_only_that_exact_island_to_the_artwork():
     assert len(validate(d).islands) == 1 and _material(out)["status"] == "pass"
     # A bridged record never hides a topology island, even one sitting on its own loop's box.
     from dieline_engine import checks as chk
+
     rec = d.extras["artwork_islands"]
     d.extras["artwork_islands"] = [{**r, "status": "bridged"} for r in rec]
     assert next(c for c in chk.check_topology(d) if c.id == "material").status == "fail"
@@ -608,10 +722,20 @@ def test_the_material_check_leaves_only_that_exact_island_to_the_artwork():
 
 def test_reaching_the_island_pass_limit_fails_what_is_left(monkeypatch, tmp_path):
     from dieline_engine import artwork
-    two = {"kind": "sketch", "sketch": {"shapes": [{"type": "circle", "cx": 50, "cy": 50, "r": 48},
-                                                   {"type": "circle", "cx": 30, "cy": 50, "r": 10},
-                                                   {"type": "circle", "cx": 70, "cy": 50, "r": 10}]},
-           "width": 5, "placement": MID, "islands": "bridge"}
+
+    two = {
+        "kind": "sketch",
+        "sketch": {
+            "shapes": [
+                {"type": "circle", "cx": 50, "cy": 50, "r": 48},
+                {"type": "circle", "cx": 30, "cy": 50, "r": 10},
+                {"type": "circle", "cx": 70, "cy": 50, "r": 10},
+            ]
+        },
+        "width": 5,
+        "placement": MID,
+        "islands": "bridge",
+    }
     out, _ = made(two)
     assert [i["status"] for i in out["features"][0]["islands"]] == ["bridged", "bridged"]
     monkeypatch.setattr(artwork, "_pass_limit", lambda n: 1)
@@ -628,6 +752,7 @@ def test_islands_are_worked_out_again_after_artwork_is_set_aside(monkeypatch):
     # island records match what's drawn.
     from dieline_engine import artwork, topology
     from dieline_engine.topology import Issue, Report
+
     real_validate, real_islands = topology.validate, artwork._islands
     state = {"pass": 0}
 
@@ -643,9 +768,10 @@ def test_islands_are_worked_out_again_after_artwork_is_set_aside(monkeypatch):
 
     monkeypatch.setattr(artwork, "_islands", islands)
     monkeypatch.setattr(topology, "validate", fake)
-    dots = [{"kind": "shape", "shape": "circle", "diameter": 1, "placement": {"on": f, "x": "centred",
-                                                                              "y": "centred"}}
-            for f in ("P1", "P3", "P4")]
+    dots = [
+        {"kind": "shape", "shape": "circle", "diameter": 1, "placement": {"on": f, "x": "centred", "y": "centred"}}
+        for f in ("P1", "P3", "P4")
+    ]
     d = designs.build(params(*dots, ring(2, "bridge")))
     monkeypatch.setattr(topology, "validate", real_validate)
     arts = d.extras["artwork"]
@@ -659,7 +785,9 @@ def test_islands_are_worked_out_again_after_artwork_is_set_aside(monkeypatch):
 
 
 def test_svg_use_references_count_toward_the_element_limit(monkeypatch):
-    svg = b'<svg viewBox="0 0 10 10"><defs><g id="mark"><rect width="1" height="1"/></g></defs><use href="#mark"/></svg>'
+    svg = (
+        b'<svg viewBox="0 0 10 10"><defs><g id="mark"><rect width="1" height="1"/></g></defs><use href="#mark"/></svg>'
+    )
     assert len(ai.parse_svg(svg).subs) == 1
     monkeypatch.setattr(ai, "MAX_WALKED_ELEMENTS", 4)
     with pytest.raises(ai.ImportRefused, match="elements once its <use> references are expanded"):
@@ -669,9 +797,12 @@ def test_svg_use_references_count_toward_the_element_limit(monkeypatch):
 def _use_dag(layers, fan):
     """An empty group used `fan` times per layer, `layers` deep: fan ** layers walks, no shapes."""
     defs = '<g id="g0"></g>' + "".join(
-        f'<g id="g{k}">' + f'<use href="#g{k - 1}"/>' * fan + "</g>" for k in range(1, layers + 1))
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1in" height="1in" viewBox="0 0 10 10"><defs>{defs}'
-            f'</defs><rect width="5" height="5"/><use href="#g{layers}"/></svg>').encode()
+        f'<g id="g{k}">' + f'<use href="#g{k - 1}"/>' * fan + "</g>" for k in range(1, layers + 1)
+    )
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="1in" height="1in" viewBox="0 0 10 10"><defs>{defs}'
+        f'</defs><rect width="5" height="5"/><use href="#g{layers}"/></svg>'
+    ).encode()
 
 
 def test_svg_use_references_that_draw_nothing_still_count_toward_the_limit():
@@ -682,31 +813,35 @@ def test_svg_use_references_that_draw_nothing_still_count_toward_the_limit():
 
 def test_svg_path_with_very_many_outlines_skips_the_pairwise_fill_rule_compare():
     d = " ".join(f"M{x} 0 h1 v1 h-1 Z" for x in range(0, 2 * (ai.MAX_NESTED_COMPARE + 1), 2))
-    p = ai.parse_svg(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 10"><path d="{d}"/></svg>'
-                     .encode())
+    p = ai.parse_svg(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 10"><path d="{d}"/></svg>'.encode())
     assert len(p.subs) == ai.MAX_NESTED_COMPARE + 1 and any("too many outlines" in n for n in p.notes)
 
 
 def test_svg_viewbox_of_another_shape_is_fitted_as_svg_does():
     sq = '<rect width="100" height="100"/>'
-    p = ai.parse_svg(f'<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="2in" viewBox="0 0 100 100">'
-                     f'{sq}</svg>'.encode())
+    p = ai.parse_svg(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="2in" viewBox="0 0 100 100">{sq}</svg>'.encode()
+    )
     assert p.units_in == pytest.approx(0.02) and any("viewBox" in n for n in p.notes)  # 2 x 2 in, not 4 x 4
-    p = ai.parse_svg(f'<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="2in" viewBox="0 0 100 100" '
-                     f'preserveAspectRatio="xMidYMid slice">{sq}</svg>'.encode())
+    p = ai.parse_svg(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="2in" viewBox="0 0 100 100" '
+        f'preserveAspectRatio="xMidYMid slice">{sq}</svg>'.encode()
+    )
     assert p.units_in == pytest.approx(0.04)
     with pytest.raises(ai.ImportRefused, match="preserveAspectRatio none"):
-        ai.parse_svg(f'<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="2in" viewBox="0 0 100 100" '
-                     f'preserveAspectRatio="none">{sq}</svg>'.encode())
-    p = ai.parse_svg(f'<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="4in" viewBox="0 0 100 100">'
-                     f'{sq}</svg>'.encode())
+        ai.parse_svg(
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="2in" viewBox="0 0 100 100" '
+            f'preserveAspectRatio="none">{sq}</svg>'.encode()
+        )
+    p = ai.parse_svg(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="4in" viewBox="0 0 100 100">{sq}</svg>'.encode()
+    )
     assert p.units_in == pytest.approx(0.04) and not any("viewBox" in n for n in p.notes)
 
 
 def test_compact_svg_arc_flags_are_read_by_the_svg_grammar():
     a = asrc.parse_path("M 10 50 A 20 20 0 0150 50 Z", what="p", canvas=False, corrections=[], strict_arcs=False)
-    b = asrc.parse_path("M 10 50 A 20 20 0 0 1 50 50 Z", what="p", canvas=False, corrections=[],
-                        strict_arcs=False)
+    b = asrc.parse_path("M 10 50 A 20 20 0 0 1 50 50 Z", what="p", canvas=False, corrections=[], strict_arcs=False)
     assert a[0].pieces[0].end == pytest.approx((50, 50)) and b[0].pieces[0].end == pytest.approx((50, 50))
     assert a[0].pieces[0].clockwise == b[0].pieces[0].clockwise
     c = asrc.parse_path("M0 0a10 10 0 1020 0z", what="p", canvas=False, corrections=[], strict_arcs=False, full=True)
@@ -717,11 +852,13 @@ def test_compact_svg_arc_flags_are_read_by_the_svg_grammar():
 
 def test_malformed_dxf_numbers_refuse_the_import():
     line = "0\nLINE\n10\n0\n20\n0\n11\n1\n21\n0\n"
-    for bad in (_dxf("0\nLINE\n62\nabc\n10\n0\n20\n0\n11\n1\n21\n0\n"),
-                _dxf(line, blocks="0\nBLOCK\n2\nB\n10\nabc\n20\n0\n0\nENDBLK\n"),
-                _dxf("0\nLWPOLYLINE\n70\n1\n10\nnan\n20\n0\n10\n1\n20\n0\n10\n1\n20\n1\n"),
-                _dxf("0\nLWPOLYLINE\n70\n1\n10\n0\n20\n0\n10\ninf\n20\n0\n10\n1\n20\n1\n"),
-                _dxf("0\nLINE\n10\n0\n20\nabc\n11\n1\n21\n0\n")):
+    for bad in (
+        _dxf("0\nLINE\n62\nabc\n10\n0\n20\n0\n11\n1\n21\n0\n"),
+        _dxf(line, blocks="0\nBLOCK\n2\nB\n10\nabc\n20\n0\n0\nENDBLK\n"),
+        _dxf("0\nLWPOLYLINE\n70\n1\n10\nnan\n20\n0\n10\n1\n20\n0\n10\n1\n20\n1\n"),
+        _dxf("0\nLWPOLYLINE\n70\n1\n10\n0\n20\n0\n10\ninf\n20\n0\n10\n1\n20\n1\n"),
+        _dxf("0\nLINE\n10\n0\n20\nabc\n11\n1\n21\n0\n"),
+    ):
         with pytest.raises(ai.ImportRefused, match="isn.t (a number|a whole number|finite)"):
             ai.parse_dxf(bad)
     # An ellipse with no size is listed as unreadable, not drawn as a collapsed loop.
@@ -734,8 +871,7 @@ def test_malformed_dxf_numbers_refuse_the_import():
 def test_a_dxf_limit_inside_a_block_refuses_the_import_rather_than_listing_it():
     many = "".join(f"0\nLINE\n10\n{i}\n20\n0\n11\n{i}\n21\n1\n" for i in range(ai.MAX_ENTITIES + 1))
     with pytest.raises(ai.ImportRefused, match="entities"):
-        ai.parse_dxf(_dxf("0\nINSERT\n2\nB\n10\n0\n20\n0\n", blocks=f"0\nBLOCK\n2\nB\n10\n0\n20\n0\n{many}"
-                                                                    "0\nENDBLK\n"))
+        ai.parse_dxf(_dxf("0\nINSERT\n2\nB\n10\n0\n20\n0\n", blocks=f"0\nBLOCK\n2\nB\n10\n0\n20\n0\n{many}0\nENDBLK\n"))
 
 
 def test_fitter_keeps_both_lobes_of_a_self_returning_curve():
@@ -751,8 +887,12 @@ def test_fitter_keeps_both_lobes_of_a_self_returning_curve():
 
 
 def test_very_shallow_sketch_curve_stays_within_coordinate_limits():
-    sketch = {"kind": "sketch", "width": 8, "placement": MID,
-              "sketch": {"paths": ["M 0 50 C 33 49.999 67 49.999 100 50 L 100 70 L 0 70 Z"]}}
+    sketch = {
+        "kind": "sketch",
+        "width": 8,
+        "placement": MID,
+        "sketch": {"paths": ["M 0 50 C 33 49.999 67 49.999 100 50 L 100 70 L 0 70 Z"]},
+    }
     out, d = made(sketch)
     assert out["features"][0]["status"] == "ok"
     assert validate(d).ok
@@ -767,14 +907,16 @@ def test_finish_keeps_primitive_kinds_aligned_after_dropping_a_zero_length_line(
     assert all(kind == "fit" for kind in contour.kinds[:-1])
 
 
-@pytest.mark.parametrize(("path", "rotation", "rule", "flag"), [
-    ("M 0 0 L 25 0 L 50 0 L 75 0 L 100 0 L 100 50 L 0 50 Z", 0, "cut", "parallel"),
-    ("M 0 0 L 100 0 L 100 8 L 0 8 Z", 45, "cut", "slot"),
-    ("M 50 0 L 50 100", 0, "crease", "rule"),
-])
+@pytest.mark.parametrize(
+    ("path", "rotation", "rule", "flag"),
+    [
+        ("M 0 0 L 25 0 L 50 0 L 75 0 L 100 0 L 100 50 L 0 50 Z", 0, "cut", "parallel"),
+        ("M 0 0 L 100 0 L 100 8 L 0 8 Z", 45, "cut", "slot"),
+        ("M 50 0 L 50 100", 0, "crease", "rule"),
+    ],
+)
 def test_suspicious_artwork_is_checked_across_segments_and_orientations(path, rotation, rule, flag):
-    place = {**MID, "rotation_deg": rotation,
-             "y": {"from": "top_score", "to": "near_edge", "distance": 0.25}}
+    place = {**MID, "rotation_deg": rotation, "y": {"from": "top_score", "to": "near_edge", "distance": 0.25}}
     size = {"height": 3} if rule == "crease" else {"width": 3}
     art = {"kind": "sketch", **size, "rule": rule, "placement": place, "sketch": {"paths": [path]}}
     out, _ = made(art, depth=4)
@@ -782,9 +924,14 @@ def test_suspicious_artwork_is_checked_across_segments_and_orientations(path, ro
 
 
 def test_resize_renews_acknowledgement_even_when_anchored_geometry_stays_put():
-    art = {**SLOT, "placement": {"on": "P4",
-                                "x": {"from": "right", "to": "near_edge", "distance": 2},
-                                "y": {"from": "bottom_score", "to": "near_edge", "distance": 0.25}}}
+    art = {
+        **SLOT,
+        "placement": {
+            "on": "P4",
+            "x": {"from": "right", "to": "near_edge", "distance": 2},
+            "y": {"from": "bottom_score", "to": "near_edge", "distance": 0.25},
+        },
+    }
     out, _ = made(art, depth=12)
     old_key = checks(out)["artwork_a1_flag_slot"]["ack"]
     out, _ = made(art, depth=3, acknowledged=[old_key])
@@ -802,19 +949,26 @@ def test_missing_artwork_id_skips_explicit_ids_on_either_side():
 
 def test_a_nearly_straight_curve_fits_without_far_away_arc_centres():
     from dieline_engine.topology import MAX_COORD_IN
+
     f = curves.fit(curves.Bezier(((0, 0), (2.64, -8e-5), (5.36, -8e-5), (8, 0))), 0.002)
     assert f.prims and all(p.center is None or max(map(abs, p.center)) < 1e4 for p in f.prims)
-    flat = {"kind": "sketch", "sketch": {"paths": ["M 0 50 C 33 49.999 67 49.999 100 50 L 100 70 L 0 70 Z"]},
-            "width": 8, "placement": MID}
+    flat = {
+        "kind": "sketch",
+        "sketch": {"paths": ["M 0 50 C 33 49.999 67 49.999 100 50 L 100 70 L 0 70 Z"]},
+        "width": 8,
+        "placement": MID,
+    }
     out, d = made(flat)
     assert out["features"][0]["status"] == "ok", out["features"][0].get("reason")
-    assert all(abs(v) < MAX_COORD_IN for s in d.segments for v in (*s.start, *s.end, *(getattr(s, "center", None)
-                                                                                       or ())))
+    assert all(
+        abs(v) < MAX_COORD_IN for s in d.segments for v in (*s.start, *s.end, *(getattr(s, "center", None) or ()))
+    )
 
 
 def test_a_curve_that_returns_to_its_start_midway_is_fitted_not_dropped():
-    eight = curves.Nurbs(3, (0, 0, 0, 0, 0.5, 0.5, 0.5, 1, 1, 1, 1),
-                         ((0, 0), (2, 1.5), (2, -1.5), (0, 0), (-2, 1.5), (-2, -1.5), (0, 0)))
+    eight = curves.Nurbs(
+        3, (0, 0, 0, 0, 0.5, 0.5, 0.5, 1, 1, 1, 1), ((0, 0), (2, 1.5), (2, -1.5), (0, 0), (-2, 1.5), (-2, -1.5), (0, 0))
+    )
     assert eight.point(0.5) == pytest.approx((0, 0)) and eight.point(0) == eight.point(1)
     f = curves.fit(eight, 0.002)
     assert f.prims and _dev(eight, f.prims) <= 0.002 + 1e-9
@@ -823,8 +977,9 @@ def test_a_curve_that_returns_to_its_start_midway_is_fitted_not_dropped():
 
 
 def test_dropping_a_zero_length_piece_keeps_each_segments_kind():
-    sub = asrc.Sub([asrc.Prim((0, 0), (0, 0)), curves.Bezier(((0, 0), (1, 2), (3, -2), (4, 0))),
-                    asrc.Prim((4, 0), (0, 0))], True)
+    sub = asrc.Sub(
+        [asrc.Prim((0, 0), (0, 0)), curves.Bezier(((0, 0), (1, 2), (3, -2), (4, 0))), asrc.Prim((4, 0), (0, 0))], True
+    )
     (c,), _ = asrc.finish([sub], 1.0, declared_closed=False)
     assert len(c.kinds) == len(c.prims)
     assert c.kinds[-1] == "line" and c.prims[-1].center is None
@@ -842,33 +997,61 @@ def _flags(*arts, **kw):
 
 
 def test_a_straight_drawn_in_pieces_is_still_a_long_straight():
-    pieces = {"kind": "sketch", "sketch": {"paths": ["M 0 0 L 25 0 L 50 0 L 75 0 L 100 0 L 100 50 L 0 50 Z"]},
-              "width": 3, "placement": NEAR_TOP}
+    pieces = {
+        "kind": "sketch",
+        "sketch": {"paths": ["M 0 0 L 25 0 L 50 0 L 75 0 L 100 0 L 100 50 L 0 50 Z"]},
+        "width": 3,
+        "placement": NEAR_TOP,
+    }
     assert "parallel" in _flags(pieces)
     # A curve drawn as many short chords, or a zigzag, isn't one straight.
     ngon = {"kind": "shape", "shape": "polygon", "sides": 40, "diameter": 3, "placement": NEAR_TOP}
-    zig = {"kind": "sketch", "sketch": {"paths": ["M 0 0 L 20 6 L 40 0 L 60 6 L 80 0 L 100 6 L 100 50 L 0 50 Z"]},
-           "width": 3, "placement": NEAR_TOP}
+    zig = {
+        "kind": "sketch",
+        "sketch": {"paths": ["M 0 0 L 20 6 L 40 0 L 60 6 L 80 0 L 100 6 L 100 50 L 0 50 Z"]},
+        "width": 3,
+        "placement": NEAR_TOP,
+    }
     assert "parallel" not in _flags(ngon) and "parallel" not in _flags(zig)
 
 
 def test_a_slot_is_slot_like_at_any_angle():
-    bar = {"kind": "sketch", "sketch": {"shapes": [{"type": "rect", "x": 0, "y": 0, "width": 100, "height": 8}]},
-           "width": 3, "placement": {**NEAR_TOP, "rotation_deg": 45}}
+    bar = {
+        "kind": "sketch",
+        "sketch": {"shapes": [{"type": "rect", "x": 0, "y": 0, "width": 100, "height": 8}]},
+        "width": 3,
+        "placement": {**NEAR_TOP, "rotation_deg": 45},
+    }
     assert "slot" in _flags(bar)
     # A rotated square, a circle and a thin ellipse (curved, not a slot) near the edge aren't.
-    sq = {"kind": "shape", "shape": "rounded_rect", "width": 1, "height": 1, "corner_radius": 0.0625,
-          "placement": {**NEAR_TOP, "rotation_deg": 45}}
+    sq = {
+        "kind": "shape",
+        "shape": "rounded_rect",
+        "width": 1,
+        "height": 1,
+        "corner_radius": 0.0625,
+        "placement": {**NEAR_TOP, "rotation_deg": 45},
+    }
     dot = {"kind": "shape", "shape": "circle", "diameter": 0.4, "placement": NEAR_TOP}
-    oval = {"kind": "shape", "shape": "ellipse", "width": 2, "height": 0.4, "placement": {**NEAR_TOP,
-                                                                                         "rotation_deg": 30}}
+    oval = {
+        "kind": "shape",
+        "shape": "ellipse",
+        "width": 2,
+        "height": 0.4,
+        "placement": {**NEAR_TOP, "rotation_deg": 30},
+    }
     for a in (sq, dot, oval):
         assert "slot" not in _flags(a)
 
 
 def test_a_crease_running_up_a_shallow_face_is_measured_against_its_height():
-    up = {"kind": "sketch", "sketch": {"paths": ["M 50 0 L 50 100"]}, "height": 3, "rule": "crease",
-          "placement": {"on": "P2", "x": "centred", "y": "centred"}}
+    up = {
+        "kind": "sketch",
+        "sketch": {"paths": ["M 50 0 L 50 100"]},
+        "height": 3,
+        "rule": "crease",
+        "placement": {"on": "P2", "x": "centred", "y": "centred"},
+    }
     assert "rule" in _flags(up, depth=4)  # 3 in on a 14 x 4 in face: 75% of its height
     across = {**up, "sketch": {"paths": ["M 0 50 L 100 50"]}, "height": None, "width": 3}
     across.pop("height")
@@ -879,13 +1062,23 @@ def test_a_crease_running_up_a_shallow_face_is_measured_against_its_height():
 
 def test_a_straight_crease_is_measured_across_the_face_in_its_direction():
     """Review of the v0.4.0 merge: the limit jumped from half the height to half the width at 45 deg."""
-    bar = {"kind": "sketch", "sketch": {"paths": ["M 0 50 L 100 50"]}, "width": 4, "rule": "crease",
-           "placement": {"on": "P2", "x": "centred", "y": "centred"}}
+    bar = {
+        "kind": "sketch",
+        "sketch": {"paths": ["M 0 50 L 100 50"]},
+        "width": 4,
+        "rule": "crease",
+        "placement": {"on": "P2", "x": "centred", "y": "centred"},
+    }
     for deg in (44, 45, 46):  # 4 in on a 14 x 4 in face: about 5.7 in across it that way
         assert "rule" in _flags({**bar, "placement": {**bar["placement"], "rotation_deg": deg}}, depth=4), deg
     assert "rule" not in _flags({**bar, "placement": {**bar["placement"], "rotation_deg": 10}}, depth=4)
-    diagonal = {"kind": "sketch", "sketch": {"paths": ["M 0 0 L 100 100"]}, "width": 3.1, "rule": "crease",
-                "placement": {"on": "P2", "x": "centred", "y": "centred"}}
+    diagonal = {
+        "kind": "sketch",
+        "sketch": {"paths": ["M 0 0 L 100 100"]},
+        "width": 3.1,
+        "rule": "crease",
+        "placement": {"on": "P2", "x": "centred", "y": "centred"},
+    }
     assert "rule" in _flags(diagonal, depth=4)
     # On a tapered glue lug, against the lug's own outline (its bounding rectangle is longer).
     lug = {**bar, "width": 2.17, "placement": {"on": "glue_lug", "x": "centred", "y": "centred", "rotation_deg": 76}}
@@ -899,13 +1092,18 @@ def test_a_spline_that_loops_inside_one_short_knot_span_is_kept():
     xs = [q[0] for p in f.prims for q in (p.start, p.end)]
     ys = [q[1] for p in f.prims for q in (p.start, p.end)]
     assert f.prims and max(xs) == pytest.approx(1) and max(ys) == pytest.approx(1)
-    square = asrc.Sub([asrc.Prim((3, 0), (4, 0)), asrc.Prim((4, 0), (4, 1)), asrc.Prim((4, 1), (3, 1)),
-                       asrc.Prim((3, 1), (3, 0))], True)
+    square = asrc.Sub(
+        [asrc.Prim((3, 0), (4, 0)), asrc.Prim((4, 0), (4, 1)), asrc.Prim((4, 1), (3, 1)), asrc.Prim((3, 1), (3, 0))],
+        True,
+    )
     contours, _ = asrc.finish([asrc.Sub([tri], True), square], 1.0, declared_closed=True)
     assert len(contours) == 2
     assert asrc.subs_bbox([asrc.Sub([tri], True)]) == pytest.approx((0, 0, 1, 1))  # sized by its loop
-    cubic = curves.Nurbs(3, (0, 0, 0, 0, 0.001, 0.0013, 0.0017, 0.002, 1, 1, 1, 1),
-                         ((0, 0), (0, 0), (0, 0), (1, 1), (1, -1), (0, 0), (0, 0), (0, 0)))
+    cubic = curves.Nurbs(
+        3,
+        (0, 0, 0, 0, 0.001, 0.0013, 0.0017, 0.002, 1, 1, 1, 1),
+        ((0, 0), (0, 0), (0, 0), (1, 1), (1, -1), (0, 0), (0, 0), (0, 0)),
+    )
     x0, _, x1, _ = asrc.subs_bbox([asrc.Sub([cubic], True)])
     assert x1 - x0 > 0.9 and max(q[0] for p in curves.fit(cubic).prims for q in (p.start, p.end)) > 0.9
 
@@ -913,13 +1111,16 @@ def test_a_spline_that_loops_inside_one_short_knot_span_is_kept():
 def test_a_polyline_spline_keeps_its_corners_and_joins_its_straights():
     """Review of the v0.4.0 fixes: fitting across a knot rounded corners into tiny arcs, and a straight
     of many points became one line per point."""
-    for tri in (curves.Nurbs(1, (0, 0, 0.01, 0.02, 0.04, 1, 1), ((0, 0), (2, 0), (0, 0.7), (0, 0), (0, 0))),
-                curves.Nurbs(1, (0, 0, 1e-7, 2e-7, 4e-7, 1, 1), ((0, 0), (1, 0), (0, 1), (0, 0), (0, 0)))):
+    for tri in (
+        curves.Nurbs(1, (0, 0, 0.01, 0.02, 0.04, 1, 1), ((0, 0), (2, 0), (0, 0.7), (0, 0), (0, 0))),
+        curves.Nurbs(1, (0, 0, 1e-7, 2e-7, 4e-7, 1, 1), ((0, 0), (1, 0), (0, 1), (0, 0), (0, 0))),
+    ):
         f = curves.fit(tri)
         assert len(f.prims) == 3 and all(p.center is None for p in f.prims)
     n = 2502
-    line = curves.Nurbs(1, (0, 0, *(i / (n - 1) for i in range(1, n - 1)), 1, 1),
-                        tuple((i * 0.002, 0.0) for i in range(n)))
+    line = curves.Nurbs(
+        1, (0, 0, *(i / (n - 1) for i in range(1, n - 1)), 1, 1), tuple((i * 0.002, 0.0) for i in range(n))
+    )
     f = curves.fit(line)
     assert len(f.prims) == 1 and f.prims[0].end == pytest.approx((5.002, 0))
 
@@ -938,6 +1139,7 @@ def test_a_tight_bend_in_a_short_knot_span_is_seen_by_the_radius_check():
 def test_a_wiggle_inside_one_short_span_is_fitted_not_flattened():
     """Review of the v0.4.0 fixes: a span whose ends and middle sit on a line, with its quarter points
     off it, was fitted as one straight line."""
+
     class Wiggle(curves.Curve):
         def point(self, t):
             u = (t - 0.5) / 0.01
@@ -957,8 +1159,9 @@ def test_large_splines_are_quick_capped_and_refused_early():
     import time
 
     n = 5000
-    line = curves.Nurbs(1, (0, 0, *(i / (n - 1) for i in range(1, n - 1)), 1, 1),
-                        tuple((i * 0.002, 0.0) for i in range(n)))
+    line = curves.Nurbs(
+        1, (0, 0, *(i / (n - 1) for i in range(1, n - 1)), 1, 1), tuple((i * 0.002, 0.0) for i in range(n))
+    )
     t = time.perf_counter()
     assert len(curves.fit(line).prims) == 1 and line.radius_samples() == []
     assert len(curves.sample_points(line)) == n
@@ -967,8 +1170,11 @@ def test_large_splines_are_quick_capped_and_refused_early():
         curves.check_nurbs(1, [0, *(i / n for i in range(n + 1)), 1], [(i, 0) for i in range(n + 1)], [])
     # Degree 10, 5,000 collinear points: still one straight, and quick.
     t = time.perf_counter()
-    high = curves.Nurbs(10, (0,) * 11 + tuple(i / (n - 10) for i in range(1, n - 10)) + (1,) * 11,
-                        tuple((i * 0.002, 0.0) for i in range(n)))
+    high = curves.Nurbs(
+        10,
+        (0,) * 11 + tuple(i / (n - 10) for i in range(1, n - 10)) + (1,) * 11,
+        tuple((i * 0.002, 0.0) for i in range(n)),
+    )
     assert len(curves.fit(high).prims) == 1 and high.radius_samples() == []
     assert time.perf_counter() - t < 30
     # Fitting stops once past its segment budget, rather than fitting the whole spline first.
@@ -995,8 +1201,9 @@ def test_narrow_and_repeated_knots_round_trip_through_storage():
         assert back.knots == c.knots
         assert back.radius_samples() and curves.fit(back).prims
     # Close knots on a quadratic (a double and a near one) stay apart through storage.
-    close = curves.Nurbs(2, (0, 0, 0, 0.5, 0.5, 0.5000000001, 1, 1, 1),
-                         ((0, 0), (1, 1), (2, 0), (2, 0), (3, 1), (4, 0)))
+    close = curves.Nurbs(
+        2, (0, 0, 0, 0.5, 0.5, 0.5000000001, 1, 1, 1), ((0, 0), (1, 1), (2, 0), (2, 0), (3, 1), (4, 0))
+    )
     back = ai.from_json(ai.to_json([asrc.Sub([close], False)]))[0].pieces[0]
     assert back.knots == close.knots and curves.fit(back).prims
 
@@ -1008,17 +1215,19 @@ def test_a_knot_repeated_past_the_degree_is_kept_where_it_joins_and_refused_wher
     curves.check_nurbs(2, kn, ctrl, [])
     f = curves.fit(curves.Nurbs(2, tuple(kn), tuple(ctrl)))
     assert f.prims and any(math.dist(q, (2, 0)) < 1e-9 for p in f.prims for q in (p.start, p.end))
-    for degree, kn, ctrl in ((1, [0, 0, .5, .5, 1, 1], [(0, 0), (1, 0), (2, 1), (3, 1)]),
-                             (1, [0, 0, .5, .5, 1, 1], [(0, 0), (2, 5), (5, 0), (7, 0)]),
-                             (2, [0, 0, 0, .5, .5, .5, 1, 1, 1], [(0, 0), (1, 1), (2, 0), (3, 0), (3, 1), (4, 0)])):
+    for degree, kn, ctrl in (
+        (1, [0, 0, 0.5, 0.5, 1, 1], [(0, 0), (1, 0), (2, 1), (3, 1)]),
+        (1, [0, 0, 0.5, 0.5, 1, 1], [(0, 0), (2, 5), (5, 0), (7, 0)]),
+        (2, [0, 0, 0, 0.5, 0.5, 0.5, 1, 1, 1], [(0, 0), (1, 1), (2, 0), (3, 0), (3, 1), (4, 0)]),
+    ):
         with pytest.raises(curves.CurveError, match="gap"):
             curves.check_nurbs(degree, kn, ctrl, [])
 
 
 def test_a_spline_bend_radius_is_exact_even_in_a_tiny_span():
     """Review of the v0.4.0 fixes: a quarter-span circle read a 0.120 in bend as 0.25 in."""
-    a = .25 / .24
-    q = curves.Nurbs(2, (0, 0, 0, .00001, .00002, 1, 1, 1), ((-.5, a), (0, -a), (1, 3 * a), (1, 3 * a), (1, 3 * a)))
+    a = 0.25 / 0.24
+    q = curves.Nurbs(2, (0, 0, 0, 0.00001, 0.00002, 1, 1, 1), ((-0.5, a), (0, -a), (1, 3 * a), (1, 3 * a), (1, 3 * a)))
     assert min(r for r, _ in q.radius_samples()) == pytest.approx(0.120, abs=1e-4)
     peak = curves.Nurbs(2, (0, 0, 0, 1, 1, 1), ((0, 0), (1, 0), (0.1, 5e-8)))
     assert min(r for r, _ in peak.radius_samples()) < 0.125
@@ -1030,15 +1239,22 @@ def test_a_curvy_high_degree_spline_fits_quickly_and_chords_keep_to_the_budget()
 
     deg, n = 10, 2000
     knots = (0.0,) * (deg + 1) + tuple(i / (n - deg) for i in range(1, n - deg)) + (1.0,) * (deg + 1)
-    wave = curves.Nurbs(deg, knots, tuple((10 * i / (n - 1), 0.5 * math.sin(4 * math.tau * i / (n - 1)))
-                                          for i in range(n)))
+    wave = curves.Nurbs(
+        deg, knots, tuple((10 * i / (n - 1), 0.5 * math.sin(4 * math.tau * i / (n - 1))) for i in range(n))
+    )
     t = time.perf_counter()
     f = curves.fit(wave, limit=5000)
     assert f.prims and time.perf_counter() - t < 15
     m = 2000
     knots = (0.0,) * 4 + tuple(i / (m - 3) for i in range(1, m - 3)) + (1.0,) * 4
-    coil = [(0.0, 0.0)] + [(3 * math.cos(200 * math.tau * i / (m - 1)), 3 * math.sin(200 * math.tau * i / (m - 1)))
-                           for i in range(1, m - 1)] + [(0.001, 0.0)]
+    coil = (
+        [(0.0, 0.0)]
+        + [
+            (3 * math.cos(200 * math.tau * i / (m - 1)), 3 * math.sin(200 * math.tau * i / (m - 1)))
+            for i in range(1, m - 1)
+        ]
+        + [(0.001, 0.0)]
+    )
     with pytest.raises(curves.TooManySegments):
         curves.fit(curves.Nurbs(3, knots, tuple(coil)), limit=50)
     with pytest.raises(curves.TooManySegments):  # the exact straights too
@@ -1055,10 +1271,18 @@ def test_a_large_straight_import_builds_well_inside_the_desktop_deadline(tmp_pat
 
     n = 5000
     knots = (0.0,) * 11 + tuple(j / 4990 for j in range(1, 4990)) + (1.0,) * 11
-    subs = [asrc.Sub([curves.Nurbs(10, knots, tuple((i * .002, float(row)) for i in range(n)))], False, "crease")
-            for row in range(2)]
-    item = {"id": "a1", "kind": "import", "path": "x.dxf", "width": 3, "placement": MID,
-            "source": {"geometry": ai.to_json(subs), "units_in": 1.0, "name": "x.dxf", "format": "dxf"}}
+    subs = [
+        asrc.Sub([curves.Nurbs(10, knots, tuple((i * 0.002, float(row)) for i in range(n)))], False, "crease")
+        for row in range(2)
+    ]
+    item = {
+        "id": "a1",
+        "kind": "import",
+        "path": "x.dxf",
+        "width": 3,
+        "placement": MID,
+        "source": {"geometry": ai.to_json(subs), "units_in": 1.0, "name": "x.dxf", "format": "dxf"},
+    }
     store = SettingsStore(tmp_path / "settings.json")
     store.update({"output_dir": str(tmp_path / "out")})
     server = Server(io.StringIO(), store)
@@ -1068,7 +1292,7 @@ def test_a_large_straight_import_builds_well_inside_the_desktop_deadline(tmp_pat
     assert time.perf_counter() - t < 20
     server._pool.shutdown()
     # More spline points than an import can take are refused, whether read from a file or stored.
-    third = asrc.Sub([curves.Nurbs(10, knots, tuple((i * .002, 2.0) for i in range(n)))], False, "crease")
+    third = asrc.Sub([curves.Nurbs(10, knots, tuple((i * 0.002, 2.0) for i in range(n)))], False, "crease")
     with pytest.raises(asrc.SourceError, match="control points in all"):
         ai.from_json(ai.to_json([*subs, third]))
 
@@ -1076,12 +1300,19 @@ def test_a_large_straight_import_builds_well_inside_the_desktop_deadline(tmp_pat
 def test_round_five_spline_cases():
     """Review of the v0.4.0 fixes, round 5."""
     # Both sides of a shared knot are measured: 0.140 in on the left, 0.025 in on the right.
-    c = curves.Nurbs(2, (0, 0, 0, .5, .5, 1, 1, 1), ((-.14, .14), (-.14, 0), (0, 0), (.05, 0), (2, .2)),
-                     (1, math.sqrt(.5), 1, 1, 1))
+    c = curves.Nurbs(
+        2,
+        (0, 0, 0, 0.5, 0.5, 1, 1, 1),
+        ((-0.14, 0.14), (-0.14, 0), (0, 0), (0.05, 0), (2, 0.2)),
+        (1, math.sqrt(0.5), 1, 1, 1),
+    )
     assert min(r for r, _ in c.radius_samples()) == pytest.approx(0.025, abs=1e-4)
     # A peak between samples still sizes the artwork: 3 in tall means 3 in.
-    peak = curves.Nurbs(2, (0, 0, 0, .493, .493, .512, .531, 1, 1, 1),
-                        ((-1, 0), (-.5, 0), (0, 0), (.1, 1), (.2, -17 / 7), (.5, 0), (1, 0)))
+    peak = curves.Nurbs(
+        2,
+        (0, 0, 0, 0.493, 0.493, 0.512, 0.531, 1, 1, 1),
+        ((-1, 0), (-0.5, 0), (0, 0), (0.1, 1), (0.2, -17 / 7), (0.5, 0), (1, 0)),
+    )
     subs = [asrc.Sub([peak], False, "crease"), asrc.Sub([asrc.Prim((-1, -3), (1, -3))], False, "crease")]
     box = asrc.subs_bbox(subs)
     cs, _ = asrc.finish(subs, 3 / (box[3] - box[1]), declared_closed=False, box=box)
@@ -1089,22 +1320,23 @@ def test_round_five_spline_cases():
     assert max(ys) - min(ys) == pytest.approx(3, abs=1e-3)
     # A gap far from the origin is still a gap; a join there isn't.
     with pytest.raises(curves.CurveError, match="gap"):
-        curves.check_nurbs(1, [0, 0, .5, .5, 1, 1], [(1e8, 0), (1e8 + 1, 0), (1e8 + 1, .05), (1e8 + 2, .05)], [])
-    curves.check_nurbs(1, [0, 0, .5, .5, 1, 1], [(1e8, 0), (1e8 + 1, 0), (1e8 + 1, 0), (1e8 + 2, .05)], [])
+        curves.check_nurbs(1, [0, 0, 0.5, 0.5, 1, 1], [(1e8, 0), (1e8 + 1, 0), (1e8 + 1, 0.05), (1e8 + 2, 0.05)], [])
+    curves.check_nurbs(1, [0, 0, 0.5, 0.5, 1, 1], [(1e8, 0), (1e8 + 1, 0), (1e8 + 1, 0), (1e8 + 2, 0.05)], [])
     # Rescaling the knots doesn't change the curve or its radius.
-    tiny = curves.Nurbs(2, (0, 0, 0, 1e-105, 1e-105, 1e-105), ((0, 0), (.5, 1), (1, 0)))
-    unit = curves.Nurbs(2, (0, 0, 0, 1, 1, 1), ((0, 0), (.5, 1), (1, 0)))
+    tiny = curves.Nurbs(2, (0, 0, 0, 1e-105, 1e-105, 1e-105), ((0, 0), (0.5, 1), (1, 0)))
+    unit = curves.Nurbs(2, (0, 0, 0, 1, 1, 1), ((0, 0), (0.5, 1), (1, 0)))
     assert min(r for r, _ in tiny.radius_samples()) == pytest.approx(min(r for r, _ in unit.radius_samples()))
     # Artwork that ends at exactly the segment limit is kept (a sub-nanoinch piece is dropped, not counted).
-    poly = asrc.Sub([asrc.Prim((i % 2, .01 * i), ((i + 1) % 2, .01 * (i + 1))) for i in range(4999)], False, "crease")
-    spline = asrc.Sub([curves.Nurbs(1, (0, 0, .5, 1, 1), ((0, 60), (1, 60), (1, 60 + 1e-8)))], False, "crease")
+    poly = asrc.Sub([asrc.Prim((i % 2, 0.01 * i), ((i + 1) % 2, 0.01 * (i + 1))) for i in range(4999)], False, "crease")
+    spline = asrc.Sub([curves.Nurbs(1, (0, 0, 0.5, 1, 1), ((0, 60), (1, 60), (1, 60 + 1e-8)))], False, "crease")
     cs, _ = asrc.finish([poly, spline], 1 / 25.4, declared_closed=False)
     assert [len(c_.prims) for c_ in cs] == [4999, 1]
 
 
 def test_joined_fallback_chords_are_counted_once():
-    out = curves.Fit([curves.Prim((0, 0), (1, 0)), curves.Prim((1, 0), (2, 0)), curves.Prim((2, 0), (3, 0))],
-                     ["fallback"] * 3, 3)
+    out = curves.Fit(
+        [curves.Prim((0, 0), (1, 0)), curves.Prim((1, 0), (2, 0)), curves.Prim((2, 0), (3, 0))], ["fallback"] * 3, 3
+    )
     curves._join_lines(out)
     assert len(out.prims) == 1 and out.fallback == 1
 
@@ -1120,15 +1352,20 @@ def test_the_longest_chord_is_one_stretch_across_the_outline():
     assert _longest_chord(v, Line((0, 0.5), (1, 0.5), LineType.CREASE)) == pytest.approx(1, abs=1e-3)
     rect = SimpleNamespace(polygon=[(0, 0), (14, 0), (14, 4), (0, 4)], width=14, height=4)
     assert _longest_chord(rect, Line((0, 1), (1, 1), LineType.CREASE)) == pytest.approx(14)
-    assert _longest_chord(rect, Line((0, 0), (1, 1), LineType.CREASE)) == pytest.approx(4 * 2 ** 0.5)
+    assert _longest_chord(rect, Line((0, 0), (1, 1), LineType.CREASE)) == pytest.approx(4 * 2**0.5)
 
 
 def test_the_acknowledgement_fingerprint_covers_arc_direction_and_the_face_frame():
     # The same ends and centre, one arc a quarter turn, the other three quarters the other way: the frame
     # keeps the size the same, and spans the face so there's a flag to acknowledge.
     frame = "M 0 0 L 100 0 L 100 40 L 0 40 Z"
-    one = {"kind": "sketch", "sketch": {"paths": [frame, "M 30 28 A 8 8 0 0 1 38 20 L 38 28 Z"]}, "width": 12,
-           "placement": MID, "islands": "drop_out"}
+    one = {
+        "kind": "sketch",
+        "sketch": {"paths": [frame, "M 30 28 A 8 8 0 0 1 38 20 L 38 28 Z"]},
+        "width": 12,
+        "placement": MID,
+        "islands": "drop_out",
+    }
     other = {**one, "sketch": {"paths": [frame, "M 30 28 A 8 8 0 1 0 38 20 L 38 28 Z"]}}
     keys = []
     for a in (one, other):
@@ -1136,9 +1373,16 @@ def test_the_acknowledgement_fingerprint_covers_arc_direction_and_the_face_frame
         keys.append([c["ack"] for c in out["checks"] if c.get("ack")])
     assert keys[0] and keys[1] and keys[0] != keys[1]
     # A box resize that keeps the bar's flat coordinates still asks again.
-    bar = {"kind": "sketch", "sketch": {"shapes": [{"type": "rect", "x": 0, "y": 0, "width": 100, "height": 10}]},
-           "width": 3, "placement": {"on": "P4", "x": {"from": "right", "to": "near_edge", "distance": 0.5},
-                                     "y": {"from": "bottom_score", "to": "near_edge", "distance": 0.5}}}
+    bar = {
+        "kind": "sketch",
+        "sketch": {"shapes": [{"type": "rect", "x": 0, "y": 0, "width": 100, "height": 10}]},
+        "width": 3,
+        "placement": {
+            "on": "P4",
+            "x": {"from": "right", "to": "near_edge", "distance": 0.5},
+            "y": {"from": "bottom_score", "to": "near_edge", "distance": 0.5},
+        },
+    }
     out, d12 = made(bar, depth=12)
     keys = [c["ack"] for c in out["checks"] if c.get("ack")]
     assert keys
@@ -1164,15 +1408,26 @@ def test_artwork_given_without_ids_never_takes_an_id_already_listed():
 
 
 def _import_of(subs, **kw):
-    return {"id": "a1", "kind": "import", "path": "x.dxf", "placement": MID, "units": "in",
-            "source": {"geometry": ai.to_json(subs), "units_in": 1.0, "name": "x.dxf", "format": "dxf"}, **kw}
+    return {
+        "id": "a1",
+        "kind": "import",
+        "path": "x.dxf",
+        "placement": MID,
+        "units": "in",
+        "source": {"geometry": ai.to_json(subs), "units_in": 1.0, "name": "x.dxf", "format": "dxf"},
+        **kw,
+    }
 
 
 def test_a_tight_bend_inside_one_span_warns_even_beside_gentler_ones():
     """Final v0.4.0 review: refinement followed the four tightest samples anywhere, so gentler spans
     crowded out a hairpin sitting between another span's samples."""
-    sol = curves.Nurbs(2, (0, 0, 0, .98, .98, 1, 1, 1),
-                       ((-.2, .2625), (-.2, .0625), (0, .0625), (.2, -.4375), (.4, 3.0625)), (1, math.sqrt(.5), 1, 1, 1))
+    sol = curves.Nurbs(
+        2,
+        (0, 0, 0, 0.98, 0.98, 1, 1, 1),
+        ((-0.2, 0.2625), (-0.2, 0.0625), (0, 0.0625), (0.2, -0.4375), (0.4, 3.0625)),
+        (1, math.sqrt(0.5), 1, 1, 1),
+    )
     ctrl, x = [(0.0, 0.0)], 0.0
     for s in range(10):  # nine 0.15 in arches and one hairpin, on span 3
         if s == 3:
@@ -1182,8 +1437,9 @@ def test_a_tight_bend_inside_one_span_warns_even_beside_gentler_ones():
             y0 = ctrl[-1][1]
             ctrl += [(x + 0.15, y0 + 0.15), (x + 0.30, y0)]
             x += 0.30
-    gem = curves.Nurbs(2, (0.0, 0.0, 0.0) + tuple(i / 10 for i in range(1, 10) for _ in range(2)) + (1.0, 1.0, 1.0),
-                       tuple(ctrl))
+    gem = curves.Nurbs(
+        2, (0.0, 0.0, 0.0) + tuple(i / 10 for i in range(1, 10) for _ in range(2)) + (1.0, 1.0, 1.0), tuple(ctrl)
+    )
     for q, box in ((sol, {}), (gem, {"length": 16, "width": 12, "depth": 12})):
         assert min(r for r, _ in q.radius_samples()) < 0.125
         out, _ = made(_import_of([asrc.Sub([q], False, "crease")]), **box)
@@ -1202,7 +1458,10 @@ def test_the_bend_limit_follows_the_artworks_own_rule():
 
 def test_spline_control_points_keep_full_precision_in_storage():
     """Final v0.4.0 review: rounding control points to 9 places opened a gap at a small spline's join."""
-    c = curves.Nurbs(2, (0, 0, 0, 0.5, 0.5, 0.5, 1, 1, 1),
-                     ((0.0, 0.0), (0.03, 0.05), (0.06000000049, 0.0), (0.06000000051, 0.0), (0.09, 0.05), (0.127, 0.0)))
+    c = curves.Nurbs(
+        2,
+        (0, 0, 0, 0.5, 0.5, 0.5, 1, 1, 1),
+        ((0.0, 0.0), (0.03, 0.05), (0.06000000049, 0.0), (0.06000000051, 0.0), (0.09, 0.05), (0.127, 0.0)),
+    )
     back = ai.from_json(ai.to_json([asrc.Sub([c], False)]))[0].pieces[0]
     assert back.ctrl == c.ctrl

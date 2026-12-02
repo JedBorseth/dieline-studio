@@ -16,10 +16,23 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import glyphs
-from .curves import (ARC_CORRECTION_MAX, FIT_TOL_IN, Bezier, Curve, CurveError, EllipseArc, Nurbs, arc_prim,
-                     axis_ellipse, check_nurbs, fit, svg_arc,
-                     TooManySegments)
-from .shapes import Prim, bbox as prim_bbox, circle as sh_circle, rounded_rect, transform
+from .curves import (
+    ARC_CORRECTION_MAX,
+    FIT_TOL_IN,
+    Bezier,
+    Curve,
+    CurveError,
+    EllipseArc,
+    Nurbs,
+    TooManySegments,
+    arc_prim,
+    axis_ellipse,
+    check_nurbs,
+    fit,
+    svg_arc,
+)
+from .shapes import Prim, rounded_rect, transform
+from .shapes import circle as sh_circle
 
 Point = tuple[float, float]
 SNAP_IN = 0.005  # a loop declared closed may snap its ends this close (final size)
@@ -46,10 +59,18 @@ class Contour:
     snapped: float = 0.0  # how far its ends were snapped to close it
     corners: list[int] = field(default_factory=list)  # prim indices that start at a true corner (set later)
 
-    def mapped(self, f, reflects: bool, k: float = 1.0) -> "Contour":
-        return Contour([p.map(f, reflects) for p in self.prims], list(self.kinds), self.closed, self.rule,
-                       [(r * k, f(q)) for r, q in self.radii], self.group, self.label, self.snapped,
-                       list(self.corners))
+    def mapped(self, f, reflects: bool, k: float = 1.0) -> Contour:
+        return Contour(
+            [p.map(f, reflects) for p in self.prims],
+            list(self.kinds),
+            self.closed,
+            self.rule,
+            [(r * k, f(q)) for r, q in self.radii],
+            self.group,
+            self.label,
+            self.snapped,
+            list(self.corners),
+        )
 
 
 @dataclass(slots=True)
@@ -107,8 +128,9 @@ def subs_bbox(subs: list[Sub]) -> tuple[float, float, float, float]:
     return (min(xs), min(ys), max(xs), max(ys))
 
 
-def scale_for(box: tuple[float, float, float, float], size: dict[str, float], natural: float | None,
-              what: str) -> float:
+def scale_for(
+    box: tuple[float, float, float, float], size: dict[str, float], natural: float | None, what: str
+) -> float:
     """Inches per source unit: from width, height or fit_box (uniform), else the file's own units."""
     w, h = box[2] - box[0], box[3] - box[1]
     if "width" in size:
@@ -131,8 +153,15 @@ def scale_for(box: tuple[float, float, float, float], size: dict[str, float], na
     return natural
 
 
-def finish(subs: list[Sub], k: float, *, declared_closed: bool, tol: float = FIT_TOL_IN,
-           what: str = "the artwork", box: tuple[float, float, float, float] | None = None) -> tuple[list[Contour], int]:
+def finish(
+    subs: list[Sub],
+    k: float,
+    *,
+    declared_closed: bool,
+    tol: float = FIT_TOL_IN,
+    what: str = "the artwork",
+    box: tuple[float, float, float, float] | None = None,
+) -> tuple[list[Contour], int]:
     """Scale by k about the outline's centre, fit the curves at final size, close what may be closed.
     Returns the contours and how many chords stand in for arcs. `box` is subs_bbox(subs), if known."""
     x0, y0, x1, y1 = box if box is not None else subs_bbox(subs)
@@ -157,8 +186,7 @@ def finish(subs: list[Sub], k: float, *, declared_closed: bool, tol: float = FIT
             try:
                 ft = fit(curve, tol, MAX_SEGMENTS - total)  # the exact count is checked below, after clean-up
             except TooManySegments:
-                raise SourceError(f"{what} has more than {MAX_SEGMENTS} segments after fitting; simplify it") \
-                    from None
+                raise SourceError(f"{what} has more than {MAX_SEGMENTS} segments after fitting; simplify it") from None
             prims += ft.prims
             kinds += ft.kinds
             fallback += ft.fallback
@@ -175,9 +203,11 @@ def finish(subs: list[Sub], k: float, *, declared_closed: bool, tol: float = FIT
             closed = True
         elif not closed and declared_closed and not prims[0].full:
             if gap > SNAP_IN + 1e-12:
-                raise SourceError(f"{what}: path {si + 1} is declared closed, but its ends are {gap:.4f} in apart "
-                                  f"at final size (they may snap only within {SNAP_IN} in); close it with Z or "
-                                  "join its ends")
+                raise SourceError(
+                    f"{what}: path {si + 1} is declared closed, but its ends are {gap:.4f} in apart "
+                    f"at final size (they may snap only within {SNAP_IN} in); close it with Z or "
+                    "join its ends"
+                )
             closed, snapped = True, gap
         if closed and not prims[0].full and gap > 1e-12:
             # Join the ends exactly: a line or the last arc ends on the start.
@@ -202,8 +232,9 @@ def finish(subs: list[Sub], k: float, *, declared_closed: bool, tol: float = FIT
         total += len(prims)
         if total > MAX_SEGMENTS:
             raise SourceError(f"{what} has more than {MAX_SEGMENTS} segments after fitting; simplify it")
-        out.append(Contour(prims, kinds[:len(prims)], closed, s.rule, radii, None, s.label or f"path {si + 1}",
-                           snapped))
+        out.append(
+            Contour(prims, kinds[: len(prims)], closed, s.rule, radii, None, s.label or f"path {si + 1}", snapped)
+        )
     if len(out) > MAX_CONTOURS:
         raise SourceError(f"{what} has more than {MAX_CONTOURS} separate outlines")
     if not out:
@@ -294,8 +325,13 @@ def _unit(v: Point) -> Point:
     return (v[0] / n, v[1] / n)
 
 
-def _contour(prims: list[Prim], label: str, kinds: list[str] | None = None, rule: str | None = None,
-             radii: list[tuple[float, Point]] | None = None) -> Contour:
+def _contour(
+    prims: list[Prim],
+    label: str,
+    kinds: list[str] | None = None,
+    rule: str | None = None,
+    radii: list[tuple[float, Point]] | None = None,
+) -> Contour:
     ks = kinds or ["arc" if p.center is not None else "line" for p in prims]
     return Contour(prims, ks, True, rule, radii or [], None, label)
 
@@ -305,7 +341,6 @@ def library(spec: dict[str, Any], size) -> Local:
     from .checks import fmt_in  # noqa: PLC0415
 
     shape = spec["shape"]
-    what = f"{shape}"
     if shape == "circle":
         d = size("diameter")
         return Local([_contour(sh_circle(d), "circle")], "library", f"{fmt_in(d)} in circle")
@@ -314,26 +349,33 @@ def library(spec: dict[str, Any], size) -> Local:
         e = EllipseArc((0.0, 0.0), w / 2, h / 2, 0.0, 0.0, math.tau)
         ft = fit(e)
         c = Contour(ft.prims, ft.kinds, True, None, e.radius_samples(), None, "ellipse")
-        return Local([c], "library", f"{fmt_in(w)} x {fmt_in(h)} in ellipse (arcs within 0.002 in)",
-                     fallback=ft.fallback)
+        return Local(
+            [c], "library", f"{fmt_in(w)} x {fmt_in(h)} in ellipse (arcs within 0.002 in)", fallback=ft.fallback
+        )
     if shape == "rounded_rect":
         w, h = size("width"), size("height")
         r = size("corner_radius", 0.0)
         if r > min(w, h) / 2 + 1e-9:
             raise SourceError("rounded_rect: corner_radius must be at most half the smaller side")
-        return Local([_contour(rounded_rect(w, h, r), "rectangle")], "library",
-                     f"{fmt_in(w)} x {fmt_in(h)} in rectangle" + (f", corners r {fmt_in(r)}" if r else ""))
+        return Local(
+            [_contour(rounded_rect(w, h, r), "rectangle")],
+            "library",
+            f"{fmt_in(w)} x {fmt_in(h)} in rectangle" + (f", corners r {fmt_in(r)}" if r else ""),
+        )
     if shape in ("polygon", "star"):
         n = spec.get("sides" if shape == "polygon" else "points", 6 if shape == "polygon" else 5)
         if isinstance(n, bool) or not isinstance(n, int) or not 3 <= n <= 24:
-            raise SourceError(f"{shape}: {'sides' if shape == 'polygon' else 'points'} must be a whole number "
-                              "from 3 to 24")
+            raise SourceError(
+                f"{shape}: {'sides' if shape == 'polygon' else 'points'} must be a whole number from 3 to 24"
+            )
         d = size("diameter")
         r = size("corner_radius", 0.0)
         R = d / 2
         if shape == "polygon":
-            pts = [(R * math.cos(math.pi / 2 + i * math.tau / n), R * math.sin(math.pi / 2 + i * math.tau / n))
-                   for i in range(n)]
+            pts = [
+                (R * math.cos(math.pi / 2 + i * math.tau / n), R * math.sin(math.pi / 2 + i * math.tau / n))
+                for i in range(n)
+            ]
             words = f"{n}-sided polygon, {fmt_in(d)} in across its corners"
         else:
             k = spec.get("inner_ratio", 0.5)
@@ -369,28 +411,39 @@ def library(spec: dict[str, Any], size) -> Local:
             out.append((P[0] + tl * math.cos(ang), P[1] + tl * math.sin(ang)))
         T_r, T_l = out
         X = (0.0, y0 + r * math.sqrt(1 - kk * kk))
-        prims = [Prim(P, T_r), Prim(T_r, X, (kk * r, y0), False), Prim(X, T_l, (-kk * r, y0), False),
-                 Prim(T_l, P)]
+        prims = [Prim(P, T_r), Prim(T_r, X, (kk * r, y0), False), Prim(X, T_l, (-kk * r, y0), False), Prim(T_l, P)]
         return Local([_contour(prims, "heart")], "library", f"{fmt_in(w)} x {fmt_in(h)} in heart")
     if shape == "smiley":
         d = size("diameter")
         R = d / 2
         eye = 0.07 * d
-        cs = [Contour(transform(sh_circle(2 * eye), offset=(sx * 0.18 * d, 0.15 * d)), ["arc"], True, None, [],
-                      None, f"{'left' if sx < 0 else 'right'} eye") for sx in (-1, 1)]
+        cs = [
+            Contour(
+                transform(sh_circle(2 * eye), offset=(sx * 0.18 * d, 0.15 * d)),
+                ["arc"],
+                True,
+                None,
+                [],
+                None,
+                f"{'left' if sx < 0 else 'right'} eye",
+            )
+            for sx in (-1, 1)
+        ]
         # The mouth: a band between two arcs, with round ends.
         c0 = (0.0, 0.05 * d)
         ro, ri = 0.32 * d, 0.22 * d
-        rm, rc = (ro + ri) / 2, (ro - ri) / 2
+        rm, _rc = (ro + ri) / 2, (ro - ri) / 2
         a0, a1 = math.radians(215), math.radians(325)
 
         def at(rad: float, a: float) -> Point:
             return (c0[0] + rad * math.cos(a), c0[1] + rad * math.sin(a))
 
-        mouth = [Prim(at(ro, a0), at(ro, a1), c0, False),
-                 Prim(at(ro, a1), at(ri, a1), at(rm, a1), False),
-                 Prim(at(ri, a1), at(ri, a0), c0, True),
-                 Prim(at(ri, a0), at(ro, a0), at(rm, a0), False)]
+        mouth = [
+            Prim(at(ro, a0), at(ro, a1), c0, False),
+            Prim(at(ro, a1), at(ri, a1), at(rm, a1), False),
+            Prim(at(ri, a1), at(ri, a0), c0, True),
+            Prim(at(ri, a0), at(ro, a0), at(rm, a0), False),
+        ]
         cs.append(Contour(mouth, ["arc"] * 4, True, None, [], None, "mouth"))
         outline = spec.get("outline", "none")
         words = f"{fmt_in(d)} in smiley: eyes and mouth cut out"
@@ -408,8 +461,11 @@ def library(spec: dict[str, Any], size) -> Local:
             raise SourceError("arrow: head_length must be under its length and shaft_width under its width")
         x0, x1, xh = -L / 2, L / 2, L / 2 - hl
         pts = [(x0, -sw / 2), (xh, -sw / 2), (xh, -W / 2), (x1, 0.0), (xh, W / 2), (xh, sw / 2), (x0, sw / 2)]
-        return Local([_contour(fillet(pts, 0.0, "arrow"), "arrow")], "library",
-                     f"{fmt_in(L)} x {fmt_in(W)} in arrow pointing right (turn it with rotation_deg)")
+        return Local(
+            [_contour(fillet(pts, 0.0, "arrow"), "arrow")],
+            "library",
+            f"{fmt_in(L)} x {fmt_in(W)} in arrow pointing right (turn it with rotation_deg)",
+        )
     raise SourceError(f"unknown shape {shape!r}; shapes: {', '.join(LIBRARY)}")
 
 
@@ -428,15 +484,17 @@ def text(spec: dict[str, Any], height: float, bridge_min: float, web_min: float,
             prims = [Prim((a[0] * u, a[1] * u), (b[0] * u, b[1] * u)) for a, b in zip(pts, pts[1:])]
             cs.append(Contour(prims, ["line"] * len(prims), False, "crease", [], gi, f"{s.replace(chr(10), ' ')}"))
         _centre(cs)
-        return Local(cs, "library", f"stroke text \"{spec['text']}\", {fmt_in(height)} in capitals, single lines")
+        return Local(cs, "library", f'stroke text "{spec["text"]}", {fmt_in(height)} in capitals, single lines')
     gap_u = max(glyphs.GAP_UNITS, bridge_min / u)
     try:
         outlines = glyphs.stencil_outlines(s, gap_u, sp)
     except glyphs.GlyphError:
         need = _min_height(s, bridge_min, sp * u if spacing is not None else None, web_min)
-        raise SourceError(f"stencil text {fmt_in(height)} in tall can't keep stencil breaks of "
-                          f"{fmt_in(round(bridge_min * 1024) / 1024)} in (the minimum bridge on this board); make it "
-                          f"at least {fmt_in(need)} in tall") from None
+        raise SourceError(
+            f"stencil text {fmt_in(height)} in tall can't keep stencil breaks of "
+            f"{fmt_in(round(bridge_min * 1024) / 1024)} in (the minimum bridge on this board); make it "
+            f"at least {fmt_in(need)} in tall"
+        ) from None
     cs = []
     for gi, poly in outlines:
         pts = [(x * u, y * u) for x, y in poly]
@@ -444,8 +502,12 @@ def text(spec: dict[str, Any], height: float, bridge_min: float, web_min: float,
         cs.append(Contour(prims, ["line"] * len(prims), True, None, [], gi, f"glyph {gi + 1}"))
     _centre(cs)
     gap_in = gap_u * u
-    return Local(cs, "library", f"stencil text \"{spec['text']}\", {fmt_in(height)} in capitals, stencil breaks "
-                                f"{fmt_in(round(gap_in * 1024) / 1024)} in")
+    return Local(
+        cs,
+        "library",
+        f'stencil text "{spec["text"]}", {fmt_in(height)} in capitals, stencil breaks '
+        f"{fmt_in(round(gap_in * 1024) / 1024)} in",
+    )
 
 
 def _min_height(s: str, bridge_min: float, spacing_in: float | None, web_min: float) -> float:
@@ -453,8 +515,9 @@ def _min_height(s: str, bridge_min: float, spacing_in: float | None, web_min: fl
     while h < 40:
         u = h / glyphs.CAP
         try:
-            glyphs.stencil_outlines(s, max(glyphs.GAP_UNITS, bridge_min / u),
-                                    spacing_in / u if spacing_in else max(1.0, web_min / u))
+            glyphs.stencil_outlines(
+                s, max(glyphs.GAP_UNITS, bridge_min / u), spacing_in / u if spacing_in else max(1.0, web_min / u)
+            )
             return math.ceil(h * 8) / 8
         except glyphs.GlyphError:
             h *= 1.1
@@ -476,8 +539,16 @@ _NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 _TOKEN = re.compile(r"[MmLlQqCcAaZzHhVvSsTt]|" + _NUMBER.pattern)
 
 
-def parse_path(d: str, *, what: str, canvas: bool, corrections: list[float], strict_arcs: bool,
-               full: bool = False, max_chars: int = MAX_PATH_CHARS) -> list[Sub]:
+def parse_path(
+    d: str,
+    *,
+    what: str,
+    canvas: bool,
+    corrections: list[float],
+    strict_arcs: bool,
+    full: bool = False,
+    max_chars: int = MAX_PATH_CHARS,
+) -> list[Sub]:
     """An SVG path as subpaths in its own units, y as written. The sketch takes M L Q C A Z
     (absolute or relative); `full` also takes H V S T, as imported files use them.
     canvas: coordinates must stay within the 0-100 canvas. strict_arcs: refuse arcs whose radius SVG
@@ -548,8 +619,9 @@ def parse_path(d: str, *, what: str, canvas: bool, corrections: list[float], str
                 pos = start
                 continue
             if cmd in "HhVvSsTt" and not full:
-                raise SourceError(f"{what}: {cmd} isn't one of the sketch's commands (M L Q C A Z); write it with "
-                                  "L, C or Q")
+                raise SourceError(
+                    f"{what}: {cmd} isn't one of the sketch's commands (M L Q C A Z); write it with L, C or Q"
+                )
         elif cmd is None:
             raise SourceError(f"{what}: the path must start with M")
         rel = cmd.islower()
@@ -613,7 +685,8 @@ def parse_path(d: str, *, what: str, canvas: bool, corrections: list[float], str
                             raise SourceError(
                                 f"{what}: an arc's radius is too small to reach its end point; SVG would enlarge it "
                                 f"by {arc.correction * 100:.1f}% (more than 1% is refused). Give the arc a radius "
-                                "of at least half the distance between its ends")
+                                "of at least half the distance between its ends"
+                            )
                     exact = arc_prim(arc.curve)
                     cur.append(exact if exact is not None else axis_ellipse(arc.curve))
             pos = q
@@ -625,6 +698,7 @@ def parse_path(d: str, *, what: str, canvas: bool, corrections: list[float], str
 
 def _flip(subs: list[Sub], height: float) -> list[Sub]:
     """y down (SVG, the sketch canvas) to y up."""
+
     def f(p: Point) -> Point:
         return (p[0], height - p[1])
 
@@ -722,15 +796,44 @@ def sketch(spec: dict[str, Any], size_in: dict[str, float], declared_closed: boo
     k = scale_for(box, size_in, None, "the sketch")
     cs, fallback = finish(subs, k, declared_closed=declared_closed, what="the sketch")
     w, h = (box[2] - box[0]) * k, (box[3] - box[1]) * k
-    local = Local(cs, "sketch", f"{fmt_in(round(w * 64) / 64)} x {fmt_in(round(h * 64) / 64)} in sketch, "
-                                f"{len(cs)} outline{'s' if len(cs) != 1 else ''}", fallback=fallback)
+    local = Local(
+        cs,
+        "sketch",
+        f"{fmt_in(round(w * 64) / 64)} x {fmt_in(round(h * 64) / 64)} in sketch, "
+        f"{len(cs)} outline{'s' if len(cs) != 1 else ''}",
+        fallback=fallback,
+    )
     if corrections:
-        local.notes.append(("info", f"{len(corrections)} sketch arc{'s' if len(corrections) > 1 else ''} had a "
-                                    f"radius too small for its ends; enlarged by up to "
-                                    f"{max(corrections) * 100:.2f}% as SVG does"))
+        local.notes.append(
+            (
+                "info",
+                f"{len(corrections)} sketch arc{'s' if len(corrections) > 1 else ''} had a "
+                f"radius too small for its ends; enlarged by up to "
+                f"{max(corrections) * 100:.2f}% as SVG does",
+            )
+        )
     return local
 
 
-__all__ = ["Contour", "Local", "Sub", "SourceError", "library", "text", "sketch", "finish", "scale_for", "subs_bbox",
-           "parse_path", "mark_corners", "start_tangent", "end_tangent", "fillet", "LIBRARY", "Nurbs", "Curve",
-           "CurveError", "check_nurbs"]
+__all__ = [
+    "Contour",
+    "Local",
+    "Sub",
+    "SourceError",
+    "library",
+    "text",
+    "sketch",
+    "finish",
+    "scale_for",
+    "subs_bbox",
+    "parse_path",
+    "mark_corners",
+    "start_tangent",
+    "end_tangent",
+    "fillet",
+    "LIBRARY",
+    "Nurbs",
+    "Curve",
+    "CurveError",
+    "check_nurbs",
+]

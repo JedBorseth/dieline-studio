@@ -56,8 +56,12 @@ def _distance(a: list[Segment], b: list[Segment]) -> tuple[float, Any]:
     pb = [_Piece(s, op) for s in b]
     for p in pa:
         for q in pb:
-            if p.box[0] - best[0] > q.box[2] or q.box[0] - best[0] > p.box[2] or \
-                    p.box[1] - best[0] > q.box[3] or q.box[1] - best[0] > p.box[3]:
+            if (
+                p.box[0] - best[0] > q.box[2]
+                or q.box[0] - best[0] > p.box[2]
+                or p.box[1] - best[0] > q.box[3]
+                or q.box[1] - best[0] > p.box[3]
+            ):
                 continue
             dist, pt, _ = _closest(p, q)
             if dist < best[0]:
@@ -89,8 +93,17 @@ def check_features(d: Dieline) -> list[CheckResult]:
     live = [b for b in feats if b.status == "ok"]
     for b in feats:
         if b.status == "stale":
-            out.append(CheckResult(f"feature_{b.id}", "stale", f"{b.name} is stale: {b.reason}. It isn't drawn and "
-                                   "blocks export until it's placed again or removed", "feature", None, b.id))
+            out.append(
+                CheckResult(
+                    f"feature_{b.id}",
+                    "stale",
+                    f"{b.name} is stale: {b.reason}. It isn't drawn and "
+                    "blocks export until it's placed again or removed",
+                    "feature",
+                    None,
+                    b.id,
+                )
+            )
     for b in live:
         for status, msg in b.notes:
             add(f"feature_{b.id}_note", status, msg, b, None)
@@ -107,9 +120,14 @@ def check_features(d: Dieline) -> list[CheckResult]:
         if near:
             g, s = min(near)
             used.add("clearance")
-            add(f"feature_{b.id}_{c.face}_{c.index}_clearance", "warn",
+            add(
+                f"feature_{b.id}_{c.face}_{c.index}_clearance",
+                "warn",
                 f"{_name(b, c)} is {fmt_in(_round(g))} in from {_side_name(f, s)} (clearance "
-                f"{fmt_in(clearance)} in, provisional)", b, flat)
+                f"{fmt_in(clearance)} in, provisional)",
+                b,
+                flat,
+            )
         # ---- handhole webs (body panels): to the score above, and to the scores either side
         if b.kind in ("handhole", "hand_flap") and f.kind == "body":
             used.add("carry_web")
@@ -117,20 +135,35 @@ def check_features(d: Dieline) -> list[CheckResult]:
             tops = _bounds(c.segs + c.extra.get("outer", []))
             web = f.height - _face_box(f, tops)[3]
             if top_kind != "score":
-                why = ("the open edge is up on an HSC tray" if use == "tray" else "its top is an open edge")
-                add(f"feature_{b.id}_{c.face}_{c.index}_carry", "info",
+                why = "the open edge is up on an HSC tray" if use == "tray" else "its top is an open edge"
+                add(
+                    f"feature_{b.id}_{c.face}_{c.index}_carry",
+                    "info",
                     f"{_name(b, c)} has no score above it ({why}); the carry web is {fmt_in(_round(web))} in to the "
-                    "edge", b, flat)
+                    "edge",
+                    b,
+                    flat,
+                )
             elif web < carry - TOL:
-                add(f"feature_{b.id}_{c.face}_{c.index}_carry", "warn",
+                add(
+                    f"feature_{b.id}_{c.face}_{c.index}_carry",
+                    "warn",
                     f"carry web above {_name(b, c)} is {fmt_in(_round(web))} in to {_side_name(f, 'top')}; under "
-                    f"max(1, 6 x CAL) = {fmt_in(_round(carry))} in (provisional)", b, flat)
+                    f"max(1, 6 x CAL) = {fmt_in(_round(carry))} in (provisional)",
+                    b,
+                    flat,
+                )
             used.add("side_web")
             for s in ("left", "right"):
                 if gaps[s] < side_web - TOL:
-                    add(f"feature_{b.id}_{c.face}_{c.index}_side_{s}", "warn",
+                    add(
+                        f"feature_{b.id}_{c.face}_{c.index}_side_{s}",
+                        "warn",
                         f"side web from {_name(b, c)} to {_side_name(f, s)} is {fmt_in(_round(gaps[s]))} in; under "
-                        f"max(1, 4 x CAL) = {fmt_in(_round(side_web))} in (provisional)", b, flat)
+                        f"max(1, 4 x CAL) = {fmt_in(_round(side_web))} in (provisional)",
+                        b,
+                        flat,
+                    )
             # ---- combined ligament: the uncut board above it, once other features are taken out
             x0, x1 = fb[0], fb[2]
             hole_top = _face_box(f, tops)[3]
@@ -150,15 +183,25 @@ def check_features(d: Dieline) -> list[CheckResult]:
             if blocking:
                 lig, b2, c2 = min(blocking, key=lambda t: t[0])
                 if lig < min(carry, web) - TOL:
-                    add(f"feature_{b.id}_{c.face}_{c.index}_ligament", "warn",
+                    add(
+                        f"feature_{b.id}_{c.face}_{c.index}_ligament",
+                        "warn",
                         f"only {fmt_in(_round(lig))} in of board between {_name(b, c)} and {_name(b2, c2)} above it "
-                        f"(combined ligament; the carry web needs {fmt_in(_round(carry))} in, provisional)", b, flat)
+                        f"(combined ligament; the carry web needs {fmt_in(_round(carry))} in, provisional)",
+                        b,
+                        flat,
+                    )
             # ---- flutes along the handhole's long side
             wide = (fb[2] - fb[0]) > (fb[3] - fb[1]) + TOL
             tall = (fb[3] - fb[1]) > (fb[2] - fb[0]) + TOL
             if (flute == "horizontal" and wide) or (flute == "vertical" and tall):
-                add(f"feature_{b.id}_{c.face}_{c.index}_flute", "warn",
-                    f"the flutes run along {_name(b, c)}'s long side, so the carry web is weak across them", b, flat)
+                add(
+                    f"feature_{b.id}_{c.face}_{c.index}_flute",
+                    "warn",
+                    f"the flutes run along {_name(b, c)}'s long side, so the carry web is weak across them",
+                    b,
+                    flat,
+                )
     # ---- the glue landing zone and overlap bands
     for b in live:
         for c in b.copies:
@@ -166,7 +209,7 @@ def check_features(d: Dieline) -> list[CheckResult]:
             if not segs:
                 continue
             through = b.kind != "score"
-            for fid in (c.faces or [c.face]):
+            for fid in c.faces or [c.face]:
                 f = fm.faces[fid]
                 for k in f.keepouts:
                     if k.kind == "glue_landing" and (through or k.side == "outside"):
@@ -178,42 +221,59 @@ def check_features(d: Dieline) -> list[CheckResult]:
                         x1 = max(bx[2] for bx in hit)
                         depth = min(x1, k.rect[2]) - max(x0, k.rect[0])
                         width = k.rect[2] - k.rect[0]
-                        add(f"feature_{b.id}_{fid}_{c.index}_glue", "warn",
+                        add(
+                            f"feature_{b.id}_{fid}_{c.index}_glue",
+                            "warn",
                             f"{_name(b, c)} enters the {fmt_in(_round(width))} in glue zone on {fid} by "
-                            f"{fmt_in(_round(depth))} in (the glue lug lands there, {k.side})", b, _bounds(segs))
+                            f"{fmt_in(_round(depth))} in (the glue lug lands there, {k.side})",
+                            b,
+                            _bounds(segs),
+                        )
                     elif k.kind == "overlap_band" and through and b.kind != "tear_strip":
                         fb = _face_box(f, _bounds(segs))
                         if not _overlap(fb, k.rect):
                             continue
                         opp = next((y if x == fid else x for x, y in opposite_pairs(fm) if fid in (x, y)), None)
-                        matched = opp is not None and any(fid2 == opp for b2 in live for c2 in b2.copies
-                                                          for fid2 in (c2.faces or [c2.face]))
+                        matched = opp is not None and any(
+                            fid2 == opp for b2 in live for c2 in b2.copies for fid2 in (c2.faces or [c2.face])
+                        )
                         if not matched:
-                            add(f"feature_{b.id}_{fid}_{c.index}_overlap", "warn",
+                            add(
+                                f"feature_{b.id}_{fid}_{c.index}_overlap",
+                                "warn",
                                 f"{_name(b, c)} is in the band {opp} covers when the box is closed, and {opp} has no "
-                                "matching cut-out", b, _bounds(segs))
+                                "matching cut-out",
+                                b,
+                                _bounds(segs),
+                            )
     # ---- features too close to each other (near misses)
     # Edge notches count against holes and each other: applying them only keeps 1/8 in on one edge,
     # and notches on two edges of a face (or a hole beside one) leave the same thin web.
     cutouts = holes + [(b, c) for b in live if b.kind == "notch" for c in b.copies]
     for i, (b, c) in enumerate(cutouts):
-        for b2, c2 in cutouts[i + 1:]:
+        for b2, c2 in cutouts[i + 1 :]:
             if c.face != c2.face:
                 continue
             dist, _ = _distance(c.outline + c.extra.get("outer", []), c2.outline + c2.extra.get("outer", []))
             if TOL < dist < clearance - TOL:
                 used.add("clearance")
-                add(f"feature_{b.id}_{b2.id}_{c.face}_{c.index}_{c2.index}_near", "warn",
+                add(
+                    f"feature_{b.id}_{b2.id}_{c.face}_{c.index}_{c2.index}_near",
+                    "warn",
                     f"{_name(b, c)} is {fmt_in(_round(dist))} in from {_name(b2, c2)} (clearance {fmt_in(clearance)} "
-                    "in, provisional)", b, _bounds(c.outline))
+                    "in, provisional)",
+                    b,
+                    _bounds(c.outline),
+                )
     # ---- perforations
     for b in live:
         if b.kind not in ("perforation", "tear_strip"):
             continue
         for c in b.copies:
             r = c.extra.get("route")
-            rule = next((op.rule for op in b.extra_ops if isinstance(op.rule, RuleSpec)
-                         and op.rule.kind == "perforation"), None)
+            rule = next(
+                (op.rule for op in b.extra_ops if isinstance(op.rule, RuleSpec) and op.rule.kind == "perforation"), None
+            )
             if rule is None:
                 continue
             stations = [s for s, _ in c.crossings]
@@ -221,14 +281,24 @@ def check_features(d: Dieline) -> list[CheckResult]:
                 pieces = perf_cuts(r.length, rule, stations)
                 landed = cuts_on_creases(pieces, stations)
                 if landed:
-                    add(f"feature_{b.id}_cut_on_crease", "warn",
+                    add(
+                        f"feature_{b.id}_cut_on_crease",
+                        "warn",
                         f"{b.name}: {len(landed)} of its cuts land on a crease it crosses (crossing: continuous); "
-                        "use tie_at_creases to keep the creases whole", b, _bounds(c.segs))
+                        "use tie_at_creases to keep the creases whole",
+                        b,
+                        _bounds(c.segs),
+                    )
             if cal >= 3 / 16 - 1e-9 and (rule.tie or PERF_TIE) < max(3 / 16, cal) - TOL:
-                add(f"feature_{b.id}_ties", "warn",
+                add(
+                    f"feature_{b.id}_ties",
+                    "warn",
                     f"{b.name}: ties of {fmt_in(_round(rule.tie or PERF_TIE))} in on {fmt_in(cal)} in board; cut as "
                     f"dashed cuts on the sample table, ties under {fmt_in(_round(max(3 / 16, cal)))} in let the "
-                    "blade overcut the bottom liner", b, _bounds(c.segs))
+                    "blade overcut the bottom liner",
+                    b,
+                    _bounds(c.segs),
+                )
     # ---- tear strips
     for b in live:
         if b.kind != "tear_strip":
@@ -237,37 +307,75 @@ def check_features(d: Dieline) -> list[CheckResult]:
         w = c.extra["width"]
         region = _bounds(c.segs)
         if w < 0.5 - TOL:
-            add(f"feature_{b.id}_width", "warn", f"{b.name} is {fmt_in(_round(w))} in wide; under 1/2 in a strip may "
-                "snap", b, region)
+            add(
+                f"feature_{b.id}_width",
+                "warn",
+                f"{b.name} is {fmt_in(_round(w))} in wide; under 1/2 in a strip may snap",
+                b,
+                region,
+            )
         tab = c.extra["tab_at"]
-        vertical = [h for h in fm.hinges.values() if h.parent.startswith("P") and h.child in ("P2", "P3", "P4",
-                                                                                              "glue_lug")]
+        vertical = [
+            h for h in fm.hinges.values() if h.parent.startswith("P") and h.child in ("P2", "P3", "P4", "glue_lug")
+        ]
         for h in vertical:
             dist = _point_line(tab, h.start, h.end)
             if dist < 0.5 - TOL:
-                add(f"feature_{b.id}_tab_score", "warn",
+                add(
+                    f"feature_{b.id}_tab_score",
+                    "warn",
                     f"{b.name}'s pull tab is {fmt_in(_round(dist))} in from the {h.parent}/{h.child} score; keep it "
-                    "1/2 in clear", b, region)
+                    "1/2 in clear",
+                    b,
+                    region,
+                )
                 break
         for fid in c.faces[:1]:
             f = fm.faces[fid]
             p = f.from_flat(tab)
             for k in f.keepouts:
-                if k.kind == "glue_landing" and k.rect[0] - TOL <= p[0] <= k.rect[2] + TOL \
-                        and k.rect[1] - TOL <= p[1] <= k.rect[3] + TOL:
-                    msg = ("the glue lug covers it on the outside, so it can't be reached" if closure == "outside"
-                           else "glue lands on it unless the glue pattern stops short of the strip")
-                    add(f"feature_{b.id}_tab_glue", "warn", f"{b.name}'s pull tab is in the glue zone on {fid}: {msg}",
-                        b, region)
+                if (
+                    k.kind == "glue_landing"
+                    and k.rect[0] - TOL <= p[0] <= k.rect[2] + TOL
+                    and k.rect[1] - TOL <= p[1] <= k.rect[3] + TOL
+                ):
+                    msg = (
+                        "the glue lug covers it on the outside, so it can't be reached"
+                        if closure == "outside"
+                        else "glue lands on it unless the glue pattern stops short of the strip"
+                    )
+                    add(
+                        f"feature_{b.id}_tab_glue",
+                        "warn",
+                        f"{b.name}'s pull tab is in the glue zone on {fid}: {msg}",
+                        b,
+                        region,
+                    )
             if fid == "glue_lug" and closure == "inside":
-                add(f"feature_{b.id}_tab_reach", "warn", f"{b.name}'s pull tab is on the glue lug, inside the box "
-                    "once it's glued: it can't be reached", b, region)
+                add(
+                    f"feature_{b.id}_tab_reach",
+                    "warn",
+                    f"{b.name}'s pull tab is on the glue lug, inside the box once it's glued: it can't be reached",
+                    b,
+                    region,
+                )
         if {"P1", "P4"} <= set(c.faces) and "glue_lug" not in c.faces:  # a body wrap, either way round
-            add(f"feature_{b.id}_joint", "warn", f"{b.name} stops at the glue joint; the lug will block the tear "
-                "there (glue_joint: cross carries it over the lug)", b, region)
+            add(
+                f"feature_{b.id}_joint",
+                "warn",
+                f"{b.name} stops at the glue joint; the lug will block the tear "
+                "there (glue_joint: cross carries it over the lug)",
+                b,
+                region,
+            )
         if c.extra["rails"] == "perf" and len(board_flute) == 2:
-            add(f"feature_{b.id}_doublewall", "warn", f"{b.name}: a plain perforation strip on double-wall "
-                f"({board_flute}) board may not tear cleanly", b, region)
+            add(
+                f"feature_{b.id}_doublewall",
+                "warn",
+                f"{b.name}: a plain perforation strip on double-wall ({board_flute}) board may not tear cleanly",
+                b,
+                region,
+            )
         r = c.extra["route"]
         runs_vertical = abs(r.pieces[0][1][0] - r.pieces[0][0][0]) < abs(r.pieces[0][1][1] - r.pieces[0][0][1])
         f0 = fm.faces[c.faces[0]]
@@ -278,8 +386,11 @@ def check_features(d: Dieline) -> list[CheckResult]:
     # ---- the read-back, and what's provisional
     placed = "; ".join(f"{b.name}: {b.words}" for b in live)
     if live:
-        out.append(CheckResult("features", "pass", f"{len(live)} feature{'s' if len(live) > 1 else ''} placed. "
-                               f"{placed}", "feature"))
+        out.append(
+            CheckResult(
+                "features", "pass", f"{len(live)} feature{'s' if len(live) > 1 else ''} placed. {placed}", "feature"
+            )
+        )
     used.add("clearance")
     if any(b.kind == "hand_flap" for b in live):
         used.add("hand_flap_join")
@@ -291,8 +402,14 @@ def check_features(d: Dieline) -> list[CheckResult]:
         used.add("notch_corner")
     listed = "; ".join(PROVISIONAL[k] for k in PROVISIONAL if k in used)
     if live:
-        out.append(CheckResult("feature_limits", "warn", "feature limits and defaults are provisional until the shop "
-                               f"or the die maker confirms them: {listed}", "calibration"))
+        out.append(
+            CheckResult(
+                "feature_limits",
+                "warn",
+                f"feature limits and defaults are provisional until the shop or the die maker confirms them: {listed}",
+                "calibration",
+            )
+        )
     return out
 
 

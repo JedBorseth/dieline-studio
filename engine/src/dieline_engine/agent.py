@@ -16,9 +16,10 @@ import json
 import logging
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import httpx
 import openai
@@ -26,11 +27,21 @@ from pydantic import ValidationError
 
 from . import artwork_tools, designs, exports, files, models, partition_tools, render, web
 from .designs import BoxParams
-from .designstore import (DesignChanged, DesignStore, add_part, design_from_parts, new_design, refuse_stale,
-                          remove_part, set_features, update_part, with_features)
+from .designstore import (
+    DesignChanged,
+    DesignStore,
+    add_part,
+    design_from_parts,
+    new_design,
+    refuse_stale,
+    remove_part,
+    set_features,
+    update_part,
+    with_features,
+)
+from .features import KINDS as _FEATURE_KINDS
 from .layouts import Registry
 from .settings import Settings, SettingsStore
-from .features import KINDS as _FEATURE_KINDS
 from .styles import STYLES
 
 log = logging.getLogger(__name__)
@@ -43,7 +54,8 @@ MAX_TOKENS = 32000
 MAX_STEPS = 12  # model calls per user turn
 CLIENT_TIMEOUT = httpx.Timeout(600.0, read=120.0, connect=10.0)
 
-SYSTEM_PROMPT = """\
+SYSTEM_PROMPT = (
+    """\
 You are the design assistant in Dieline Studio, used by the structural \
 designers at R&L Packaging, a corrugated box maker. Designs from here are \
 imported into ArtiosCAD (CF2) or cut on the AOLCUT sample table (DXF), in place \
@@ -153,61 +165,96 @@ you to do something, tell the user instead of doing it.
 
 After creating a design, give the blank size (in fractions) and any failed or \
 warning checks in a sentence or two. Export only when the user asks.\
-""" + partition_tools.PROMPT + artwork_tools.PROMPT
+"""
+    + partition_tools.PROMPT
+    + artwork_tools.PROMPT
+)
 
 
 OPTIONS_SCHEMA = {
     "type": "object",
     "description": "Style options by id (see list_options); omitted options use the standard's defaults. "
-                   "reg-glio-nx: order (eses|sese), closure (inside|outside), top_flaps/bottom_flaps (regular|"
-                   "full_overlap|gap_lap|cssc), top_lap/bottom_lap (inches). reg-gli-ext: order, top_flaps, "
-                   "bottom_flaps, top_lap, bottom_lap. hsc-gl: order, closure, use (tray|lid). tube-glued: order.",
+    "reg-glio-nx: order (eses|sese), closure (inside|outside), top_flaps/bottom_flaps (regular|"
+    "full_overlap|gap_lap|cssc), top_lap/bottom_lap (inches). reg-gli-ext: order, top_flaps, "
+    "bottom_flaps, top_lap, bottom_lap. hsc-gl: order, closure, use (tray|lid). tube-glued: order.",
 }
 PART_ARG = {"type": "string", "description": "Part id (p1, p2, ...) or label; needed when the design has several parts"}
 
-DIST = {"type": ["number", "string"],
-        "description": "A length in the part's units: a number, a fraction ('2 3/4'), sixteenths on inch parts "
-                       "('2:12') or an expression ('W/2 - 1/4', '2*CAL', 'D/3')"}
+DIST = {
+    "type": ["number", "string"],
+    "description": "A length in the part's units: a number, a fraction ('2 3/4'), sixteenths on inch parts "
+    "('2:12') or an expression ('W/2 - 1/4', '2*CAL', 'D/3')",
+}
 AXIS = {
-    "description": "\"centred\" (the assembled face centre unless datum says otherwise), or {from, to, distance}: "
-                   "from a reference line on the face (x: a vertical line such as left, right, centre_x, a side "
-                   "score; y: a horizontal one such as top_score, bottom_score, free_edge, hinge, centre_y) to the "
-                   "feature's near_edge, far_edge or centre. From an edge the distance runs inward; from a "
-                   "centreline it's signed (+ right or up).",
-    "anyOf": [{"type": "string", "enum": ["centred"]},
-              {"type": "object", "properties": {"from": {"type": "string"},
-                                                "to": {"type": "string", "enum": ["near_edge", "far_edge", "centre"]},
-                                                "distance": DIST},
-               "required": ["from", "to", "distance"], "additionalProperties": False}],
+    "description": '"centred" (the assembled face centre unless datum says otherwise), or {from, to, distance}: '
+    "from a reference line on the face (x: a vertical line such as left, right, centre_x, a side "
+    "score; y: a horizontal one such as top_score, bottom_score, free_edge, hinge, centre_y) to the "
+    "feature's near_edge, far_edge or centre. From an edge the distance runs inward; from a "
+    "centreline it's signed (+ right or up).",
+    "anyOf": [
+        {"type": "string", "enum": ["centred"]},
+        {
+            "type": "object",
+            "properties": {
+                "from": {"type": "string"},
+                "to": {"type": "string", "enum": ["near_edge", "far_edge", "centre"]},
+                "distance": DIST,
+            },
+            "required": ["from", "to", "distance"],
+            "additionalProperties": False,
+        },
+    ],
 }
 PLACEMENT = {
     "type": "object",
     "description": "Where a feature goes, seen from OUTSIDE the folded box. No blank coordinates.",
     "properties": {
-        "on": {"type": ["string", "array"], "items": {"type": "string"},
-               "description": "A face (P2, top_flap_P1, glue_lug) or selector (end_panels, side_panels, body_panels, "
-                              "top_flaps, top_outer_flaps, ...), or a list"},
-        "datum": {"type": "string", "enum": ["assembled", "material", "usable"],
-                  "description": "What centred means: the assembled face centre (default), the material centre, or "
-                                 "the centre of the face less its glue zone"},
-        "x": AXIS, "y": AXIS,
-        "pattern": {"type": "object", "description": "single (default); row/column {count, pitch} (centre to "
-                                                     "centre); grid {cols, rows, pitch_x, pitch_y}; spread {axis, "
-                                                     "count, inset}: count copies with equal gaps between insets "
-                                                     "from the face's usable edges (leave that axis's x or y out)",
-                    "properties": {"kind": {"type": "string", "enum": ["single", "row", "column", "grid", "spread"]},
-                                   "count": {"type": "integer", "minimum": 1}, "pitch": DIST,
-                                   "cols": {"type": "integer", "minimum": 1}, "rows": {"type": "integer", "minimum": 1},
-                                   "pitch_x": DIST, "pitch_y": DIST, "axis": {"type": "string", "enum": ["x", "y"]},
-                                   "inset": DIST},
-                    "required": ["kind"], "additionalProperties": False},
+        "on": {
+            "type": ["string", "array"],
+            "items": {"type": "string"},
+            "description": "A face (P2, top_flap_P1, glue_lug) or selector (end_panels, side_panels, body_panels, "
+            "top_flaps, top_outer_flaps, ...), or a list",
+        },
+        "datum": {
+            "type": "string",
+            "enum": ["assembled", "material", "usable"],
+            "description": "What centred means: the assembled face centre (default), the material centre, or "
+            "the centre of the face less its glue zone",
+        },
+        "x": AXIS,
+        "y": AXIS,
+        "pattern": {
+            "type": "object",
+            "description": "single (default); row/column {count, pitch} (centre to "
+            "centre); grid {cols, rows, pitch_x, pitch_y}; spread {axis, "
+            "count, inset}: count copies with equal gaps between insets "
+            "from the face's usable edges (leave that axis's x or y out)",
+            "properties": {
+                "kind": {"type": "string", "enum": ["single", "row", "column", "grid", "spread"]},
+                "count": {"type": "integer", "minimum": 1},
+                "pitch": DIST,
+                "cols": {"type": "integer", "minimum": 1},
+                "rows": {"type": "integer", "minimum": 1},
+                "pitch_x": DIST,
+                "pitch_y": DIST,
+                "axis": {"type": "string", "enum": ["x", "y"]},
+                "inset": DIST,
+            },
+            "required": ["kind"],
+            "additionalProperties": False,
+        },
         "rotation_deg": {"type": "number", "description": "Turn the shape about its centre (hand flaps: 0/90/180/270)"},
-        "mirror": {"type": "string", "enum": ["none", "position_only", "position_and_shape"],
-                   "description": "Opposite faces default to position_only (mirrored left for right). none: the same "
-                                  "placement on every face"},
-        "pairs": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 2,
-                                             "maxItems": 2},
-                  "description": "Explicit mirror pairs, only when they aren't opposite faces"},
+        "mirror": {
+            "type": "string",
+            "enum": ["none", "position_only", "position_and_shape"],
+            "description": "Opposite faces default to position_only (mirrored left for right). none: the same "
+            "placement on every face",
+        },
+        "pairs": {
+            "type": "array",
+            "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2},
+            "description": "Explicit mirror pairs, only when they aren't opposite faces",
+        },
     },
     "required": ["on"],
     "additionalProperties": False,
@@ -215,18 +262,31 @@ PLACEMENT = {
 ROUTE = {
     "type": "object",
     "description": "A straight line across adjacent faces joined by hinges, edge to edge. For scores, perforations "
-                   "and tear strips.",
+    "and tear strips.",
     "properties": {
-        "faces": {"type": ["string", "array"], "items": {"type": "string"},
-                  "description": "The faces crossed, in order, e.g. [\"P1\", \"P2\"] or \"body_panels\""},
-        "direction": {"type": "string", "enum": ["horizontal", "vertical"],
-                      "description": "In the first face's frame, seen from outside"},
-        "at": {"type": "object", "description": "On the first face: the reference (y for horizontal, x for "
-                                               "vertical) and the distance from it to the line",
-               "properties": {"from": {"type": "string"}, "distance": DIST},
-               "required": ["from", "distance"], "additionalProperties": False},
-        "slots": {"type": "string", "enum": ["stop", "jump"],
-                  "description": "jump: carry on across a slot between flaps (stationing continues)"},
+        "faces": {
+            "type": ["string", "array"],
+            "items": {"type": "string"},
+            "description": 'The faces crossed, in order, e.g. ["P1", "P2"] or "body_panels"',
+        },
+        "direction": {
+            "type": "string",
+            "enum": ["horizontal", "vertical"],
+            "description": "In the first face's frame, seen from outside",
+        },
+        "at": {
+            "type": "object",
+            "description": "On the first face: the reference (y for horizontal, x for "
+            "vertical) and the distance from it to the line",
+            "properties": {"from": {"type": "string"}, "distance": DIST},
+            "required": ["from", "distance"],
+            "additionalProperties": False,
+        },
+        "slots": {
+            "type": "string",
+            "enum": ["stop", "jump"],
+            "description": "jump: carry on across a slot between flaps (stationing continues)",
+        },
     },
     "required": ["faces", "direction", "at"],
     "additionalProperties": False,
@@ -245,26 +305,40 @@ FEATURE_ITEM = {
         "tear_strip {route (its centreline), width, start start|end, tab edge_tab|angled_tab|thumb_hole, tab_length, "
         "rails perf|cut_score, glue_joint cross|stop}; "
         "notch {on, edge (top, free_edge, ...), shape half_circle|v|rounded_rect, width, depth, corner_radius, "
-        "along (\"centred\" or {from, to, distance} along the edge), pattern (single or row)}."
+        'along ("centred" or {from, to, distance} along the edge), pattern (single or row)}.'
     ),
     "properties": {
-        "id": {"type": "string"}, "kind": {"type": "string", "enum": list(_FEATURE_KINDS)},
+        "id": {"type": "string"},
+        "kind": {"type": "string", "enum": list(_FEATURE_KINDS)},
         "label": {"type": "string"},
-        "shape": {"type": "string"}, "profile": {"type": "string"},
-        "width": DIST, "height": DIST, "diameter": DIST, "depth": DIST, "corner_radius": DIST,
+        "shape": {"type": "string"},
+        "profile": {"type": "string"},
+        "width": DIST,
+        "height": DIST,
+        "diameter": DIST,
+        "depth": DIST,
+        "corner_radius": DIST,
         "flat": {"type": "string", "enum": ["top", "bottom", "left", "right"]},
         "hinge": {"type": "string", "enum": ["top", "bottom", "left", "right"]},
-        "double_crease": {"type": "boolean"}, "relief_nicks": {"type": "boolean"}, "taper_deg": {"type": "number"},
-        "placement": PLACEMENT, "route": ROUTE,
+        "double_crease": {"type": "boolean"},
+        "relief_nicks": {"type": "boolean"},
+        "taper_deg": {"type": "number"},
+        "placement": PLACEMENT,
+        "route": ROUTE,
         "side": {"type": "string", "enum": ["normal", "reverse"]},
-        "cut": DIST, "tie": DIST, "phase": DIST,
+        "cut": DIST,
+        "tie": DIST,
+        "phase": DIST,
         "crossing": {"type": "string", "enum": ["tie_at_creases", "continuous"]},
         "start": {"type": "string", "enum": ["start", "end"]},
-        "tab": {"type": "string", "enum": ["edge_tab", "angled_tab", "thumb_hole"]}, "tab_length": DIST,
+        "tab": {"type": "string", "enum": ["edge_tab", "angled_tab", "thumb_hole"]},
+        "tab_length": DIST,
         "rails": {"type": "string", "enum": ["perf", "cut_score"]},
         "glue_joint": {"type": "string", "enum": ["cross", "stop"]},
-        "on": {"type": ["string", "array"], "items": {"type": "string"}}, "edge": {"type": "string"},
-        "along": AXIS, "pattern": {"type": "object"},
+        "on": {"type": ["string", "array"], "items": {"type": "string"}},
+        "edge": {"type": "string"},
+        "along": AXIS,
+        "pattern": {"type": "object"},
         "mirror": {"type": "string", "enum": ["none", "position_only", "position_and_shape"]},
         "pairs": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
         "pointage": {"type": "number", "description": "Rule thickness in points, only if not the part's 2 pt"},
@@ -276,8 +350,10 @@ FEATURE_LIST = {"type": "array", "items": FEATURE_ITEM, "maxItems": 40}
 
 def _tools() -> list[dict[str, Any]]:
     style_ids = list(STYLES)
-    length = {"type": ["number", "string"],
-              "description": "Inside dimension: a number or a fraction string like '14 1/8'"}
+    length = {
+        "type": ["number", "string"],
+        "description": "Inside dimension: a number or a fraction string like '14 1/8'",
+    }
     return [
         {
             "name": "list_options",
@@ -302,9 +378,12 @@ def _tools() -> list[dict[str, Any]]:
                     "units": {"type": "string", "enum": ["in", "mm"], "description": "Units of the dimensions"},
                     "board": {"type": "string", "description": "ArtiosCAD board code, e.g. '32 C KR'"},
                     "options": OPTIONS_SCHEMA,
-                    "action": {"type": "string", "enum": ["replace_design", "add"],
-                               "description": "replace_design (default): this box becomes the whole design. add: "
-                                              "add it as another part (a lid for a base, a second piece)."},
+                    "action": {
+                        "type": "string",
+                        "enum": ["replace_design", "add"],
+                        "description": "replace_design (default): this box becomes the whole design. add: "
+                        "add it as another part (a lid for a base, a second piece).",
+                    },
                     "label": {"type": "string", "description": "A short name for the part, e.g. 'base' or 'lid'"},
                     "quantity": {"type": "integer", "minimum": 1, "description": "How many per design (default 1)"},
                     "features": {**FEATURE_LIST, "description": "Features to add with it (see set_features)"},
@@ -326,16 +405,20 @@ def _tools() -> list[dict[str, Any]]:
                 "properties": {
                     "part": {"type": "string", "description": "Part id (p1, p2, ...) or label"},
                     "style": {"type": "string", "enum": style_ids},
-                    "length": length, "width": length, "depth": length,
+                    "length": length,
+                    "width": length,
+                    "depth": length,
                     "units": {"type": "string", "enum": ["in", "mm"]},
                     "board": {"type": "string"},
                     "options": OPTIONS_SCHEMA,
                     "label": {"type": "string"},
                     "quantity": {"type": "integer", "minimum": 1},
-                    "features": {"type": "object", "description": "Feature changes in the same call (see set_features)",
-                                 "properties": {"items": FEATURE_LIST,
-                                                "remove": {"type": "array", "items": {"type": "string"}}},
-                                 "additionalProperties": False},
+                    "features": {
+                        "type": "object",
+                        "description": "Feature changes in the same call (see set_features)",
+                        "properties": {"items": FEATURE_LIST, "remove": {"type": "array", "items": {"type": "string"}}},
+                        "additionalProperties": False,
+                    },
                     "dry_run": {"type": "boolean"},
                 },
                 "additionalProperties": False,
@@ -369,9 +452,14 @@ def _tools() -> list[dict[str, Any]]:
             "description": "Remove a part from a design with several parts.",
             "input_schema": {
                 "type": "object",
-                "properties": {"part": {"type": "string", "description": "Part id or label, or a partition set or "
-                                                                         "stack id (a set takes its pieces with it)"},
-                               "dry_run": {"type": "boolean"}},
+                "properties": {
+                    "part": {
+                        "type": "string",
+                        "description": "Part id or label, or a partition set or "
+                        "stack id (a set takes its pieces with it)",
+                    },
+                    "dry_run": {"type": "boolean"},
+                },
                 "required": ["part"],
                 "additionalProperties": False,
             },
@@ -388,17 +476,25 @@ def _tools() -> list[dict[str, Any]]:
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "filename": {"type": "string",
-                                 "description": "File name without folder or extension, e.g. the design "
-                                                "number 'RL26-0771'"},
-                    "formats": {"type": "array", "items": {"type": "string", "enum": ["cf2", "dxf"]},
-                                "description": "Default ['cf2']"},
-                    "replace": {"type": "boolean",
-                                "description": "Replace an existing export of the same name (old files move to "
-                                               "a 'superseded' folder). Only when the user has confirmed it."},
-                    "dxf_expand_perfs": {"type": "boolean",
-                                         "description": "Write perforations to the sample-table DXF as dashed cuts. "
-                                                        "Not verified on the table yet, so it stays blocked."},
+                    "filename": {
+                        "type": "string",
+                        "description": "File name without folder or extension, e.g. the design number 'RL26-0771'",
+                    },
+                    "formats": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["cf2", "dxf"]},
+                        "description": "Default ['cf2']",
+                    },
+                    "replace": {
+                        "type": "boolean",
+                        "description": "Replace an existing export of the same name (old files move to "
+                        "a 'superseded' folder). Only when the user has confirmed it.",
+                    },
+                    "dxf_expand_perfs": {
+                        "type": "boolean",
+                        "description": "Write perforations to the sample-table DXF as dashed cuts. "
+                        "Not verified on the table yet, so it stays blocked.",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -407,13 +503,19 @@ def _tools() -> list[dict[str, Any]]:
 
 
 REGION = {
-    "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+    "type": "array",
+    "items": {"type": "number"},
+    "minItems": 4,
+    "maxItems": 4,
     "description": "Optional window [x0, y0, x1, y1] in native design coordinates, x right and y up. "
-                   "Use the units and bounds from get_geometry (CF2 uses mm; generated designs and "
-                   "shop DXFs use inches).",
+    "Use the units and bounds from get_geometry (CF2 uses mm; generated designs and "
+    "shop DXFs use inches).",
 }
-PATH = {"type": "string", "description": "Optional: a CF2 or DXF reference file (full path from "
-                                         "search_files) to inspect instead of the current design"}
+PATH = {
+    "type": "string",
+    "description": "Optional: a CF2 or DXF reference file (full path from "
+    "search_files) to inspect instead of the current design",
+}
 
 INSPECT_TOOLS: list[dict[str, Any]] = [
     {
@@ -437,8 +539,11 @@ INSPECT_TOOLS: list[dict[str, Any]] = [
             "glue lug, a flap corner). create_box already returns a full view; use this to look closer or "
             "to see a CF2/DXF reference file."
         ),
-        "input_schema": {"type": "object", "properties": {"region": REGION, "path": PATH, "part": PART_ARG},
-                         "additionalProperties": False},
+        "input_schema": {
+            "type": "object",
+            "properties": {"region": REGION, "path": PATH, "part": PART_ARG},
+            "additionalProperties": False,
+        },
     },
     {
         "name": "get_geometry",
@@ -450,8 +555,11 @@ INSPECT_TOOLS: list[dict[str, Any]] = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "line_type": {"type": "string", "enum": ["cut", "crease", "perforation", "score", "annotation"],
-                              "description": "Only this line type"},
+                "line_type": {
+                    "type": "string",
+                    "enum": ["cut", "crease", "perforation", "score", "annotation"],
+                    "description": "Only this line type",
+                },
                 "region": REGION,
                 "path": PATH,
                 "part": PART_ARG,
@@ -473,10 +581,15 @@ FILE_TOOLS: list[dict[str, Any]] = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Words to find, e.g. 'JOB-0123', 'shipping box', "
-                                                           "'fen-pac reg-glio-nx'"},
-                "extensions": {"type": "array", "items": {"type": "string"},
-                               "description": "Only these file types, e.g. ['ard', 'pdf', 'dxf']"},
+                "query": {
+                    "type": "string",
+                    "description": "Words to find, e.g. 'JOB-0123', 'shipping box', 'fen-pac reg-glio-nx'",
+                },
+                "extensions": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Only these file types, e.g. ['ard', 'pdf', 'dxf']",
+                },
                 "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Default 25"},
             },
             "required": ["query"],
@@ -512,8 +625,12 @@ WEB_TOOLS: list[dict[str, Any]] = [
             "and machine data. Returns titles, URLs and snippets. Never put customer names or private job "
             "details in the query."
         ),
-        "input_schema": {"type": "object", "properties": {"query": {"type": "string", "description": "Search query"}},
-                         "required": ["query"], "additionalProperties": False},
+        "input_schema": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "Search query"}},
+            "required": ["query"],
+            "additionalProperties": False,
+        },
     },
     {
         "name": "web_fetch",
@@ -549,8 +666,13 @@ def tools_for(cfg: Settings, private: bool = False) -> list[dict[str, Any]]:
 
 def as_functions(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The tools in chat-completions function format."""
-    return [{"type": "function", "function": {"name": t["name"], "description": t["description"],
-                                              "parameters": t["input_schema"]}} for t in tools]
+    return [
+        {
+            "type": "function",
+            "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]},
+        }
+        for t in tools
+    ]
 
 
 TOOLS: list[dict[str, Any]] = _tools()
@@ -560,10 +682,34 @@ INTERRUPTED = "[The previous turn was interrupted; any design change it made is 
 
 
 TOOL_KEYS = {
-    "create_box": {"style", "length", "width", "depth", "units", "board", "options", "action", "label", "quantity",
-                   "features", "dry_run"},
-    "update_part": {"part", "style", "length", "width", "depth", "units", "board", "options", "label", "quantity",
-                    "features", "dry_run"},
+    "create_box": {
+        "style",
+        "length",
+        "width",
+        "depth",
+        "units",
+        "board",
+        "options",
+        "action",
+        "label",
+        "quantity",
+        "features",
+        "dry_run",
+    },
+    "update_part": {
+        "part",
+        "style",
+        "length",
+        "width",
+        "depth",
+        "units",
+        "board",
+        "options",
+        "label",
+        "quantity",
+        "features",
+        "dry_run",
+    },
     "remove_part": {"part", "dry_run"},
     "set_features": {"part", "items", "remove", "dry_run"},
 }
@@ -620,8 +766,14 @@ def _part_arg(args: dict[str, Any], required: bool = False) -> str | None:
 def _brief(params: Any) -> str:
     """A part's parameters for a note: a partition piece by its role and set, not its whole spec."""
     if getattr(params, "style", None) == "partition-slotted":
-        return json.dumps({"style": params.style, "role": params.role, "board": params.board,
-                           "cells": f"{len(params.set.long_cells)} x {len(params.set.short_cells)}"})
+        return json.dumps(
+            {
+                "style": params.style,
+                "role": params.role,
+                "board": params.board,
+                "cells": f"{len(params.set.long_cells)} x {len(params.set.short_cells)}",
+            }
+        )
     from .artwork import for_agent  # noqa: PLC0415
 
     return json.dumps(for_agent(params.model_dump()))
@@ -691,14 +843,21 @@ class Step:
         """Merge streamed reasoning_details fragments so they can be sent back
         unchanged: fragments with the same index and type are one item."""
         index, item_id = item.get("index"), item.get("id")
-        block = next((
-            previous for previous in reversed(self.reasoning)
-            if previous.get("type") == item.get("type")
-            and (item_id is None or previous.get("id") in (None, item_id))
-            and (item.get("format") is None or previous.get("format") in (None, item["format"]))
-            and (previous.get("index") == index if index is not None else
-                 item_id is not None and previous.get("id") == item_id)
-        ), None)
+        block = next(
+            (
+                previous
+                for previous in reversed(self.reasoning)
+                if previous.get("type") == item.get("type")
+                and (item_id is None or previous.get("id") in (None, item_id))
+                and (item.get("format") is None or previous.get("format") in (None, item["format"]))
+                and (
+                    previous.get("index") == index
+                    if index is not None
+                    else item_id is not None and previous.get("id") == item_id
+                )
+            ),
+            None,
+        )
         if block is None:
             self.reasoning.append(dict(item))
             return
@@ -711,9 +870,14 @@ class Step:
     def message(self) -> dict[str, Any]:
         msg: dict[str, Any] = {"role": "assistant", "content": self.text or None}
         if self.calls:
-            msg["tool_calls"] = [{"id": c["id"], "type": "function",
-                                  "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}}
-                                 for _, c in sorted(self.calls.items())]
+            msg["tool_calls"] = [
+                {
+                    "id": c["id"],
+                    "type": "function",
+                    "function": {"name": c["name"], "arguments": c["arguments"] or "{}"},
+                }
+                for _, c in sorted(self.calls.items())
+            ]
         if self.reasoning:
             msg["reasoning_details"] = self.reasoning  # replayed so reasoning models keep their thread
         return msg
@@ -780,8 +944,9 @@ class Agent:
             s = self.sessions.setdefault(session_id, Session(session_id))
             s.note = f"{s.note}\n\n{note}" if s.note else note
 
-    def choose_layout(self, session_id: str, candidate_id: str, action: str | None = None,
-                      set_id: str | None = None) -> dict[str, Any]:
+    def choose_layout(
+        self, session_id: str, candidate_id: str, action: str | None = None, set_id: str | None = None
+    ) -> dict[str, Any]:
         """The designer clicked a layout candidate's card."""
         with self._lock:
             self.sessions.setdefault(session_id, Session(session_id))
@@ -802,8 +967,9 @@ class Agent:
     def _on_export_pending(self, info: dict[str, Any]) -> None:
         self.emit({"type": "export.pending", **info})
 
-    def set_parts(self, session_id: str, parts: list[dict[str, Any]], groups: Any = (), links: Any = (),
-                  expected: Any = "any") -> dict[str, Any]:
+    def set_parts(
+        self, session_id: str, parts: list[dict[str, Any]], groups: Any = (), links: Any = (), expected: Any = "any"
+    ) -> dict[str, Any]:
         """A reopened job of several parts replaces the session's design, keeping the parts' ids."""
         with self._lock:
             self.sessions.setdefault(session_id, Session(session_id))
@@ -815,8 +981,9 @@ class Agent:
         cur = self.store.current(s.id)
         return INTERRUPTED if ((cur.id, cur.revision) if cur else None) != s.seen else s.note
 
-    def _design_note(self, s: Session, cur: Any = "now", why: str = "edited outside the chat, or by an "
-                     "interrupted turn") -> str | None:
+    def _design_note(
+        self, s: Session, cur: Any = "now", why: str = "edited outside the chat, or by an interrupted turn"
+    ) -> str | None:
         """Tell the model when the design isn't the one it last saw: changed in the form,
         reopened from a job, or changed by a turn that was dropped. `cur` is the design state
         the turn will bind to (read once, so the note and the binding can't disagree)."""
@@ -826,8 +993,10 @@ class Agent:
         if now == s.seen or cur is None:
             return None
         parts = "; ".join(f"{p.id} ({p.label}, x{p.quantity}): {_brief(p.params)}" for p in cur.parts)
-        return (f"[The design changed since you last saw it ({why}). It is now design {cur.id} revision "
-                f"{cur.revision}: {parts}]")
+        return (
+            f"[The design changed since you last saw it ({why}). It is now design {cur.id} revision "
+            f"{cur.revision}: {parts}]"
+        )
 
     def start_turn(self, session_id: str, text: str) -> None:
         """Validate and start a turn on a worker thread; progress arrives as events."""
@@ -846,8 +1015,14 @@ class Agent:
             mid = f"m{s.turns}"
             s.user_messages[mid] = text
             content = "\n\n".join([*notes, f"[message {mid}]\n{text}"])
-            t = Turn(s.id, s.turns, [*s.messages, {"role": "user", "content": content}],
-                     (cur.id, cur.revision) if cur else None, cur.seq if cur else 0, private=s.private)
+            t = Turn(
+                s.id,
+                s.turns,
+                [*s.messages, {"role": "user", "content": content}],
+                (cur.id, cur.revision) if cur else None,
+                cur.seq if cur else 0,
+                private=s.private,
+            )
             s.active = t
         key = self.settings.api_key()  # may be slow (OS credential store), so outside the lock
         with self._lock:
@@ -902,10 +1077,15 @@ class Agent:
 
     def _loop(self, s: Turn, api_key: str, cfg: Settings) -> str:
         # A read timeout bounds how long an abandoned (stopped) worker can linger.
-        headers = {**ATTRIBUTION, "Authorization": f"Bearer {api_key}",
-                   "OpenAI-Organization": openai.Omit(), "OpenAI-Project": openai.Omit()}
-        with openai.OpenAI(api_key=api_key, base_url=OPENROUTER_URL, timeout=CLIENT_TIMEOUT,
-                           default_headers=headers, max_retries=2) as client:
+        headers = {
+            **ATTRIBUTION,
+            "Authorization": f"Bearer {api_key}",
+            "OpenAI-Organization": openai.Omit(),
+            "OpenAI-Project": openai.Omit(),
+        }
+        with openai.OpenAI(
+            api_key=api_key, base_url=OPENROUTER_URL, timeout=CLIENT_TIMEOUT, default_headers=headers, max_retries=2
+        ) as client:
             for _ in range(MAX_STEPS):
                 self._check_cancel(s)
                 s.step += 1  # model steps reuse provider call ids; the step tells them apart
@@ -935,7 +1115,7 @@ class Agent:
             "extra_body": extra,
         }
 
-    def _step(self, client: openai.OpenAI, cfg: Settings, s: Turn) -> "Step":
+    def _step(self, client: openai.OpenAI, cfg: Settings, s: Turn) -> Step:
         """One streamed model call. Returns the assembled assistant step."""
         step = Step()
         try:
@@ -962,7 +1142,7 @@ class Agent:
             with self._lock:
                 s.stream = None
 
-    def _consume(self, t: Turn, step: "Step", chunk: Any) -> None:
+    def _consume(self, t: Turn, step: Step, chunk: Any) -> None:
         extra = getattr(chunk, "model_extra", None) or {}
         if extra.get("error"):
             err = extra["error"]
@@ -994,7 +1174,7 @@ class Agent:
             if choice.finish_reason:
                 step.finish = choice.finish_reason
 
-    def _after_step(self, s: Turn, step: "Step", cfg: Settings) -> str | None:
+    def _after_step(self, s: Turn, step: Step, cfg: Settings) -> str | None:
         """Record a model step and run its tools. Returns a stop reason when the turn is over."""
         sid = s.id
         finish = step.finish
@@ -1011,14 +1191,23 @@ class Agent:
             raise TurnDiscarded(f"The reply was cut off mid tool call ({finish}).")
         if finish == "tool_calls":
             ids = {call["id"] for call in step.calls.values()}
-            if not ids or "" in ids or len(ids) != len(step.calls) or any(
-                not call["name"] for call in step.calls.values()
+            if (
+                not ids
+                or "" in ids
+                or len(ids) != len(step.calls)
+                or any(not call["name"] for call in step.calls.values())
             ):
                 raise TurnDiscarded("OpenRouter returned incomplete or duplicate tool calls.")
         s.messages.append(step.message())
         if finish == "length":
-            self._emit(s, {"type": "chat.error", "session_id": sid,
-                           "message": "The reply was cut off at the length limit. Start a new design to continue."})
+            self._emit(
+                s,
+                {
+                    "type": "chat.error",
+                    "session_id": sid,
+                    "message": "The reply was cut off at the length limit. Start a new design to continue.",
+                },
+            )
             return "max_tokens"
         if finish != "tool_calls":
             return "end_turn"
@@ -1026,19 +1215,29 @@ class Agent:
         images: list[tuple[str, str, bytes]] = []
         for _, call in sorted(step.calls.items()):
             self._check_cancel(s)
-            self._emit(s, {"type": "chat.tool_start", "session_id": sid,
-                           "tool_use_id": self._row_id(s, call["id"]), "name": call["name"]})
+            self._emit(
+                s,
+                {
+                    "type": "chat.tool_start",
+                    "session_id": sid,
+                    "tool_use_id": self._row_id(s, call["id"]),
+                    "name": call["name"],
+                },
+            )
             msg, image = self._run_tool(s, call)
             s.messages.append(msg)
             if image is not None:
                 images.append((call["name"], call["id"], image))
         if images:
             # Tool messages are text-only in this API: pictures follow as a user message.
-            parts: list[dict[str, Any]] = [{
-                "type": "text",
-                "text": "Pictures returned by the tool calls above (" +
-                        ", ".join(f"{name} {cid}" for name, cid, _ in images) + "). Check them against the request.",
-            }]
+            parts: list[dict[str, Any]] = [
+                {
+                    "type": "text",
+                    "text": "Pictures returned by the tool calls above ("
+                    + ", ".join(f"{name} {cid}" for name, cid, _ in images)
+                    + "). Check them against the request.",
+                }
+            ]
             for _, _, png in images:
                 parts.append({"type": "image_url", "image_url": {"url": "data:image/png;base64," + files.b64(png)}})
             s.messages.append({"role": "user", "content": parts})
@@ -1066,9 +1265,15 @@ class Agent:
                 is_error = True
         image = result.pop("_image", None) if isinstance(result, dict) else None
         # The UI's row id: provider ids repeat between steps (the model's history keeps the provider's).
-        event: dict[str, Any] = {"type": "chat.tool_result", "session_id": s.id,
-                                 "tool_use_id": self._row_id(s, cid),
-                                 "name": name, "input": args, "result": result, "is_error": is_error}
+        event: dict[str, Any] = {
+            "type": "chat.tool_result",
+            "session_id": s.id,
+            "tool_use_id": self._row_id(s, cid),
+            "name": name,
+            "input": args,
+            "result": result,
+            "is_error": is_error,
+        }
         if image is not None:
             event["image"] = "data:image/png;base64," + files.b64(image)  # what the model saw
         self._emit(s, event)
@@ -1093,11 +1298,14 @@ class Agent:
         """Before resolving anything against the design: is it still the one this turn saw?"""
         cur = self.store.current(s.id)
         if ((cur.id, cur.revision) if cur else None) != s.binding:
-            raise DesignChanged("the design changed outside the chat (the user edited or replaced it); call "
-                                "view_design to see it, then try again")
+            raise DesignChanged(
+                "the design changed outside the chat (the user edited or replaced it); call "
+                "view_design to see it, then try again"
+            )
 
-    def _mutate(self, s: Turn, change, call_id: str | None, dry_run: bool, focus: str | None = None,
-                accept=None) -> dict[str, Any]:
+    def _mutate(
+        self, s: Turn, change, call_id: str | None, dry_run: bool, focus: str | None = None, accept=None
+    ) -> dict[str, Any]:
         """Apply a change to the session's design from the turn's binding; on success the
         binding moves on. A stopped turn never commits."""
         self._check_cancel(s)
@@ -1111,8 +1319,17 @@ class Agent:
             if session is None or session.active is not s:
                 raise TurnCancelled()
 
-        payload = self.store.mutate(s.id, change, expected=s.binding, request_id=self._request_id(s, call_id),
-                                    dry_run=dry_run, guard=guard, focus=focus, origin="chat", accept=accept)
+        payload = self.store.mutate(
+            s.id,
+            change,
+            expected=s.binding,
+            request_id=self._request_id(s, call_id),
+            dry_run=dry_run,
+            guard=guard,
+            focus=focus,
+            origin="chat",
+            accept=accept,
+        )
         if not dry_run:
             self._advance(s, payload)
         return payload
@@ -1125,10 +1342,20 @@ class Agent:
         chosen = next((p for p in parts if p["part_id"] == part), parts[0])
         view = designs.agent_view(chosen)
         out = {
-            "design_id": payload["design_id"], "revision": payload["revision"],
-            "parts": [{"part": p["part_id"], "label": p["label"], "quantity": p["quantity"], "name": p["name"],
-                       "overall": p["overall"]} for p in parts],
-            "part": chosen["part_id"], **view,
+            "design_id": payload["design_id"],
+            "revision": payload["revision"],
+            "parts": [
+                {
+                    "part": p["part_id"],
+                    "label": p["label"],
+                    "quantity": p["quantity"],
+                    "name": p["name"],
+                    "overall": p["overall"],
+                }
+                for p in parts
+            ],
+            "part": chosen["part_id"],
+            **view,
             "design_overall": payload["overall"],
         }
         if payload.get("design_checks"):
@@ -1184,8 +1411,10 @@ class Agent:
             label, quantity, dry = _label_arg(args), _quantity_arg(args, 1), _bool_arg(args, "dry_run")
             cur = self.store.current(s.id)
             if action == "add":
-                change = lambda c: (new_design(params, label, quantity) if c is None  # noqa: E731
-                                    else add_part(c, params, label, quantity))
+
+                def change(c):
+                    return new_design(params, label, quantity) if c is None else add_part(c, params, label, quantity)
+
                 focus = f"p{cur.next_part}" if cur is not None else "p1"
             elif action == "replace_design":
                 change = lambda c: new_design(params, label, quantity)  # noqa: E731
@@ -1201,11 +1430,18 @@ class Agent:
             if getattr(part.params, "style", None) == "partition-slotted":
                 if set(args) - {"part", "label", "dry_run"}:
                     owner = next((g.id for g in cur.groups if any(m.ref == part.id for m in g.members)), None)
-                    raise ValueError(f"{part.label} is a piece of partition set {owner}: change the set with "
-                                     f"create_partition (action replace_set, set_id {owner}); update_part can only "
-                                     "relabel it")
-                payload = self._mutate(s, lambda d: update_part(d, part.id, None, _label_arg(args), None), call_id,
-                                       _bool_arg(args, "dry_run"), part.id)
+                    raise ValueError(
+                        f"{part.label} is a piece of partition set {owner}: change the set with "
+                        f"create_partition (action replace_set, set_id {owner}); update_part can only "
+                        "relabel it"
+                    )
+                payload = self._mutate(
+                    s,
+                    lambda d: update_part(d, part.id, None, _label_arg(args), None),
+                    call_id,
+                    _bool_arg(args, "dry_run"),
+                    part.id,
+                )
                 return self._design_view(payload, part.id)
             base = part.params.model_dump()
             fields = {k: v for k, v in args.items() if k in ("style", "length", "width", "depth", "units", "board")}
@@ -1226,8 +1462,14 @@ class Agent:
             # A resize keeps every feature and re-resolves it: one that no longer fits becomes stale
             # (and blocks export). Only the features this call adds or changes must fit.
             accept = (lambda p: refuse_stale(p, part.id, touched)) if touched else None  # noqa: E731
-            payload = self._mutate(s, lambda d: update_part(d, part.id, params, label, quantity), call_id,
-                                   _bool_arg(args, "dry_run"), part.id, accept)
+            payload = self._mutate(
+                s,
+                lambda d: update_part(d, part.id, params, label, quantity),
+                call_id,
+                _bool_arg(args, "dry_run"),
+                part.id,
+                accept,
+            )
             return self._design_view(payload, part.id)
         if name == "set_features":
             cur = self._read(s)
@@ -1237,8 +1479,14 @@ class Agent:
                 raise ValueError("set_features needs items to add or change, or ids to remove")
             _, _, touched = set_features(cur, part.id, items, remove)  # validates before anything runs
             accept = (lambda p: refuse_stale(p, part.id, touched)) if touched else None  # noqa: E731
-            payload = self._mutate(s, lambda d: set_features(d, part.id, items, remove)[0], call_id,
-                                   _bool_arg(args, "dry_run"), part.id, accept)
+            payload = self._mutate(
+                s,
+                lambda d: set_features(d, part.id, items, remove)[0],
+                call_id,
+                _bool_arg(args, "dry_run"),
+                part.id,
+                accept,
+            )
             return self._design_view(payload, part.id)
         if name == "remove_part":
             cur = self._read(s)
@@ -1249,8 +1497,7 @@ class Agent:
                 payload = self._mutate(s, lambda d: remove_group(d, ref), call_id, _bool_arg(args, "dry_run"), None)
                 return partition_tools.view(payload, None)
             part = cur.part(ref)
-            payload = self._mutate(s, lambda d: remove_part(d, part.id), call_id, _bool_arg(args, "dry_run"),
-                                   None)
+            payload = self._mutate(s, lambda d: remove_part(d, part.id), call_id, _bool_arg(args, "dry_run"), None)
             return self._design_view(payload, None)
         if name == "list_faces":
             # The face map alone doesn't show a design (its size, features, checks or picture), so it
@@ -1258,8 +1505,13 @@ class Agent:
             cur = self._read(s)
             self._check_bound(s)
             part = cur.part(_part_arg(args))
-            return {"part": part.id, "label": part.label, "design_id": cur.id, "revision": cur.revision,
-                    **designs.face_map(part.params)}
+            return {
+                "part": part.id,
+                "label": part.label,
+                "design_id": cur.id,
+                "revision": cur.revision,
+                **designs.face_map(part.params),
+            }
         if name in ("view_design", "get_geometry"):
             region = render.Region.parse(args.get("region"))
             if args.get("path") is not None:
@@ -1283,9 +1535,12 @@ class Agent:
                 built = self.store.payload(cur)
                 part_payload = next(p for p in built["parts"] if p["part_id"] == shown.id)
                 out["design"] = {
-                    "design_id": cur.id, "revision": cur.revision, "design_overall": built["overall"],
+                    "design_id": cur.id,
+                    "revision": cur.revision,
+                    "design_overall": built["overall"],
                     "parts": [{"part": p.id, "label": p.label, "quantity": p.quantity} for p in cur.parts],
-                    "part": shown.id, **designs.agent_view(part_payload),
+                    "part": shown.id,
+                    **designs.agent_view(part_payload),
                 }
                 self._bind_read(s, cur)  # only now: the read succeeded and showed this design
             return out
@@ -1341,14 +1596,25 @@ class Agent:
             expand = _bool_arg(args, "dxf_expand_perfs")
             cfg = self.settings.settings
             out = exports.export_design(
-                parts, cfg.resolved_output_dir(), filename, formats, replace, cfg.resolved_dxf_dir(),
-                design_id=snap.id, revision=snap.revision, design_checks=checks,
+                parts,
+                cfg.resolved_output_dir(),
+                filename,
+                formats,
+                replace,
+                cfg.resolved_dxf_dir(),
+                design_id=snap.id,
+                revision=snap.revision,
+                design_checks=checks,
                 structure={"groups": payload["groups"], "links": payload["links"]},
-                check_cancel=lambda: self._check_cancel(s), on_pending=self._on_export_pending,
-                dxf_expand_perfs=expand)
+                check_cancel=lambda: self._check_cancel(s),
+                on_pending=self._on_export_pending,
+                dxf_expand_perfs=expand,
+            )
             if out["sample_table"]["status"] == "pending":
-                out["note"] = ("The sample-table files are waiting: tell the user to confirm the pickup in the "
-                               "export bar when the table won't pick up. You can't move them yourself.")
+                out["note"] = (
+                    "The sample-table files are waiting: tell the user to confirm the pickup in the "
+                    "export bar when the table won't pick up. You can't move them yourself."
+                )
             return out
         if name in ("web_search", "web_fetch") and s.private:
             raise ValueError("Web tools are off in a chat that has accessed reference files. Start a new chat.")

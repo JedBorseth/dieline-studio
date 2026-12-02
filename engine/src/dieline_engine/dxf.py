@@ -49,43 +49,72 @@ def write_dxf(dieline: Dieline, expand_perfs: bool = False) -> str:
     xmin, ymin, xmax, ymax = dieline.bounds()
 
     out = [
-        _code(0, "SECTION"), _code(2, "HEADER"),
-        _code(9, "$ACADVER"), _code(1, "AC1009"),
-        _code(9, "$EXTMIN"), _code(10, _num(xmin * k)), _code(20, _num(ymin * k)),
-        _code(9, "$EXTMAX"), _code(10, _num(xmax * k)), _code(20, _num(ymax * k)),
+        _code(0, "SECTION"),
+        _code(2, "HEADER"),
+        _code(9, "$ACADVER"),
+        _code(1, "AC1009"),
+        _code(9, "$EXTMIN"),
+        _code(10, _num(xmin * k)),
+        _code(20, _num(ymin * k)),
+        _code(9, "$EXTMAX"),
+        _code(10, _num(xmax * k)),
+        _code(20, _num(ymax * k)),
         _code(0, "ENDSEC"),
-        _code(0, "SECTION"), _code(2, "TABLES"),
-        _code(0, "TABLE"), _code(2, "LAYER"), _code(70, 1),
-        _code(0, "LAYER"), _code(2, LAYER), _code(70, 64), _code(62, 7), _code(6, "CONTINUOUS"),
+        _code(0, "SECTION"),
+        _code(2, "TABLES"),
+        _code(0, "TABLE"),
+        _code(2, "LAYER"),
+        _code(70, 1),
+        _code(0, "LAYER"),
+        _code(2, LAYER),
+        _code(70, 64),
+        _code(62, 7),
+        _code(6, "CONTINUOUS"),
         _code(0, "ENDTAB"),
         _code(0, "ENDSEC"),
-        _code(0, "SECTION"), _code(2, "ENTITIES"),
+        _code(0, "SECTION"),
+        _code(2, "ENTITIES"),
     ]
     for s in manufactured:
         colour = DXF_COLOURS[s.type]
         head = [_code(8, LAYER), _code(6, "CONTINUOUS"), _code(62, colour)]
         if isinstance(s, Line):
             (x1, y1), (x2, y2) = s.start, s.end
-            out += [_code(0, "LINE"), *head,
-                    _code(10, _num(x1 * k)), _code(20, _num(y1 * k)),
-                    _code(11, _num(x2 * k)), _code(21, _num(y2 * k))]
+            out += [
+                _code(0, "LINE"),
+                *head,
+                _code(10, _num(x1 * k)),
+                _code(20, _num(y1 * k)),
+                _code(11, _num(x2 * k)),
+                _code(21, _num(y2 * k)),
+            ]
         elif isinstance(s, Arc) and not s.full_circle and math.dist(s.start, s.end) <= 1e-9:
             raise ValueError("an arc whose start and end coincide must be flagged as a full circle")
         elif isinstance(s, Arc) and s.full_circle:
             # A full circle (hole): an ARC with equal angles is degenerate in DXF.
             cx, cy = s.center
-            out += [_code(0, "CIRCLE"), *head,
-                    _code(10, _num(cx * k)), _code(20, _num(cy * k)), _code(40, _num(s.radius * k))]
+            out += [
+                _code(0, "CIRCLE"),
+                *head,
+                _code(10, _num(cx * k)),
+                _code(20, _num(cy * k)),
+                _code(40, _num(s.radius * k)),
+            ]
         elif isinstance(s, Arc):
             # DXF arcs always run counter-clockwise from the start angle to the end angle.
             a, b = (s.end, s.start) if s.clockwise else (s.start, s.end)
             cx, cy = s.center
             start = math.degrees(math.atan2(a[1] - cy, a[0] - cx)) % 360
             end = math.degrees(math.atan2(b[1] - cy, b[0] - cx)) % 360
-            out += [_code(0, "ARC"), *head,
-                    _code(10, _num(cx * k)), _code(20, _num(cy * k)),
-                    _code(40, _num(s.radius * k)),
-                    _code(50, _num(start)), _code(51, _num(end))]
+            out += [
+                _code(0, "ARC"),
+                *head,
+                _code(10, _num(cx * k)),
+                _code(20, _num(cy * k)),
+                _code(40, _num(s.radius * k)),
+                _code(50, _num(start)),
+                _code(51, _num(end)),
+            ]
     out += [_code(0, "ENDSEC"), _code(0, "EOF")]
     return "".join(out)
 
@@ -201,8 +230,11 @@ def read_dxf(text: str, units: str = "in", strict: bool = False) -> tuple[Dielin
             if e["_type"] == "LINE":
                 if strict and not all(math.isfinite(float(e[k])) for k in ("10", "20", "11", "21")):
                     raise ValueError("a LINE with an invalid coordinate")
-                d.add_line((float(e["10"]) * factor, float(e["20"]) * factor),
-                           (float(e["11"]) * factor, float(e["21"]) * factor), t)
+                d.add_line(
+                    (float(e["10"]) * factor, float(e["20"]) * factor),
+                    (float(e["11"]) * factor, float(e["21"]) * factor),
+                    t,
+                )
             else:
                 cx, cy, r = float(e["10"]) * factor, float(e["20"]) * factor, float(e["40"]) * factor
                 if strict:

@@ -1,17 +1,26 @@
 """The design store: revisions, atomic changes, retries, snapshot exports
 (docs/DESIGN-SYSTEM.md, "Design and parts" and "Agent tools / Revisions")."""
 
+import json
 import threading
 from dataclasses import replace
 
-import json
-
 import pytest
 
-from dieline_engine import agent as agent_mod, designs
+from dieline_engine import agent as agent_mod
+from dieline_engine import designs
 from dieline_engine.designs import BoxParams, GeometryRefused
-from dieline_engine.designstore import (DesignChanged, DesignStore, FitLink, Group, Member, add_part, new_design,
-                                        remove_part, update_part)
+from dieline_engine.designstore import (
+    DesignChanged,
+    DesignStore,
+    FitLink,
+    Group,
+    Member,
+    add_part,
+    new_design,
+    remove_part,
+    update_part,
+)
 from dieline_engine.settings import SettingsStore
 
 BOX = {"style": "reg-glio-nx", "length": 14, "width": 8, "depth": 6, "units": "in", "board": "32 B KR"}
@@ -34,8 +43,7 @@ def test_a_new_design_has_an_id_and_revision_one():
 def test_changes_move_the_revision_on_and_keep_part_ids():
     store = DesignStore()
     a = store.mutate("s", lambda cur: new_design(params()))
-    b = store.mutate("s", lambda cur: add_part(cur, BoxParams.model_validate(LID), "lid"),
-                     expected=(a["design_id"], 1))
+    b = store.mutate("s", lambda cur: add_part(cur, BoxParams.model_validate(LID), "lid"), expected=(a["design_id"], 1))
     assert b["design_id"] == a["design_id"] and b["revision"] == 2
     assert [p["part_id"] for p in b["parts"]] == ["p1", "p2"] and b["parts"][1]["label"] == "lid"
     c = store.mutate("s", lambda cur: update_part(cur, "lid", quantity=2), expected=(a["design_id"], 2))
@@ -136,8 +144,11 @@ def test_groups_and_stale_links():
     store.mutate("s", lambda cur: add_part(new_design(params(), "base"), BoxParams.model_validate(LID), "lid"))
 
     def link(cur):
-        return replace(cur, groups=(Group("g1", "telescoping", (Member("p1", "base"), Member("p2", "lid"))),),
-                       links=(FitLink("f1", "p2", "p1"),))
+        return replace(
+            cur,
+            groups=(Group("g1", "telescoping", (Member("p1", "base"), Member("p2", "lid"))),),
+            links=(FitLink("f1", "p2", "p1"),),
+        )
 
     out = store.mutate("s", link)
     assert out["groups"][0]["members"][1]["ref"] == "p2"
@@ -248,8 +259,13 @@ def test_agent_exports_its_bound_snapshot_with_every_part(tmp_path):
     ag._dispatch(t, "create_box", {**LID, "action": "add"}, "c3")
     res = ag._dispatch(t, "export_files", {"filename": "job2"}, "c4")
     out = tmp_path / "out"
-    assert sorted(p.name for p in out.iterdir()) == ["job.cf2", "job.dieline.json", "job2-p1.cf2", "job2-p2.cf2",
-                                                       "job2.dieline.json"]
+    assert sorted(p.name for p in out.iterdir()) == [
+        "job.cf2",
+        "job.dieline.json",
+        "job2-p1.cf2",
+        "job2-p2.cf2",
+        "job2.dieline.json",
+    ]
     record = json.loads((out / "job2.dieline.json").read_text())
     assert record["version"] == 2 and [p["part_id"] for p in record["parts"]] == ["p1", "p2"]
     assert record["design_id"] == t.binding[0] and record["revision"] == t.binding[1]
@@ -279,20 +295,25 @@ def test_rpc_replace_get_and_export_by_snapshot(tmp_path):
     store.update({"output_dir": str(tmp_path / "out")})
     server = Server(io.StringIO(), store)
     shown = server.methods["design.replace"]({"session_id": "s1", "params": BOX})
-    assert shown["revision"] == 1 and server.methods["design.get"]({"session_id": "s1"})["design_id"] == shown["design_id"]
-    res = server.methods["box.export"]({"session_id": "s1", "design_id": shown["design_id"], "revision": 1,
-                                        "filename": "job"})
+    assert (
+        shown["revision"] == 1 and server.methods["design.get"]({"session_id": "s1"})["design_id"] == shown["design_id"]
+    )
+    res = server.methods["box.export"](
+        {"session_id": "s1", "design_id": shown["design_id"], "revision": 1, "filename": "job"}
+    )
     assert res["paths"][0].endswith("job.cf2")
     with pytest.raises(RpcError, match="expected must be"):
-        server.methods["design.replace"]({"session_id": "s1", "params": BOX,
-                                          "expected": {"design_id": shown["design_id"], "revision": True}})
+        server.methods["design.replace"](
+            {"session_id": "s1", "params": BOX, "expected": {"design_id": shown["design_id"], "revision": True}}
+        )
     with pytest.raises(RpcError, match="revision must be the revision shown"):
         server.methods["export.plan"]({"session_id": "s1", "design_id": shown["design_id"], "revision": True})
     # The chat changed the design after the export bar showed it: that bar's export is refused.
     server.store.mutate("s1", lambda cur: update_part(cur, None, params(length=16)))
     with pytest.raises(DesignChanged):
-        server.methods["box.export"]({"session_id": "s1", "design_id": shown["design_id"], "revision": 1,
-                                      "filename": "job2"})
+        server.methods["box.export"](
+            {"session_id": "s1", "design_id": shown["design_id"], "revision": 1, "filename": "job2"}
+        )
     assert server.methods["design.get"]({"session_id": "nobody"}) is None
     server._pool.shutdown()
 
@@ -396,10 +417,12 @@ def test_a_stale_link_blocks_export_everywhere(tmp_path):
     server.store.mutate("s1", lambda cur: replace(cur, links=(FitLink("f1", "p1", "p2"),)))
     out = server.store.mutate("s1", lambda cur: remove_part(cur, "lid"))
     with pytest.raises(designs.DesignCheckFailed, match="fit link"):
-        server.methods["box.export"]({"session_id": "s1", "design_id": out["design_id"],
-                                      "revision": out["revision"], "filename": "x"})
-    plan = server.methods["export.plan"]({"session_id": "s1", "design_id": out["design_id"],
-                                          "revision": out["revision"], "filename": "x"})
+        server.methods["box.export"](
+            {"session_id": "s1", "design_id": out["design_id"], "revision": out["revision"], "filename": "x"}
+        )
+    plan = server.methods["export.plan"](
+        {"session_id": "s1", "design_id": out["design_id"], "revision": out["revision"], "filename": "x"}
+    )
     assert plan["ready"] is False and plan["formats"]["cf2"]["ready"] is False
     t = agent_mod.Turn("s1", 1, [], (out["design_id"], out["revision"]), out["seq"])
     server.agent.sessions["s1"] = agent_mod.Session("s1", active=t)
@@ -419,15 +442,18 @@ def test_dry_run_add_and_retries_report_the_part_they_are_about(tmp_path):
     assert again["part"] == "p2"
 
 
-@pytest.mark.parametrize("args,match", [
-    ({"options": [1, 2]}, "options must be an object"),
-    ({"depht": 7}, "no argument"),
-    ({"quantity": 0}, "whole number"),
-    ({"quantity": 1.5}, "whole number"),
-    ({"quantity": True}, "whole number"),
-    ({"depth": 7, "dry_run": "false"}, "true or false"),
-    ({}, "at least one field"),
-])
+@pytest.mark.parametrize(
+    "args,match",
+    [
+        ({"options": [1, 2]}, "options must be an object"),
+        ({"depht": 7}, "no argument"),
+        ({"quantity": 0}, "whole number"),
+        ({"quantity": 1.5}, "whole number"),
+        ({"quantity": True}, "whole number"),
+        ({"depth": 7, "dry_run": "false"}, "true or false"),
+        ({}, "at least one field"),
+    ],
+)
 def test_update_part_arguments_are_checked(tmp_path, args, match):
     ag, t, _ = _agent(tmp_path)
     ag._dispatch(t, "create_box", BOX, "c1")
@@ -460,8 +486,11 @@ def test_remove_part_with_no_design_is_a_clean_error(tmp_path):
 
 def test_nested_groups_are_pruned_all_the_way_up():
     d = add_part(new_design(params(), "base"), BoxParams.model_validate(LID), "lid")
-    d = replace(d, groups=(Group("g1", "assembly", (Member("p2", "lid"),)), Group("g2", "stack", (Member("g1", "set"),))),
-                links=(FitLink("f1", "p1", "g2"),))
+    d = replace(
+        d,
+        groups=(Group("g1", "assembly", (Member("p2", "lid"),)), Group("g2", "stack", (Member("g1", "set"),))),
+        links=(FitLink("f1", "p1", "g2"),),
+    )
     after = remove_part(d, "p2")
     assert after.groups == ()
     store = DesignStore()

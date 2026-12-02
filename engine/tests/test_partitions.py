@@ -10,21 +10,24 @@ from pathlib import Path
 
 import pytest
 
-from dieline_engine import agent as agent_mod, designs, partitions as P, partsets, render
+from dieline_engine import agent as agent_mod
+from dieline_engine import designs, partsets, render
+from dieline_engine import partitions as P
 from dieline_engine.cf2 import read_cf2
 from dieline_engine.designs import BoxParams
 from dieline_engine.designstore import DesignStore, new_design, remove_part, update_part
 from dieline_engine.dxf import read_dxf
 from dieline_engine.expressions import ExpressionError, env_for, evaluate_all
 from dieline_engine.expressions import evaluate as _evaluate
-
-
-def evaluate(text, names=None, units="in", kind="length"):
-    return _evaluate(text, env_for(units, dims=names), kind)
 from dieline_engine.geometry import Arc, Dieline, LineType, Operation
 from dieline_engine.layouts import names_candidate
 from dieline_engine.settings import SettingsStore
 from dieline_engine.topology import validate
+
+
+def evaluate(text, names=None, units="in", kind="length"):
+    return _evaluate(text, env_for(units, dims=names), kind)
+
 
 BOX = {"style": "reg-glio-nx", "length": 12, "width": 9, "depth": 6, "units": "in", "board": "32 B KR"}
 B_CAL, C_CAL, BC_CAL = 1 / 8, 3 / 16, 5 / 16
@@ -115,17 +118,32 @@ def test_both_piece_orientations():
     assert all(s.edge == "bottom" for s in swapped["long"].slots)
     assert all(s.edge == "top" for s in swapped["short"].slots)
     # pieces mode: positions measured from the other end give the same grid
-    a = plan("pieces", pieces=[{"axis": "long", "length": 10, "height": 3, "slots": [2, 5]},
-                               {"axis": "short", "length": 6, "height": 3, "slots": [1.5, 3, 4.5]}])
-    b = plan("pieces", pieces=[{"axis": "long", "length": 10, "height": 3, "slots": [8, 5], "from": "end"},
-                               {"axis": "short", "length": 6, "height": 3, "slots": [4.5, 3, 1.5], "from": "end"}])
+    a = plan(
+        "pieces",
+        pieces=[
+            {"axis": "long", "length": 10, "height": 3, "slots": [2, 5]},
+            {"axis": "short", "length": 6, "height": 3, "slots": [1.5, 3, 4.5]},
+        ],
+    )
+    b = plan(
+        "pieces",
+        pieces=[
+            {"axis": "long", "length": 10, "height": 3, "slots": [8, 5], "from": "end"},
+            {"axis": "short", "length": 6, "height": 3, "slots": [4.5, 3, 1.5], "from": "end"},
+        ],
+    )
     assert a.spec.long_cells == pytest.approx(b.spec.long_cells)
     assert a.spec.short_cells == pytest.approx(b.spec.short_cells)
 
 
 def test_pieces_mode_becomes_one_grid_or_names_the_mismatch():
-    sp = spec("pieces", pieces=[{"axis": "long", "length": 10, "height": 2.75, "slots": [2.5, 5, 7.5]},
-                                {"axis": "short", "length": 7, "height": 2.75, "slots": ["2 1/3", "4 2/3"]}])
+    sp = spec(
+        "pieces",
+        pieces=[
+            {"axis": "long", "length": 10, "height": 2.75, "slots": [2.5, 5, 7.5]},
+            {"axis": "short", "length": 7, "height": 2.75, "slots": ["2 1/3", "4 2/3"]},
+        ],
+    )
     p = P.plan_set(sp)
     pcs = pieces_by_role(p)
     assert (pcs["long"].quantity, pcs["short"].quantity) == (2, 3)
@@ -133,18 +151,38 @@ def test_pieces_mode_becomes_one_grid_or_names_the_mismatch():
     assert [s.centre for s in pcs["long"].slots] == pytest.approx([2.5, 5, 7.5])
     assert sum(sp.long_cells) + 3 * B_CAL == pytest.approx(10 + 1 / 8)
     with pytest.raises(P.Refused, match="needs 3 short pieces"):
-        spec("pieces", pieces=[{"axis": "long", "length": 10, "height": 3, "slots": [2.5, 5, 7.5]},
-                               {"axis": "short", "length": 7, "height": 3, "slots": [3], "quantity": 2}])
+        spec(
+            "pieces",
+            pieces=[
+                {"axis": "long", "length": 10, "height": 3, "slots": [2.5, 5, 7.5]},
+                {"axis": "short", "length": 7, "height": 3, "slots": [3], "quantity": 2},
+            ],
+        )
     with pytest.raises(P.Refused, match="long piece types 1 and 2 have different slot positions"):
-        spec("pieces", pieces=[{"axis": "long", "length": 10, "height": 3, "slots": [2.5, 5], "quantity": 1},
-                               {"axis": "long", "length": 10, "height": 3, "slots": [2.5, 6], "quantity": 1},
-                               {"axis": "short", "length": 7, "height": 3, "slots": [2, 5]}])
+        spec(
+            "pieces",
+            pieces=[
+                {"axis": "long", "length": 10, "height": 3, "slots": [2.5, 5], "quantity": 1},
+                {"axis": "long", "length": 10, "height": 3, "slots": [2.5, 6], "quantity": 1},
+                {"axis": "short", "length": 7, "height": 3, "slots": [2, 5]},
+            ],
+        )
     with pytest.raises(P.Refused, match="don't leave a cell between slots 1 and 2"):
-        spec("pieces", pieces=[{"axis": "long", "length": 10, "height": 3, "slots": [3, 3.05]},
-                               {"axis": "short", "length": 7, "height": 3, "slots": [3]}])
+        spec(
+            "pieces",
+            pieces=[
+                {"axis": "long", "length": 10, "height": 3, "slots": [3, 3.05]},
+                {"axis": "short", "length": 7, "height": 3, "slots": [3]},
+            ],
+        )
     with pytest.raises(P.Refused, match="end cells"):
-        spec("pieces", pieces=[{"axis": "long", "length": 10, "height": 3, "slots": [0.01]},
-                               {"axis": "short", "length": 7, "height": 3, "slots": [3]}])
+        spec(
+            "pieces",
+            pieces=[
+                {"axis": "long", "length": 10, "height": 3, "slots": [0.01]},
+                {"axis": "short", "length": 7, "height": 3, "slots": [3]},
+            ],
+        )
 
 
 def test_comparable_to_a_shop_sample_table_set():
@@ -152,9 +190,15 @@ def test_comparable_to_a_shop_sample_table_set():
     2 3/4 in tall, slots at an equal pitch, 3/16 in wide and square, no lead-ins, and slots on both
     piece types that run well past the middle (a locking variant, not a plain half slot). The engine
     keeps its defaults: the board and box sizes of that set are unknown, so nothing is calibrated."""
-    sp = spec("pieces", board="32 B KR", mouth="square",
-              pieces=[{"axis": "long", "length": 10, "height": 2.75, "slots": [2.5, 5, 7.5]},
-                      {"axis": "short", "length": 7, "height": 2.75, "slots": ["7/3", "14/3"]}])
+    sp = spec(
+        "pieces",
+        board="32 B KR",
+        mouth="square",
+        pieces=[
+            {"axis": "long", "length": 10, "height": 2.75, "slots": [2.5, 5, 7.5]},
+            {"axis": "short", "length": 7, "height": 2.75, "slots": ["7/3", "14/3"]},
+        ],
+    )
     pcs = pieces_by_role(P.plan_set(sp))
     for piece, pitch in ((pcs["long"], 2.5), (pcs["short"], 7 / 3)):
         centres = [s.centre for s in piece.slots]
@@ -229,8 +273,13 @@ def test_no_overlap_and_cut_through_are_refused():
     with pytest.raises(P.Refused, match="don't overlap"):
         spec(overcut="-1/16")
     with pytest.raises(P.Refused, match="cuts through"):
-        spec("pieces", pieces=[{"axis": "long", "length": 10, "height": 6, "slots": [5]},
-                               {"axis": "short", "length": 7, "height": 0.05, "slots": [3.5]}])
+        spec(
+            "pieces",
+            pieces=[
+                {"axis": "long", "length": 10, "height": 6, "slots": [5]},
+                {"axis": "short", "length": 7, "height": 0.05, "slots": [3.5]},
+            ],
+        )
 
 
 def test_vertical_play_warns():
@@ -360,8 +409,12 @@ def _next_turn(ag, t, text):
 def test_create_partition_in_a_carton_reads_back_and_links(tmp_path):
     ag, t = _agent(tmp_path)
     ag._dispatch(t, "create_box", {**BOX, "label": "carton"}, "a1")
-    out = ag._dispatch(t, "create_partition", {"input_mode": "box_cells", "cells_long": 4, "cells_short": 3,
-                                               "contained_in": "carton", "label": "divider"}, "a2")
+    out = ag._dispatch(
+        t,
+        "create_partition",
+        {"input_mode": "box_cells", "cells_long": 4, "cells_short": 3, "contained_in": "carton", "label": "divider"},
+        "a2",
+    )
     assert out["_image"][:4] == b"\x89PNG"
     assert "4 x 3 cells" in out["read_back"] and "not calibrated" in out["read_back"]
     assert "flute vertical" in out["read_back"]
@@ -369,34 +422,64 @@ def test_create_partition_in_a_carton_reads_back_and_links(tmp_path):
     assert [p["quantity"] for p in out["pieces"]] == [2, 3]
     (g,) = out["groups"]
     assert g["kind"] == "partition_set" and out["links"] == [
-        {"id": out["links"][0]["id"], "container": "p1", "contained": g["id"]}]
+        {"id": out["links"][0]["id"], "container": "p1", "contained": g["id"]}
+    ]
     fit = next(c for c in out["design_checks"] if c["id"] == out["links"][0]["id"])
     assert fit["status"] == "pass" and "1/8 in clearance" in fit["message"]
     # a retry with the same call id is the same result, applied once
-    again = ag._dispatch(t, "create_partition", {"input_mode": "box_cells", "cells_long": 4, "cells_short": 3,
-                                                 "contained_in": "carton", "label": "divider"}, "a2")
+    again = ag._dispatch(
+        t,
+        "create_partition",
+        {"input_mode": "box_cells", "cells_long": 4, "cells_short": 3, "contained_in": "carton", "label": "divider"},
+        "a2",
+    )
     assert again["revision"] == out["revision"] and len(ag.store.current("s1").parts) == 3
     # a piece can only be relabelled with update_part; the set changes through create_partition
     with pytest.raises(ValueError, match="replace_set"):
         ag._dispatch(t, "update_part", {"part": "p2", "quantity": 4}, "a3")
     assert ag._dispatch(t, "update_part", {"part": "p2", "label": "main divider"}, "a4")["revision"] == 3
     # dry_run changes nothing
-    dry = ag._dispatch(t, "create_partition", {"input_mode": "box_cells", "cells_long": 3, "cells_short": 3,
-                                               "action": "replace_set", "set_id": g["id"], "dry_run": True}, "a5")
+    dry = ag._dispatch(
+        t,
+        "create_partition",
+        {
+            "input_mode": "box_cells",
+            "cells_long": 3,
+            "cells_short": 3,
+            "action": "replace_set",
+            "set_id": g["id"],
+            "dry_run": True,
+        },
+        "a5",
+    )
     assert dry["dry_run"] and ag.store.current("s1").revision == 3
 
 
 def test_replace_set_keeps_the_group_and_matched_part_ids(tmp_path):
     ag, t = _agent(tmp_path)
     ag._dispatch(t, "create_box", {**BOX, "label": "carton"}, "a1")
-    out = ag._dispatch(t, "create_partition", {"input_mode": "box_cells", "cells_long": 4, "cells_short": 3,
-                                               "contained_in": "carton"}, "a2")
+    out = ag._dispatch(
+        t,
+        "create_partition",
+        {"input_mode": "box_cells", "cells_long": 4, "cells_short": 3, "contained_in": "carton"},
+        "a2",
+    )
     gid, link = out["groups"][0]["id"], out["links"][0]["id"]
     # a direct link to the short piece, which won't survive a mixed-board replacement's renaming... it does: roles
     ag._dispatch(t, "link_fit", {"container": "carton", "contained": "p3"}, "a3")
-    new = ag._dispatch(t, "create_partition", {"input_mode": "box_cells", "cells_long": 5, "cells_short": 3,
-                                               "boards_long": ["32 B KR", "32 C KR"], "action": "replace_set",
-                                               "set_id": gid}, "a4")
+    new = ag._dispatch(
+        t,
+        "create_partition",
+        {
+            "input_mode": "box_cells",
+            "cells_long": 5,
+            "cells_short": 3,
+            "boards_long": ["32 B KR", "32 C KR"],
+            "action": "replace_set",
+            "set_id": gid,
+        },
+        "a4",
+    )
     assert [g["id"] for g in new["groups"]] == [gid]
     roles = {m["role"]: m for m in new["groups"][0]["members"]}
     assert roles["long"]["ref"] == "p2" and roles["short"]["ref"] == "p3" and roles["short"]["quantity"] == 4
@@ -405,8 +488,12 @@ def test_replace_set_keeps_the_group_and_matched_part_ids(tmp_path):
     assert not any(c["status"] == "stale" for c in new["design_checks"])
     # back to one board: long_2 has no match and goes; a direct link to it would go stale
     ag._dispatch(t, "link_fit", {"container": "carton", "contained": "p4"}, "a5")
-    back = ag._dispatch(t, "create_partition", {"input_mode": "box_cells", "cells_long": 5, "cells_short": 3,
-                                                "action": "replace_set", "set_id": gid}, "a6")
+    back = ag._dispatch(
+        t,
+        "create_partition",
+        {"input_mode": "box_cells", "cells_long": 5, "cells_short": 3, "action": "replace_set", "set_id": gid},
+        "a6",
+    )
     assert [p["part"] for p in back["parts"]] == ["p1", "p2", "p3"]
     assert any(c["status"] == "stale" for c in back["design_checks"])
     # remove the whole set by its id
@@ -416,8 +503,9 @@ def test_replace_set_keeps_the_group_and_matched_part_ids(tmp_path):
 
 def test_product_mode_offers_candidates_with_spare_cells(tmp_path):
     ag, t = _agent(tmp_path)
-    out = ag._dispatch(t, "create_partition", {"input_mode": "product", "count": 7, "item": {"diameter": 3},
-                                               "item_height": 5}, "a1")
+    out = ag._dispatch(
+        t, "create_partition", {"input_mode": "product", "count": 7, "item": {"diameter": 3}, "item_height": 5}, "a1"
+    )
     assert ag.store.current("s1") is None and out["design_unchanged"]  # nothing drawn
     cands = out["candidates"]
     assert all(c["id"].startswith("c") for c in cands) and "spare cells" in out["note"]
@@ -428,19 +516,34 @@ def test_product_mode_offers_candidates_with_spare_cells(tmp_path):
     assert first["spare_cells"] == 1 and first["cell_in"]["long"] == pytest.approx(3 + 1 / 8)
     assert "estimate" in json.dumps(first) and "spec" not in first
     # rectangular items are tried both ways round
-    rect = ag._dispatch(t, "create_partition", {"input_mode": "product", "count": 6,
-                                                "item": {"length": 4, "width": 2}, "item_height": 3}, "a2")
+    rect = ag._dispatch(
+        t,
+        "create_partition",
+        {"input_mode": "product", "count": 6, "item": {"length": 4, "width": 2}, "item_height": 3},
+        "a2",
+    )
     assert len({c["item_along_long_in"] for c in rect["candidates"]}) == 2
     with pytest.raises(ValueError, match="no layout fits"):
-        ag._dispatch(t, "create_partition", {"input_mode": "product", "count": 7, "item": {"diameter": 3},
-                                             "item_height": 5, "max_box": {"length": 4, "width": 4}}, "a3")
+        ag._dispatch(
+            t,
+            "create_partition",
+            {
+                "input_mode": "product",
+                "count": 7,
+                "item": {"diameter": 3},
+                "item_height": 5,
+                "max_box": {"length": 4, "width": 4},
+            },
+            "a3",
+        )
 
 
 def test_choose_layout_needs_the_designer_to_name_it(tmp_path):
     ag, t = _agent(tmp_path)
     ag.sessions["s1"].user_messages["m1"] = "7 jars, 3 in across, 5 in tall; pick c1 for me"
-    out = ag._dispatch(t, "create_partition", {"input_mode": "product", "count": 7, "item": {"diameter": 3},
-                                               "item_height": 5}, "a1")
+    out = ag._dispatch(
+        t, "create_partition", {"input_mode": "product", "count": 7, "item": {"diameter": 3}, "item_height": 5}, "a1"
+    )
     cid = out["candidates"][0]["id"]
     with pytest.raises(ValueError, match="no designer message"):
         ag._dispatch(t, "choose_layout", {"candidate_id": cid, "message_id": "m9"}, "a2")
@@ -466,14 +569,16 @@ def test_choose_layout_needs_the_designer_to_name_it(tmp_path):
 
 def test_degenerate_candidates_need_confirmation(tmp_path):
     ag, t = _agent(tmp_path)
-    out = ag._dispatch(t, "create_partition", {"input_mode": "product", "count": 3, "item": {"diameter": 2},
-                                               "item_height": 4}, "a1")
+    out = ag._dispatch(
+        t, "create_partition", {"input_mode": "product", "count": 3, "item": {"diameter": 2}, "item_height": 4}, "a1"
+    )
     strip = next(c for c in out["candidates"] if c["degenerate"])
     t2 = _next_turn(ag, t, f"use {strip['id']}")
     with pytest.raises(ValueError, match="confirm_degenerate"):
         ag._dispatch(t2, "choose_layout", {"candidate_id": strip["id"], "message_id": "m2"}, "b1")
-    ok = ag._dispatch(t2, "choose_layout", {"candidate_id": strip["id"], "message_id": "m2",
-                                            "confirm_degenerate": True}, "b2")
+    ok = ag._dispatch(
+        t2, "choose_layout", {"candidate_id": strip["id"], "message_id": "m2", "confirm_degenerate": True}, "b2"
+    )
     assert len(ok["parts"]) == 1 and ok["pieces"][0]["slots_in"] == []
 
 
@@ -485,8 +590,9 @@ def test_a_card_click_commits_and_tells_the_model(tmp_path):
     ag.sessions["s1"] = agent_mod.Session("s1")
     t = agent_mod.Turn("s1", 1, [], None)
     ag.sessions["s1"].active = t
-    out = ag._dispatch(t, "create_partition", {"input_mode": "product", "count": 4, "item": {"diameter": 2},
-                                               "item_height": 4}, "a1")
+    out = ag._dispatch(
+        t, "create_partition", {"input_mode": "product", "count": 4, "item": {"diameter": 2}, "item_height": 4}, "a1"
+    )
     ag.sessions["s1"].active = None
     cid = out["candidates"][0]["id"]
     res = server._layout_choose({"session_id": "s1", "candidate_id": cid})
@@ -499,8 +605,9 @@ def test_a_card_click_commits_and_tells_the_model(tmp_path):
 
 def test_candidates_expire_when_rules_or_boards_change(tmp_path, monkeypatch):
     ag, t = _agent(tmp_path)
-    out = ag._dispatch(t, "create_partition", {"input_mode": "product", "count": 4, "item": {"diameter": 2},
-                                               "item_height": 4}, "a1")
+    out = ag._dispatch(
+        t, "create_partition", {"input_mode": "product", "count": 4, "item": {"diameter": 2}, "item_height": 4}, "a1"
+    )
     cid = out["candidates"][0]["id"]
     from dieline_engine import layouts
 
@@ -568,8 +675,7 @@ def test_two_sets_in_one_box_need_a_stack_and_the_stack_checks_depth():
     d2, sid = partsets.add_stack(d2, [g1, g2], pads=3, pad_board="32 C KR", contained_in="carton")
     c = _design_checks(d2)
     assert c[f"stack_{sid}"]["status"] == "pass" and "11 9/16" in c[f"stack_{sid}"]["message"]  # 11 + 3 x 3/16
-    d3, sid3 = partsets.add_stack(replace(d, links=()), [g1, g2], pads=8, pad_board="48 BC KR",
-                                  contained_in="carton")
+    d3, sid3 = partsets.add_stack(replace(d, links=()), [g1, g2], pads=8, pad_board="48 BC KR", contained_in="carton")
     assert _design_checks(d3)[f"stack_{sid3}"]["status"] == "warn"
 
 
@@ -585,8 +691,12 @@ def test_a_link_to_one_piece_or_a_missing_part():
 def test_link_tools(tmp_path):
     ag, t = _agent(tmp_path)
     ag._dispatch(t, "create_box", {**BOX, "label": "base"}, "a1")
-    ag._dispatch(t, "create_box", {**BOX, "style": "hsc-gl", "length": 12.5, "width": 9.5, "depth": 3,
-                                   "action": "add", "label": "lid"}, "a2")
+    ag._dispatch(
+        t,
+        "create_box",
+        {**BOX, "style": "hsc-gl", "length": 12.5, "width": 9.5, "depth": 3, "action": "add", "label": "lid"},
+        "a2",
+    )
     out = ag._dispatch(t, "link_fit", {"container": "lid", "contained": "base"}, "a3")
     lk = out["links"][0]["id"]
     c = next(x for x in out["design_checks"] if x["id"] == lk)
@@ -602,18 +712,32 @@ def test_a_set_exports_as_parts_and_reads_back(tmp_path):
     from dieline_engine import exports
 
     store = DesignStore()
-    state = partsets.add_set(new_design(BoxParams.model_validate(BOX), "carton"), spec(board="48 BC KR"),
-                             contained_in="carton")[0]
+    state = partsets.add_set(
+        new_design(BoxParams.model_validate(BOX), "carton"), spec(board="48 BC KR"), contained_in="carton"
+    )[0]
     store.mutate("s", lambda cur: state)
     snap = store.current("s")
     checks_ = store.check_exportable(snap)
     payload = store.payload(snap)
-    out = exports.export_design(store.export_parts(snap), tmp_path, "RL-SET", ["cf2", "dxf"],
-                                design_id=snap.id, revision=snap.revision, design_checks=checks_,
-                                structure={"groups": payload["groups"], "links": payload["links"]})
+    out = exports.export_design(
+        store.export_parts(snap),
+        tmp_path,
+        "RL-SET",
+        ["cf2", "dxf"],
+        design_id=snap.id,
+        revision=snap.revision,
+        design_checks=checks_,
+        structure={"groups": payload["groups"], "links": payload["links"]},
+    )
     names = sorted(Path(p).name for p in out["paths"])
-    assert names == ["RL-SET-p1.cf2", "RL-SET-p1.dxf", "RL-SET-p2.cf2", "RL-SET-p2.dxf", "RL-SET-p3.cf2",
-                     "RL-SET-p3.dxf"]
+    assert names == [
+        "RL-SET-p1.cf2",
+        "RL-SET-p1.dxf",
+        "RL-SET-p2.cf2",
+        "RL-SET-p2.dxf",
+        "RL-SET-p3.cf2",
+        "RL-SET-p3.dxf",
+    ]
     for f in ("RL-SET-p2.cf2", "RL-SET-p3.cf2"):
         back = read_cf2((tmp_path / f).read_text()).dieline
         assert validate(back).ok and any(isinstance(s, Arc) for s in back.segments)  # round bottoms survive
@@ -647,9 +771,15 @@ def test_expressions():
     assert evaluate("50mm") == pytest.approx(50 / 25.4) and evaluate("1in", units="mm") == pytest.approx(25.4)
     assert evaluate("max(W/2 - 1 1/2, 1)", {"W": 8}) == 2.5
     assert evaluate("L / W", {"L": 2, "W": 1}, kind="scalar") == 2
-    for bad, msg in (("L * W", "multiplies lengths"), ("L / W", "scalar"), ("CAL / 0", "division by zero"),
-                     ("1 +", "ends early"), ("foo + 1", "unknown name"), ("pow(2, 3)", "unknown name"),
-                     ("1" * 300, "longer than")):
+    for bad, msg in (
+        ("L * W", "multiplies lengths"),
+        ("L / W", "scalar"),
+        ("CAL / 0", "division by zero"),
+        ("1 +", "ends early"),
+        ("foo + 1", "unknown name"),
+        ("pow(2, 3)", "unknown name"),
+        ("1" * 300, "longer than"),
+    ):
         with pytest.raises(ExpressionError, match=msg):
             evaluate(bad, {"L": 1, "W": 2, "CAL": 0.1})
     with pytest.raises(ExpressionError, match="inch parts"):
@@ -659,8 +789,12 @@ def test_expressions():
         evaluate_all({"a": "b + 1", "b": "a"}, env_for("in"))
     with pytest.raises(ExpressionError, match="reserved"):
         evaluate_all({"CAL": "1"}, env_for("in"))
-    assert math.isclose(P.spec_from_inputs("cell_sizes", {"cells_long": ["2 * CAL + 1", 2],
-                                                         "cells_short": [2, 2], "height": 3}).long_cells[0], 1.25)
+    assert math.isclose(
+        P.spec_from_inputs(
+            "cell_sizes", {"cells_long": ["2 * CAL + 1", 2], "cells_short": [2, 2], "height": 3}
+        ).long_cells[0],
+        1.25,
+    )
 
 
 def test_partition_and_fit_checks_carry_their_category():
@@ -680,8 +814,7 @@ def test_partition_and_fit_checks_carry_their_category():
 def test_a_shallow_wide_slot_gets_a_square_bottom_not_a_round_one_past_the_edge(mouth):
     """Review finding 3: a slot shallower than its radius can't take a full round bottom;
     it used to draw its walls back past the piece's edge and overlap itself."""
-    sp = spec(length=10, width=8, depth=0.4, cells_long=2, cells_short=2, board="32 B KR", slot_width=0.5,
-              mouth=mouth)
+    sp = spec(length=10, width=8, depth=0.4, cells_long=2, cells_short=2, board="32 B KR", slot_width=0.5, mouth=mouth)
     pl = P.plan_set(sp)
     for piece in pl.pieces:
         s = piece.slots[0]
@@ -725,14 +858,18 @@ def test_choose_layout_checks_the_height_against_the_box_it_goes_in(tmp_path):
     """Review finding 13: choosing into another box used to keep the first box's depth."""
     ag, t = _agent(tmp_path)
     ag._dispatch(t, "create_box", {**BOX, "length": 16, "width": 12, "depth": 10, "label": "tall"}, "a1")
-    ag._dispatch(t, "create_box", {**BOX, "length": 16, "width": 12, "depth": 4, "label": "short",
-                                   "action": "add"}, "a2")
-    out = ag._dispatch(t, "create_partition", {"input_mode": "product", "count": 6, "item": {"diameter": 3},
-                                               "item_height": 5, "contained_in": "tall"}, "a3")
+    ag._dispatch(
+        t, "create_box", {**BOX, "length": 16, "width": 12, "depth": 4, "label": "short", "action": "add"}, "a2"
+    )
+    out = ag._dispatch(
+        t,
+        "create_partition",
+        {"input_mode": "product", "count": 6, "item": {"diameter": 3}, "item_height": 5, "contained_in": "tall"},
+        "a3",
+    )
     cid = out["candidates"][0]["id"]
     t2 = _next_turn(ag, t, f"use {cid} in the short box")
-    done = ag._dispatch(t2, "choose_layout", {"candidate_id": cid, "message_id": "m2", "contained_in": "short"},
-                        "b1")
+    done = ag._dispatch(t2, "choose_layout", {"candidate_id": cid, "message_id": "m2", "contained_in": "short"}, "b1")
     piece = next(p for p in ag.store.current("s1").parts if p.params.style == "partition-slotted")
     assert piece.params.set.depth == pytest.approx(4)
     assert done["links"][0]["container"] == ag.store.current("s1").part("short").id
@@ -757,13 +894,16 @@ def test_malformed_and_cyclic_stacks_are_unavailable_or_refused_and_depth_warns_
     c = _design_checks(bad)
     assert c[lk]["status"] == "unavailable" and "pad board" in c[lk]["message"]
     # a stack that holds itself
-    loop = replace(d, groups=tuple(replace(g, members=(Member(sid, "tier", 1),)) if g.id == sid else g
-                                   for g in d.groups))
+    loop = replace(
+        d, groups=tuple(replace(g, members=(Member(sid, "tier", 1),)) if g.id == sid else g for g in d.groups)
+    )
     c = _design_checks(loop)
     assert c[lk]["status"] == "unavailable" and "contains itself" in c[lk]["message"]
     # and a job file with one is refused when it's opened
     parts = [{"part_id": p.id, "label": p.label, "quantity": p.quantity, "params": p.params} for p in d.parts]
-    groups = [{"id": "g1", "kind": "stack", "members": [{"ref": "g2", "role": "tier"}]},
-              {"id": "g2", "kind": "stack", "members": [{"ref": "g1", "role": "tier"}]}]
+    groups = [
+        {"id": "g1", "kind": "stack", "members": [{"ref": "g2", "role": "tier"}]},
+        {"id": "g2", "kind": "stack", "members": [{"ref": "g1", "role": "tier"}]},
+    ]
     with pytest.raises(ValueError, match="contains itself"):
         design_from_parts(parts, groups, [])

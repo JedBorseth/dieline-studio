@@ -8,13 +8,12 @@ import time
 from pathlib import Path
 
 import pytest
+from _moves import hook_moves
 
 from dieline_engine import exports, publish
 from dieline_engine.designs import BoxParams
 from dieline_engine.exports import ExportPart
 from dieline_engine.settings import SettingsStore
-
-from _moves import hook_moves
 
 BOX = BoxParams(style="reg-glio-nx", length=14, width=8, depth=6)
 LID = BoxParams(style="hsc-gl", length=14.5, width=8.5, depth=2)
@@ -38,7 +37,12 @@ class Crash(BaseException):
 def test_several_parts_get_one_file_each_and_one_manifest(tmp_path):
     out = exports.export_design(two(), tmp_path, "RL26-0100", ["cf2", "dxf"], design_id="d1", revision=3)
     assert sorted(p.name for p in tmp_path.iterdir()) == [
-        "RL26-0100-p1.cf2", "RL26-0100-p1.dxf", "RL26-0100-p2.cf2", "RL26-0100-p2.dxf", "RL26-0100.dieline.json"]
+        "RL26-0100-p1.cf2",
+        "RL26-0100-p1.dxf",
+        "RL26-0100-p2.cf2",
+        "RL26-0100-p2.dxf",
+        "RL26-0100.dieline.json",
+    ]
     record = json.loads((tmp_path / "RL26-0100.dieline.json").read_text())
     assert record["version"] == 2 and record["design_id"] == "d1" and record["revision"] == 3
     assert record["txn"] and record["sample_table"] is None
@@ -75,8 +79,9 @@ def test_a_hand_edited_manifest_cant_pull_in_other_files(tmp_path):
         victim.write_text("someone else's")
         m = tmp_path / "job.dieline.json"
         record = json.loads(m.read_text())
-        record["parts"][0]["files"].append({"format": "cf2", "path": str(victim), "sha256": "0" * 64,
-                                            "destination": "main"})
+        record["parts"][0]["files"].append(
+            {"format": "cf2", "path": str(victim), "sha256": "0" * 64, "destination": "main"}
+        )
         m.write_text(json.dumps(record))
         with pytest.raises(publish.PublishError, match="edited or damaged"):
             exports.export(BOX, tmp_path, "job", overwrite=True)
@@ -109,8 +114,17 @@ def test_a_v1_set_is_replaced_only_when_confirmed(tmp_path):
     exports.export(BOX, tmp_path, "job")
     m = tmp_path / "job.dieline.json"
     rec = json.loads(m.read_text())
-    m.write_text(json.dumps({"format": "dieline-studio-job", "version": 1, "params": rec["parts"][0]["params"],
-                             "files": [str(tmp_path / "job.cf2")], "stem": "job"}))
+    m.write_text(
+        json.dumps(
+            {
+                "format": "dieline-studio-job",
+                "version": 1,
+                "params": rec["parts"][0]["params"],
+                "files": [str(tmp_path / "job.cf2")],
+                "stem": "job",
+            }
+        )
+    )
     (tmp_path / "job.cf2").write_text("v1 file, no hash to compare")
     with pytest.raises(publish.ExportExists):
         exports.export(BOX, tmp_path, "job")
@@ -143,8 +157,7 @@ def test_several_sample_files_wait_for_the_designer(tmp_path):
     assert sorted(p.name for p in waiting.iterdir()) == [publish.OWNER, "0-job-p1.dxf", "1-job-p2.dxf"]
     assert exports.open_job(json.loads(Path(out["job_path"]).read_text()))["set_status"] == "pending"
     done = exports.pickup(Path(out["job_path"]), st["txn"])
-    assert done["status"] == "published" and sorted(p.name for p in samples.iterdir()) == ["job-p1.dxf",
-                                                                                          "job-p2.dxf"]
+    assert done["status"] == "published" and sorted(p.name for p in samples.iterdir()) == ["job-p1.dxf", "job-p2.dxf"]
     record = json.loads(Path(out["job_path"]).read_text())
     assert record["sample_table"]["status"] == "published"
     assert exports.open_job(record)["set_status"] == "complete"
@@ -166,8 +179,9 @@ def test_a_newer_export_drops_a_pickup_still_waiting(tmp_path):
 def test_a_pickup_rechecks_the_table_folder(tmp_path):
     cad, samples = tmp_path / "cad", tmp_path / "samples"
     exports.export(BOX, cad, "job", ["cf2", "dxf"], dxf_dir=samples)
-    out = exports.export(BOX.model_copy(update={"length": 16}), cad, "job", ["cf2", "dxf"], overwrite=True,
-                         dxf_dir=samples)
+    out = exports.export(
+        BOX.model_copy(update={"length": 16}), cad, "job", ["cf2", "dxf"], overwrite=True, dxf_dir=samples
+    )
     assert out["sample_table"]["status"] == "pending"
     (samples / "job.dxf").write_text("someone edited it at the table")
     with pytest.raises(publish.ChangedOnDisk):
@@ -187,8 +201,9 @@ def _lock(root: Path, **owner) -> None:
     root.mkdir(parents=True, exist_ok=True)
     where = publish.lock_dir(root)
     where.mkdir(parents=True, exist_ok=True)
-    (where / publish.LOCK).write_text(json.dumps({"host": socket.gethostname(), "pid": os.getpid(),
-                                                   "time": time.time(), "id": "x", **owner}))
+    (where / publish.LOCK).write_text(
+        json.dumps({"host": socket.gethostname(), "pid": os.getpid(), "time": time.time(), "id": "x", **owner})
+    )
 
 
 def test_a_lock_another_workstation_holds_makes_the_export_wait(tmp_path, monkeypatch):
@@ -227,8 +242,9 @@ def test_rpc_reports_a_lock_with_its_own_code(tmp_path, monkeypatch):
     out = io.StringIO()
     server = Server(out, store)
     _lock(tmp_path / "out", pid=2**22 + 12345)
-    server._dispatch({"jsonrpc": "2.0", "id": 1, "method": "box.export",
-                      "params": {"params": BOX.model_dump(), "filename": "job"}})
+    server._dispatch(
+        {"jsonrpc": "2.0", "id": 1, "method": "box.export", "params": {"params": BOX.model_dump(), "filename": "job"}}
+    )
     err = json.loads(out.getvalue().splitlines()[-1])["error"]
     assert err["code"] == EXPORT_LOCK_STALE and err["data"]["stale"] is True and err["data"]["lock_id"] == "x"
 
@@ -284,8 +300,9 @@ def test_recovery_is_harmless_to_repeat(tmp_path, monkeypatch):
     rename = _crash_at_commit(monkeypatch, cad)
     # p1 unchanged, p2 changed: an unchanged part's old and new files are byte-for-byte the same.
     with pytest.raises(Crash):
-        exports.export_design([two()[0], ExportPart("p2", "lid", LID.model_copy(update={"length": 15}), 2)], cad,
-                              "job", overwrite=True)
+        exports.export_design(
+            [two()[0], ExportPart("p2", "lid", LID.model_copy(update={"length": 15}), 2)], cad, "job", overwrite=True
+        )
     monkeypatch.setattr(publish.os, "replace", rename)
     monkeypatch.setattr(publish, "_rollback", real_rollback)
 
@@ -310,14 +327,37 @@ def test_a_journal_that_doesnt_fit_is_kept_and_blocks(tmp_path):
     (victim / "file.txt").write_text("keep me")
     journal = cad / "job.dieline.pending.json"
     # A staging path in the journal is never used: the one this transaction would have is derived.
-    journal.write_text(json.dumps({"txn": "0" * 16, "stem": "job", "sample": False, "label": "job x",
-                                   "copied": None, "staging": str(victim), "moves": []}))
+    journal.write_text(
+        json.dumps(
+            {
+                "txn": "0" * 16,
+                "stem": "job",
+                "sample": False,
+                "label": "job x",
+                "copied": None,
+                "staging": str(victim),
+                "moves": [],
+            }
+        )
+    )
     exports.recover_all(cad, None)
     assert (victim / "file.txt").read_text() == "keep me" and not journal.exists()
     for body in (
-        {"txn": "0" * 16, "stem": "job", "sample": False, "label": "job x", "copied": None,
-         "moves": [{"kind": "install", "src": str(cad / ".dieline-staging" / ("0" * 16) / "0-job.cf2"),
-                    "dst": str(victim / "file.txt"), "sha": "0" * 64}]},
+        {
+            "txn": "0" * 16,
+            "stem": "job",
+            "sample": False,
+            "label": "job x",
+            "copied": None,
+            "moves": [
+                {
+                    "kind": "install",
+                    "src": str(cad / ".dieline-staging" / ("0" * 16) / "0-job.cf2"),
+                    "dst": str(victim / "file.txt"),
+                    "sha": "0" * 64,
+                }
+            ],
+        },
         {"txn": None, "stem": "job", "sample": False, "label": "job x", "moves": []},
     ):
         journal.write_text(json.dumps(body))
@@ -398,18 +438,32 @@ def test_reopened_parts_replace_the_session_design_keeping_ids(tmp_path):
     res = server.methods["job.open"]({"record": json.loads(Path(out["job_path"]).read_text())})
     shown = server.methods["design.replace"]({"session_id": "s1", "parts": res["parts"]})
     assert [(p["part_id"], p["label"], p["quantity"], p["piece_no"]) for p in shown["parts"]] == [
-        ("p1", "body", 2, "101"), ("p2", "lid", 2, None)]
-    plan = server.methods["export.plan"]({"session_id": "s1", "design_id": shown["design_id"],
-                                          "revision": shown["revision"], "filename": "job2",
-                                          "formats": ["cf2", "dxf"]})
+        ("p1", "body", 2, "101"),
+        ("p2", "lid", 2, None),
+    ]
+    plan = server.methods["export.plan"](
+        {
+            "session_id": "s1",
+            "design_id": shown["design_id"],
+            "revision": shown["revision"],
+            "filename": "job2",
+            "formats": ["cf2", "dxf"],
+        }
+    )
     assert plan["ready"] and [Path(f["path"]).name for f in plan["files"]] == [
-        "job2-101.cf2", "job2-101.dxf", "job2-p2.cf2", "job2-p2.dxf"]
+        "job2-101.cf2",
+        "job2-101.dxf",
+        "job2-p2.cf2",
+        "job2-p2.dxf",
+    ]
     assert plan["replaces"] == [] and not plan["pickup"]
-    plan = server.methods["export.plan"]({"session_id": "s1", "design_id": shown["design_id"],
-                                          "revision": shown["revision"], "filename": "job"})
+    plan = server.methods["export.plan"](
+        {"session_id": "s1", "design_id": shown["design_id"], "revision": shown["revision"], "filename": "job"}
+    )
     assert "job.dieline.json" in plan["replaces"]
-    res = server.methods["box.export"]({"session_id": "s1", "design_id": shown["design_id"],
-                                        "revision": shown["revision"], "filename": "job2"})
+    res = server.methods["box.export"](
+        {"session_id": "s1", "design_id": shown["design_id"], "revision": shown["revision"], "filename": "job2"}
+    )
     assert json.loads(Path(res["job_path"]).read_text())["design_id"] == shown["design_id"]
 
 
@@ -435,8 +489,7 @@ def test_a_newer_pending_set_still_replaces_what_is_at_the_table(tmp_path):
     a = exports.export_design(two(), cad, "job", ["cf2", "dxf"], dxf_dir=table)
     exports.pickup(Path(a["job_path"]), a["sample_table"]["txn"])
     exports.export(BOX, cad, "job", ["cf2", "dxf"], overwrite=True, dxf_dir=table)  # left waiting
-    c = exports.export(BOX.model_copy(update={"length": 16}), cad, "job", ["cf2", "dxf"], overwrite=True,
-                       dxf_dir=table)
+    c = exports.export(BOX.model_copy(update={"length": 16}), cad, "job", ["cf2", "dxf"], overwrite=True, dxf_dir=table)
     assert c["sample_table"]["status"] == "pending"
     assert set(c["sample_table"]["replaces"]) == {str(table / f"job-p{i}.dxf") for i in (1, 2)}
     exports.pickup(Path(c["job_path"]), c["sample_table"]["txn"])
@@ -523,13 +576,28 @@ def test_reopening_keeps_groups_and_links(tmp_path):
     store = SettingsStore(tmp_path / "settings.json")
     store.update({"output_dir": str(tmp_path / "out")})
     server = Server(io.StringIO(), store)
-    out = exports.export_design(two(), tmp_path / "out", "job", structure={
-        "groups": [{"id": "g1", "kind": "telescoping", "members": [{"ref": "p1", "role": "body", "quantity": 1},
-                                                                    {"ref": "p2", "role": "lid", "quantity": 1}]}],
-        "links": [{"id": "l1", "container": "p2", "contained": "p1"}]})
+    out = exports.export_design(
+        two(),
+        tmp_path / "out",
+        "job",
+        structure={
+            "groups": [
+                {
+                    "id": "g1",
+                    "kind": "telescoping",
+                    "members": [
+                        {"ref": "p1", "role": "body", "quantity": 1},
+                        {"ref": "p2", "role": "lid", "quantity": 1},
+                    ],
+                }
+            ],
+            "links": [{"id": "l1", "container": "p2", "contained": "p1"}],
+        },
+    )
     res = server.methods["job.open"]({"record": json.loads(Path(out["job_path"]).read_text())})
-    shown = server.methods["design.replace"]({"session_id": "s1", "parts": res["parts"], "groups": res["groups"],
-                                              "links": res["links"]})
+    shown = server.methods["design.replace"](
+        {"session_id": "s1", "parts": res["parts"], "groups": res["groups"], "links": res["links"]}
+    )
     assert [g["id"] for g in shown["groups"]] == ["g1"] and [lk["id"] for lk in shown["links"]] == ["l1"]
 
 
@@ -608,15 +676,37 @@ def test_a_main_journal_cant_reach_another_tables_waiting_files(tmp_path):
     waiting = publish.pending_dir(table) / other["sample_table"]["txn"]
     assert waiting.is_dir()
     cad.mkdir()
-    (cad / "job.dieline.pending.json").write_text(json.dumps({
-        "txn": "1" * 16, "stem": "job", "sample": False, "label": "job x", "copied": None, "moves": [],
-        "sample_folder": str(table), "sample_txn": other["sample_table"]["txn"]}))
+    (cad / "job.dieline.pending.json").write_text(
+        json.dumps(
+            {
+                "txn": "1" * 16,
+                "stem": "job",
+                "sample": False,
+                "label": "job x",
+                "copied": None,
+                "moves": [],
+                "sample_folder": str(table),
+                "sample_txn": other["sample_table"]["txn"],
+            }
+        )
+    )
     notes = exports.recover_all(cad, None)  # this table isn't one of cad's, so it isn't locked
     assert waiting.is_dir() and "were left in" in notes[0]
     # Even with that table locked (it's cad's sample table too), the set says it's another job's.
-    (cad / "job.dieline.pending.json").write_text(json.dumps({
-        "txn": "1" * 16, "stem": "job", "sample": False, "label": "job x", "copied": None, "moves": [],
-        "sample_folder": str(table), "sample_txn": other["sample_table"]["txn"]}))
+    (cad / "job.dieline.pending.json").write_text(
+        json.dumps(
+            {
+                "txn": "1" * 16,
+                "stem": "job",
+                "sample": False,
+                "label": "job x",
+                "copied": None,
+                "moves": [],
+                "sample_folder": str(table),
+                "sample_txn": other["sample_table"]["txn"],
+            }
+        )
+    )
     exports.recover_all(cad, table)
     assert waiting.is_dir()
     exports.pickup(Path(other["job_path"]), other["sample_table"]["txn"])
@@ -803,8 +893,9 @@ def test_a_replaced_sample_file_vanishing_mid_export_changes_nothing(tmp_path, m
     with pytest.raises(publish.ChangedOnDisk):
         exports.export(BOX, cad, "job", ["cf2", "dxf"], overwrite=True, dxf_dir=table)
     monkeypatch.undo()
-    assert {p: b for p, b in files(tmp_path).items() if publish.INDEX not in p.name} == \
-        {p: b for p, b in before.items() if publish.INDEX not in p.name}
+    assert {p: b for p, b in files(tmp_path).items() if publish.INDEX not in p.name} == {
+        p: b for p, b in before.items() if publish.INDEX not in p.name
+    }
 
 
 def test_files_a_table_doesnt_record_make_the_set_unverified(tmp_path):
@@ -831,8 +922,7 @@ def test_a_sample_file_edited_during_the_export_is_never_replaced(tmp_path, monk
 
     monkeypatch.setattr(publish, "stage", stage_then_edit)
     with pytest.raises(publish.ChangedOnDisk):
-        exports.export(BOX.model_copy(update={"length": 16}), cad, "job", ["cf2", "dxf"], overwrite=True,
-                       dxf_dir=table)
+        exports.export(BOX.model_copy(update={"length": 16}), cad, "job", ["cf2", "dxf"], overwrite=True, dxf_dir=table)
     assert (table / "job.dxf").read_text() == "edited at the table meanwhile"
     assert not [p for p in publish.pending_dir(table).iterdir() if publish.valid_txn(p.name)]
 
@@ -883,9 +973,20 @@ def test_a_drive_root_in_a_main_journal_is_kept_not_crashed_on(tmp_path):
     cad = tmp_path / "cad"
     exports.export(BOX, cad, "job")
     journal = cad / "job.dieline.pending.json"
-    journal.write_text(json.dumps({"txn": "1" * 16, "stem": "job", "sample": False, "label": "job x",
-                                   "copied": None, "moves": [], "sample_folder": tmp_path.anchor,
-                                   "sample_txn": "2" * 16}))
+    journal.write_text(
+        json.dumps(
+            {
+                "txn": "1" * 16,
+                "stem": "job",
+                "sample": False,
+                "label": "job x",
+                "copied": None,
+                "moves": [],
+                "sample_folder": tmp_path.anchor,
+                "sample_txn": "2" * 16,
+            }
+        )
+    )
     notes = exports.recover_all(cad, None)
     assert notes and "drive root" in notes[0] and journal.exists()
 
@@ -906,9 +1007,10 @@ def test_a_file_saved_while_it_moves_aside_goes_back_untouched(tmp_path, monkeyp
     hook_moves(monkeypatch, before=save)
     longer = BOX.model_copy(update={"length": 16})
     if table:  # the main folder committed; the table keeps the saved file and the new one waits
-        out = exports.export(longer, cad, "job", ["cf2", "dxf"], overwrite=True, dxf_dir=samples,
-                             confirm_pickup=True)
-        assert out["sample_table"]["status"] == "pending" and "changed during the export" in out["sample_table"]["error"]
+        out = exports.export(longer, cad, "job", ["cf2", "dxf"], overwrite=True, dxf_dir=samples, confirm_pickup=True)
+        assert (
+            out["sample_table"]["status"] == "pending" and "changed during the export" in out["sample_table"]["error"]
+        )
         assert not (publish.pending_dir(samples) / "job.dieline.pending.json").exists()
     else:
         with pytest.raises(publish.ChangedOnDisk):
@@ -923,8 +1025,9 @@ def test_main_folder_records_still_own_their_sample_table_files(tmp_path):
     table.mkdir()
     cad.mkdir()
     (table / "oth-er.dxf").write_text("a version 1 job's DXF, from before the ownership index")
-    (cad / "oth-er.dieline.json").write_text(json.dumps({"format": "dieline-studio-job", "version": 1,
-                                                          "files": [str(table / "oth-er.dxf")]}))
+    (cad / "oth-er.dieline.json").write_text(
+        json.dumps({"format": "dieline-studio-job", "version": 1, "files": [str(table / "oth-er.dxf")]})
+    )
     with pytest.raises(publish.OwnedByAnother, match="oth-er"):
         exports.export_design(two("er", "x"), cad, "oth", ["dxf"], overwrite=True, dxf_dir=table)
     assert (table / "oth-er.dxf").read_text().startswith("a version 1")
@@ -995,8 +1098,6 @@ def test_a_drive_root_sample_folder_never_joins_the_set(tmp_path):
 
 
 # ------------------------------------------------------------------ from the Phase 1d seventh reviews
-
-
 
 
 def test_a_resave_of_the_original_bytes_keeps_the_conflict(tmp_path, monkeypatch):
@@ -1101,8 +1202,6 @@ def test_a_refused_archive_move_doesnt_block_the_next_export(tmp_path, monkeypat
     exports.export(BOX.model_copy(update={"length": 16}), cad, "job", ["cf2", "dxf"], overwrite=True)
 
 
-
-
 def test_a_save_onto_the_emptied_path_is_never_overwritten(tmp_path, monkeypatch):
     cad = tmp_path / "cad"
     exports.export(BOX, cad, "job")
@@ -1139,14 +1238,20 @@ def test_rpc_revisions_must_be_whole_numbers_and_partition_pieces_export_with_th
     assert shown["revision"] == 1
     # (a) True == 1 in Python: a bool isn't a revision
     with pytest.raises(RpcError, match="expected"):
-        server.methods["design.replace"]({"session_id": "s1", "params": BOX.model_dump(),
-                                          "expected": {"design_id": shown["design_id"], "revision": True}})
+        server.methods["design.replace"](
+            {
+                "session_id": "s1",
+                "params": BOX.model_dump(),
+                "expected": {"design_id": shown["design_id"], "revision": True},
+            }
+        )
     with pytest.raises(RpcError, match="revision"):
         server.methods["export.plan"]({"session_id": "s1", "design_id": shown["design_id"], "revision": True})
     assert server.store.current("s1").revision == 1
     # (b) one piece's parameters alone would skip its set's checks: refused with the reason
-    sp = partitions.spec_from_inputs("box_cells", {"length": 12, "width": 9, "depth": 6, "cells_long": 3,
-                                                   "cells_short": 2})
+    sp = partitions.spec_from_inputs(
+        "box_cells", {"length": 12, "width": 9, "depth": 6, "cells_long": 3, "cells_short": 2}
+    )
     piece = partitions.PartitionParams(board="32 B KR", role="long", set=sp).model_dump()
     with pytest.raises(RpcError, match="exported with its set"):
         server.methods["export.plan"]({"params": piece})
@@ -1157,8 +1262,9 @@ def test_rpc_revisions_must_be_whole_numbers_and_partition_pieces_export_with_th
     d, gid = partsets.add_set(d, sp, contained_in="carton")
     d = replace(d, links=(*d.links, FitLink("fit_gone", "p9", gid)))
     held = server.store.mutate("s1", lambda cur: d, expected="any")
-    plan = server.methods["export.plan"]({"session_id": "s1", "design_id": held["design_id"],
-                                          "revision": held["revision"], "formats": ["cf2", "dxf"]})
+    plan = server.methods["export.plan"](
+        {"session_id": "s1", "design_id": held["design_id"], "revision": held["revision"], "formats": ["cf2", "dxf"]}
+    )
     assert not plan["ready"] and set(plan["formats"]) == {"cf2", "dxf"}
     assert all(not f["ready"] and f["blocking"] for f in plan["formats"].values())
 
@@ -1172,8 +1278,9 @@ def test_a_held_partition_piece_without_its_set_is_not_exported(tmp_path):
     store = SettingsStore(tmp_path / "settings.json")
     store.update({"output_dir": str(tmp_path / "out")})
     server = Server(io.StringIO(), store)
-    sp = partitions.spec_from_inputs("box_cells", {"length": 12, "width": 9, "depth": 6, "cells_long": 3,
-                                                   "cells_short": 2})
+    sp = partitions.spec_from_inputs(
+        "box_cells", {"length": 12, "width": 9, "depth": 6, "cells_long": 3, "cells_short": 2}
+    )
     piece = partitions.PartitionParams(board="32 B KR", role="long", set=sp).model_dump()
     lone = server.methods["design.replace"]({"session_id": "s1", "parts": [{"part_id": "p1", "params": piece}]})
     target = {"session_id": "s1", "design_id": lone["design_id"], "revision": lone["revision"], "formats": ["cf2"]}
@@ -1200,25 +1307,34 @@ def test_a_set_whose_parts_make_fewer_than_it_holds_is_not_exported(tmp_path):
     store = SettingsStore(tmp_path / "settings.json")
     store.update({"output_dir": str(tmp_path / "out")})
     server = Server(io.StringIO(), store)
-    sp = partitions.spec_from_inputs("box_cells", {"length": 12, "width": 9, "depth": 6, "cells_long": 3,
-                                                   "cells_short": 2})
+    sp = partitions.spec_from_inputs(
+        "box_cells", {"length": 12, "width": 9, "depth": 6, "cells_long": 3, "cells_short": 2}
+    )
     d, gid = partsets.add_set(new_design(BOX, "carton"), sp, contained_in="carton")
     group = next(g for g in d.groups if g.id == gid)
     short = next(m for m in group.members if m.quantity > 1)
     d = replace(d, parts=tuple(replace(p, quantity=1) if p.id == short.ref else p for p in d.parts))
     held = server.store.mutate("s1", lambda cur: d, expected="any")
-    plan = server.methods["export.plan"]({"session_id": "s1", "design_id": held["design_id"],
-                                          "revision": held["revision"]})
+    plan = server.methods["export.plan"](
+        {"session_id": "s1", "design_id": held["design_id"], "revision": held["revision"]}
+    )
     assert not plan["ready"] and "but the part makes 1" in plan["blocking"][0]
     # One part listed twice in its set, each at 1: the set counts 2, the job makes 1.
     d, gid = partsets.add_set(new_design(BOX, "carton"), sp, contained_in="carton")
     group = next(g for g in d.groups if g.id == gid)
     short = next(m for m in group.members if m.quantity > 1)
-    twice = replace(group, members=tuple(m for m in group.members if m is not short) +
-                    (replace(short, quantity=1), replace(short, quantity=1)))
-    d = replace(d, groups=tuple(twice if g.id == gid else g for g in d.groups),
-                parts=tuple(replace(p, quantity=1) if p.id == short.ref else p for p in d.parts))
+    twice = replace(
+        group,
+        members=tuple(m for m in group.members if m is not short)
+        + (replace(short, quantity=1), replace(short, quantity=1)),
+    )
+    d = replace(
+        d,
+        groups=tuple(twice if g.id == gid else g for g in d.groups),
+        parts=tuple(replace(p, quantity=1) if p.id == short.ref else p for p in d.parts),
+    )
     held = server.store.mutate("s1", lambda cur: d, expected="any")
-    plan = server.methods["export.plan"]({"session_id": "s1", "design_id": held["design_id"],
-                                          "revision": held["revision"]})
+    plan = server.methods["export.plan"](
+        {"session_id": "s1", "design_id": held["design_id"], "revision": held["revision"]}
+    )
     assert not plan["ready"] and "listed 2 times" in " ".join(plan["blocking"])

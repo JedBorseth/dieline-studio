@@ -25,16 +25,18 @@ def usable(models: list[dict]) -> list[dict]:
         if "tools" not in params or "image" not in inputs or mid.endswith(":batch"):
             continue
         pricing = m.get("pricing") or {}
-        out.append({
-            "id": mid,
-            "label": m.get("name") or mid,
-            "context": m.get("context_length"),
-            "input_per_mtok": _per_mtok(pricing.get("prompt")),
-            "output_per_mtok": _per_mtok(pricing.get("completion")),
-            "reasoning": "reasoning" in params,
-            "efforts": (m.get("reasoning") or {}).get("supported_efforts") or [],
-            "max_completion_tokens": (m.get("top_provider") or {}).get("max_completion_tokens"),
-        })
+        out.append(
+            {
+                "id": mid,
+                "label": m.get("name") or mid,
+                "context": m.get("context_length"),
+                "input_per_mtok": _per_mtok(pricing.get("prompt")),
+                "output_per_mtok": _per_mtok(pricing.get("completion")),
+                "reasoning": "reasoning" in params,
+                "efforts": (m.get("reasoning") or {}).get("supported_efforts") or [],
+                "max_completion_tokens": (m.get("top_provider") or {}).get("max_completion_tokens"),
+            }
+        )
     return sorted(out, key=lambda m: m["id"])
 
 
@@ -56,6 +58,7 @@ def list_models(refresh: bool = False) -> list[dict]:
     with _lock:
         _cache = (time.monotonic(), models)
     return models
+
 
 EFFORT_ORDER = ("minimal", "low", "medium", "high", "xhigh", "max")
 

@@ -12,16 +12,17 @@ import json
 import logging
 import sys
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable, TextIO
+from typing import Any, TextIO
 
 from pydantic import ValidationError
 
 from . import __version__, designs, exports, models
 from .agent import Agent
 from .designs import BoxParams
-from .designstore import DesignChanged, DesignStore, new_design
+from .designstore import DesignChanged, DesignStore
 from .settings import SettingsStore
 
 log = logging.getLogger(__name__)
@@ -94,8 +95,13 @@ class Server:
             self._send({"jsonrpc": "2.0", "id": None, "error": {"code": PARSE_ERROR, "message": str(exc)}})
             return
         if not isinstance(msg, dict) or not isinstance(msg.get("method"), str):
-            self._send({"jsonrpc": "2.0", "id": msg.get("id") if isinstance(msg, dict) else None,
-                        "error": {"code": INVALID_REQUEST, "message": "invalid request"}})
+            self._send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": msg.get("id") if isinstance(msg, dict) else None,
+                    "error": {"code": INVALID_REQUEST, "message": "invalid request"},
+                }
+            )
             return
         self._pool.submit(self._dispatch, msg)
 
@@ -113,20 +119,37 @@ class Server:
         except RpcError as exc:
             reply = {"jsonrpc": "2.0", "id": req_id, "error": {"code": exc.code, "message": str(exc)}}
         except ValidationError as exc:
-            reply = {"jsonrpc": "2.0", "id": req_id,
-                     "error": {"code": INVALID_PARAMS, "message": _validation_message(exc)}}
+            reply = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": INVALID_PARAMS, "message": _validation_message(exc)},
+            }
         except DesignChanged:
-            reply = {"jsonrpc": "2.0", "id": req_id, "error": {
-                "code": DESIGN_CHANGED,
-                "message": "The design changed since this was shown (the chat updated it). Showing the current "
-                           "design; check it, then try again."}}
+            reply = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {
+                    "code": DESIGN_CHANGED,
+                    "message": "The design changed since this was shown (the chat updated it). Showing the current "
+                    "design; check it, then try again.",
+                },
+            }
         except designs.ExportExists as exc:
-            reply = {"jsonrpc": "2.0", "id": req_id,
-                     "error": {"code": EXPORT_EXISTS, "message": str(exc), "data": {"files": exc.names}}}
+            reply = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": EXPORT_EXISTS, "message": str(exc), "data": {"files": exc.names}},
+            }
         except exports.LockHeld as exc:
-            reply = {"jsonrpc": "2.0", "id": req_id,
-                     "error": {"code": EXPORT_LOCK_STALE if exc.stale else EXPORT_LOCKED, "message": str(exc),
-                               "data": {"stale": exc.stale, "folder": str(exc.folder), "lock_id": exc.lock_id}}}
+            reply = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {
+                    "code": EXPORT_LOCK_STALE if exc.stale else EXPORT_LOCKED,
+                    "message": str(exc),
+                    "data": {"stale": exc.stale, "folder": str(exc.folder), "lock_id": exc.lock_id},
+                },
+            }
         except (ValueError, RuntimeError) as exc:  # expected, user-facing failures
             reply = {"jsonrpc": "2.0", "id": req_id, "error": {"code": APP_ERROR, "message": str(exc)}}
         except Exception as exc:
@@ -154,8 +177,9 @@ class Server:
         expected: Any = "any"
         if "expected" in p:  # what the form showed when the designer pressed Generate (null: nothing)
             e = p["expected"]
-            if e is not None and not (isinstance(e, dict) and isinstance(e.get("design_id"), str)
-                                      and _is_int(e.get("revision"))):
+            if e is not None and not (
+                isinstance(e, dict) and isinstance(e.get("design_id"), str) and _is_int(e.get("revision"))
+            ):
                 raise RpcError(INVALID_PARAMS, "expected must be {design_id, revision} or null")
             expected = None if e is None else (e["design_id"], e["revision"])
         if p.get("parts") is not None:
@@ -163,8 +187,9 @@ class Server:
             if not isinstance(raw, list) or not raw or not all(isinstance(x, dict) for x in raw):
                 raise RpcError(INVALID_PARAMS, "parts must be a non-empty list of parts")
             parts = [{**x, "params": designs.parse_params(x.get("params") or {})} for x in raw]
-            return self.agent.set_parts(_str(p, "session_id"), parts, p.get("groups") or [], p.get("links") or [],
-                                        expected)
+            return self.agent.set_parts(
+                _str(p, "session_id"), parts, p.get("groups") or [], p.get("links") or [], expected
+            )
         params = BoxParams.model_validate(p.get("params") or {})
         return self.agent.set_design(_str(p, "session_id"), params, expected)
 
@@ -181,14 +206,20 @@ class Server:
             checks = self.store.check_exportable(snap)  # the design's own checks block it too
             payload = self.store.payload(snap)
             return self.store.export_parts(snap), {
-                "design_id": snap.id, "revision": snap.revision, "design_checks": checks,
-                "structure": {"groups": payload["groups"], "links": payload["links"]}}
+                "design_id": snap.id,
+                "revision": snap.revision,
+                "design_checks": checks,
+                "structure": {"groups": payload["groups"], "links": payload["links"]},
+            }
         raw = p.get("params") or {}
         if isinstance(raw, dict) and raw.get("style") == "partition-slotted":
             # One piece's parameters alone would skip its set's crossing, interlock and fit checks.
-            raise RpcError(INVALID_PARAMS, "a partition piece is exported with its set: export the design the "
-                                           "engine holds (session_id, design_id and revision), not one piece's "
-                                           "parameters")
+            raise RpcError(
+                INVALID_PARAMS,
+                "a partition piece is exported with its set: export the design the "
+                "engine holds (session_id, design_id and revision), not one piece's "
+                "parameters",
+            )
         params = designs.parse_params(raw)
         return [exports.ExportPart("p1", params.style, params)], {}
 
@@ -211,21 +242,37 @@ class Server:
                 raise RpcError(INVALID_PARAMS, f"{k} must be true or false")
         flags["break_lock"] = _lock_id(p)
         cfg = self.settings.settings
-        return exports.export_design(parts, cfg.resolved_output_dir(), filename, formats, flags["overwrite"],
-                                     cfg.resolved_dxf_dir(), **about, break_lock=flags["break_lock"],
-                                     confirm_pickup=flags["confirm_pickup"],  # its reply offers the pickup
-                                     dxf_expand_perfs=_flag(p, "dxf_expand_perfs"))
+        return exports.export_design(
+            parts,
+            cfg.resolved_output_dir(),
+            filename,
+            formats,
+            flags["overwrite"],
+            cfg.resolved_dxf_dir(),
+            **about,
+            break_lock=flags["break_lock"],
+            confirm_pickup=flags["confirm_pickup"],  # its reply offers the pickup
+            dxf_expand_perfs=_flag(p, "dxf_expand_perfs"),
+        )
 
     def _export_plan(self, p: dict[str, Any]) -> dict[str, Any]:
         filename, formats = self._export_args(p)
         try:
             parts, _ = self._export_target(p)
         except designs.DesignCheckFailed as exc:
-            return {"ready": False, "blocking": [str(exc)], "files": [], "job_path": None, "replaces": [],
-                    "pickup": False, "formats": {f: {"ready": False, "blocking": [str(exc)]} for f in ("cf2", "dxf")}}
+            return {
+                "ready": False,
+                "blocking": [str(exc)],
+                "files": [],
+                "job_path": None,
+                "replaces": [],
+                "pickup": False,
+                "formats": {f: {"ready": False, "blocking": [str(exc)]} for f in ("cf2", "dxf")},
+            }
         cfg = self.settings.settings
-        return exports.plan(parts, cfg.resolved_output_dir(), filename, formats, cfg.resolved_dxf_dir(),
-                            _flag(p, "dxf_expand_perfs"))
+        return exports.plan(
+            parts, cfg.resolved_output_dir(), filename, formats, cfg.resolved_dxf_dir(), _flag(p, "dxf_expand_perfs")
+        )
 
     def _export_pickup(self, p: dict[str, Any]) -> dict[str, Any]:
         return exports.pickup(Path(_str(p, "job_path")), _str(p, "txn"), break_lock=_lock_id(p))
@@ -265,8 +312,7 @@ class Server:
 
     def _approve_import(self, p: dict[str, Any]) -> dict[str, Any]:
         """The designer approved an artwork import on its chat card (the agent can't)."""
-        return self.agent.approve_import(_str(p, "session_id"), _str(p, "import_id"),
-                                         _flag(p, "without_unsupported"))
+        return self.agent.approve_import(_str(p, "session_id"), _str(p, "import_id"), _flag(p, "without_unsupported"))
 
     def _acknowledge(self, p: dict[str, Any]) -> dict[str, Any]:
         """The designer acknowledged suspicious artwork in the checks panel, on the design they see."""
@@ -326,7 +372,7 @@ def main() -> None:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
     # Binary-safe UTF-8 on Windows pipes regardless of the console code page.
-    stdin = open(sys.stdin.fileno(), "r", encoding="utf-8", newline="\n", closefd=False)
+    stdin = open(sys.stdin.fileno(), encoding="utf-8", newline="\n", closefd=False)
     stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", newline="\n", closefd=False)
     sys.stdout = sys.stderr  # stray print() calls must never corrupt the protocol stream
     Server(stdout).serve(stdin)

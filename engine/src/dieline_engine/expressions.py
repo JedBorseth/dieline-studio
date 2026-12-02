@@ -59,8 +59,9 @@ class Env:
         return 1.0 if self.units == "in" else MM_PER_IN
 
 
-def env_for(units: str, board: Any = None, dims: dict[str, float] | None = None,
-            params: dict[str, float] | None = None) -> Env:
+def env_for(
+    units: str, board: Any = None, dims: dict[str, float] | None = None, params: dict[str, float] | None = None
+) -> Env:
     """An environment for a part. Board values are inches and are converted;
     dims are already in the part's units; params are lengths in the part's units."""
     env = Env(units)
@@ -137,8 +138,9 @@ def _tokens(text: str, units: str) -> list[_Tok]:
             # A unit right after a number literal: 2in, 50mm, 1/16in, 1 1/2 in.
             if raw in ("in", "mm") and out and out[-1].kind == "num" and out[-1].unit is None:
                 if ":" in out[-1].text:  # 2:12 is already inches and sixteenths
-                    raise ExpressionError(f"{out[-1].text}{raw}: sixteenths ({out[-1].text}) are inches already "
-                                          "and take no unit")
+                    raise ExpressionError(
+                        f"{out[-1].text}{raw}: sixteenths ({out[-1].text}) are inches already and take no unit"
+                    )
                 last = out.pop()
                 out.append(_Tok("num", last.text + raw, last.value, raw))
             else:
@@ -266,8 +268,10 @@ class _Parser:
 
 def _add(a: Value, b: Value, op: str, text: str) -> Value:
     if a.dim is not None and b.dim is not None and a.dim != b.dim:
-        raise ExpressionError(f"can't {'add' if op == '+' else 'subtract'} a {_word(b.dim)} "
-                              f"{'to' if op == '+' else 'from'} a {_word(a.dim)} in {text!r}")
+        raise ExpressionError(
+            f"can't {'add' if op == '+' else 'subtract'} a {_word(b.dim)} "
+            f"{'to' if op == '+' else 'from'} a {_word(a.dim)} in {text!r}"
+        )
     dim = a.dim if a.dim is not None else b.dim
     return Value(a.v + b.v if op == "+" else a.v - b.v, dim)
 
@@ -283,8 +287,9 @@ def _mul(a: Value, b: Value, op: str, text: str) -> Value:
         dim = da - db
         v = a.v / b.v
     if dim not in (0, 1):
-        raise ExpressionError(f"{text!r} multiplies lengths together (an area or worse); a length or a "
-                              "scalar is needed")
+        raise ExpressionError(
+            f"{text!r} multiplies lengths together (an area or worse); a length or a scalar is needed"
+        )
     if a.dim is None and b.dim is None:
         dim = None  # two bare numbers stay untyped: 3 / 4 * W is still a length
     return Value(v, dim)
@@ -359,7 +364,7 @@ def evaluate_all(exprs: dict[str, Any], env: Env) -> dict[str, float]:
         if state.get(n) == 2:
             return
         if state.get(n) == 1:
-            loop = path[path.index(n):] + [n]
+            loop = path[path.index(n) :] + [n]
             raise ExpressionError(f"these expressions depend on each other in a loop: {' -> '.join(loop)}")
         state[n] = 1
         for d in sorted(deps[n]):

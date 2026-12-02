@@ -80,8 +80,7 @@ def write_cf2(dieline: Dieline, pointage: float = DEFAULT_POINTAGE) -> str:
             (cx, cy) = seg.center
             for (sx, sy), (ex, ey) in _arc_pieces(seg):
                 out.append(
-                    f"A,{pt},{code},0,{_num(sx)},{_num(sy)},{_num(ex)},{_num(ey)},"
-                    f"{_num(cx)},{_num(cy)},{direction},0,0"
+                    f"A,{pt},{code},0,{_num(sx)},{_num(sy)},{_num(ex)},{_num(ey)},{_num(cx)},{_num(cy)},{direction},0,0"
                 )
     out += ["END", "$EOF"]
     return "\r\n".join(out) + "\r\n"
@@ -119,7 +118,7 @@ class _Affine:
     f: float = 0.0
 
     @staticmethod
-    def call(dx: float, dy: float, angle_deg: float, sx: float, sy: float) -> "_Affine":
+    def call(dx: float, dy: float, angle_deg: float, sx: float, sy: float) -> _Affine:
         # CFF2 subroutine call: rotate, then scale/mirror, then translate.
         r = math.radians(angle_deg)
         cos, sin = math.cos(r), math.sin(r)
@@ -129,7 +128,7 @@ class _Affine:
         x, y = p
         return (self.a * x + self.b * y + self.e, self.c * x + self.d * y + self.f)
 
-    def then(self, outer: "_Affine") -> "_Affine":
+    def then(self, outer: _Affine) -> _Affine:
         """The transform that applies self first, then outer."""
         o = outer
         return _Affine(

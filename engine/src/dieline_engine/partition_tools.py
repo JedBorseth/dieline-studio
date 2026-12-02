@@ -18,38 +18,55 @@ from .partitions import Box, Refused
 
 NAMES = ("create_partition", "choose_layout", "link_fit", "unlink_fit", "create_stack")
 
-_LEN = {"type": ["number", "string"],
-        "description": "A length in the units given: a number, a fraction ('5 1/4'), ArtiosCAD sixteenths "
-                       "('5:04', inches only) or an expression ('D - 1/2', '2 * CAL')"}
+_LEN = {
+    "type": ["number", "string"],
+    "description": "A length in the units given: a number, a fraction ('5 1/4'), ArtiosCAD sixteenths "
+    "('5:04', inches only) or an expression ('D - 1/2', '2 * CAL')",
+}
 _LIST = {"type": "array", "items": _LEN}
 _RULES = {
     "units": {"type": "string", "enum": ["in", "mm"]},
     "board": {"type": "string", "description": "Board code for every piece (default 32 B KR)"},
     "board_long": {"type": "string", "description": "Board for the long pieces (default: board)"},
     "board_short": {"type": "string", "description": "Board for the short pieces (default: board)"},
-    "boards_long": {"type": "array", "items": {"type": "string"},
-                    "description": "One board per long piece, first wall first (mixed boards)"},
+    "boards_long": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "One board per long piece, first wall first (mixed boards)",
+    },
     "boards_short": {"type": "array", "items": {"type": "string"}},
     "height": {**_LEN, "description": "Piece height (default: the box's inside depth; shorter is allowed)"},
     "clearance": {**_LEN, "description": "Total drop-in clearance per axis (default 1/8), split between the ends"},
-    "clearance_long": _LEN, "clearance_short": _LEN,
-    "slot_dir": {"type": "string", "enum": ["long_top", "short_top"],
-                 "description": "long_top (default): long pieces slotted from the top, short from the bottom"},
+    "clearance_long": _LEN,
+    "clearance_short": _LEN,
+    "slot_dir": {
+        "type": "string",
+        "enum": ["long_top", "short_top"],
+        "description": "long_top (default): long pieces slotted from the top, short from the bottom",
+    },
     "mouth": {"type": "string", "enum": ["lead_in", "square"], "description": "Default lead_in (1/8 x 45 deg)"},
     "lead_in": {**_LEN, "description": "Lead-in size (default 1/8); reduced automatically to fit"},
     "overcut": {**_LEN, "description": "How far each slot goes past the middle (default 1/32)"},
     "slot_width": {**_LEN, "description": "Only to override the rule (mating CAL + 1/32, or + 1/16 over 1/8 CAL)"},
-    "flute": {"type": "string", "enum": ["vertical", "horizontal"], "description": "In the assembled set (default "
-                                                                                   "vertical)"},
+    "flute": {
+        "type": "string",
+        "enum": ["vertical", "horizontal"],
+        "description": "In the assembled set (default vertical)",
+    },
 }
 _ACTION = {
-    "action": {"type": "string", "enum": ["add", "replace_design", "replace_set"],
-               "description": "add: another set in the design. replace_design: the set becomes the whole design. "
-                              "replace_set: replace the set named by set_id, keeping its id and links. Default: add "
-                              "when contained_in is given, otherwise replace_design."},
+    "action": {
+        "type": "string",
+        "enum": ["add", "replace_design", "replace_set"],
+        "description": "add: another set in the design. replace_design: the set becomes the whole design. "
+        "replace_set: replace the set named by set_id, keeping its id and links. Default: add "
+        "when contained_in is given, otherwise replace_design.",
+    },
     "set_id": {"type": "string", "description": "The partition set to replace (action replace_set)"},
-    "contained_in": {"type": "string", "description": "The box part (id or label) the set goes in: it supplies the "
-                                                      "inside size and a fit link is made"},
+    "contained_in": {
+        "type": "string",
+        "description": "The box part (id or label) the set goes in: it supplies the inside size and a fit link is made",
+    },
     "label": {"type": "string", "description": "A short name for the set's parts, e.g. 'divider'"},
     "dry_run": {"type": "boolean"},
 }
@@ -75,30 +92,54 @@ TOOLS: list[dict[str, Any]] = [
                 "input_mode": {"type": "string", "enum": list(partitions.MODES)},
                 "length": {**_LEN, "description": "box_cells: box inside length (the long axis)"},
                 "width": {**_LEN, "description": "box_cells: box inside width"},
-                "depth": {**_LEN, "description": "Box inside depth (box_cells; optional otherwise, for the "
-                                                 "height check)"},
-                "cells_long": {"type": ["integer", "array"], "items": _LEN,
-                               "description": "box_cells: how many cells along the long axis. cell_sizes: the "
-                                              "list of installed cell sizes along it"},
+                "depth": {
+                    **_LEN,
+                    "description": "Box inside depth (box_cells; optional otherwise, for the height check)",
+                },
+                "cells_long": {
+                    "type": ["integer", "array"],
+                    "items": _LEN,
+                    "description": "box_cells: how many cells along the long axis. cell_sizes: the "
+                    "list of installed cell sizes along it",
+                },
                 "cells_short": {"type": ["integer", "array"], "items": _LEN},
-                "pieces": {"type": "array", "items": {"type": "object", "properties": {
-                    "axis": {"type": "string", "enum": ["long", "short"]}, "length": _LEN, "height": _LEN,
-                    "slots": _LIST, "from": {"type": "string", "enum": ["start", "end"]},
-                    "board": {"type": "string"}, "quantity": {"type": "integer", "minimum": 1}},
-                    "required": ["axis", "length", "height"]},
-                    "description": "pieces mode: the piece types"},
+                "pieces": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "axis": {"type": "string", "enum": ["long", "short"]},
+                            "length": _LEN,
+                            "height": _LEN,
+                            "slots": _LIST,
+                            "from": {"type": "string", "enum": ["start", "end"]},
+                            "board": {"type": "string"},
+                            "quantity": {"type": "integer", "minimum": 1},
+                        },
+                        "required": ["axis", "length", "height"],
+                    },
+                    "description": "pieces mode: the piece types",
+                },
                 "count": {"type": "integer", "minimum": 2, "description": "product: how many items"},
-                "item": {"type": "object", "description": "product: {diameter} or {length, width}",
-                         "properties": {"diameter": _LEN, "length": _LEN, "width": _LEN}},
+                "item": {
+                    "type": "object",
+                    "description": "product: {diameter} or {length, width}",
+                    "properties": {"diameter": _LEN, "length": _LEN, "width": _LEN},
+                },
                 "item_height": _LEN,
-                "cell_clearance": {**_LEN, "description": "product: clearance per side of each item (default "
-                                                          "1/16)"},
-                "max_box": {"type": "object", "properties": {"length": _LEN, "width": _LEN, "depth": _LEN},
-                            "description": "product: the biggest box inside the set may need"},
-                "perimeter": {"description": "product: 'none' (default), {air_cells: width} (an empty ring of "
-                                             "cells) or {liner: thickness} (room for liner pads)"},
+                "cell_clearance": {**_LEN, "description": "product: clearance per side of each item (default 1/16)"},
+                "max_box": {
+                    "type": "object",
+                    "properties": {"length": _LEN, "width": _LEN, "depth": _LEN},
+                    "description": "product: the biggest box inside the set may need",
+                },
+                "perimeter": {
+                    "description": "product: 'none' (default), {air_cells: width} (an empty ring of "
+                    "cells) or {liner: thickness} (room for liner pads)"
+                },
                 "confirm_degenerate": {"type": "boolean"},
-                **_RULES, **_ACTION,
+                **_RULES,
+                **_ACTION,
             },
             "required": ["input_mode"],
             "additionalProperties": False,
@@ -133,9 +174,11 @@ TOOLS: list[dict[str, Any]] = [
         ),
         "input_schema": {
             "type": "object",
-            "properties": {"container": {"type": "string", "description": "Part id/label or group id"},
-                           "contained": {"type": "string", "description": "Part id/label or group id (a set)"},
-                           "dry_run": {"type": "boolean"}},
+            "properties": {
+                "container": {"type": "string", "description": "Part id/label or group id"},
+                "contained": {"type": "string", "description": "Part id/label or group id (a set)"},
+                "dry_run": {"type": "boolean"},
+            },
             "required": ["container", "contained"],
             "additionalProperties": False,
         },
@@ -143,8 +186,12 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "unlink_fit",
         "description": "Remove a fit link by its id.",
-        "input_schema": {"type": "object", "properties": {"link": {"type": "string"}, "dry_run": {"type": "boolean"}},
-                         "required": ["link"], "additionalProperties": False},
+        "input_schema": {
+            "type": "object",
+            "properties": {"link": {"type": "string"}, "dry_run": {"type": "boolean"}},
+            "required": ["link"],
+            "additionalProperties": False,
+        },
     },
     {
         "name": "create_stack",
@@ -268,8 +315,9 @@ def dispatch(ag: Any, s: Any, name: str, args: dict[str, Any], call_id: str | No
     if not isinstance(tiers, list) or not all(isinstance(t, str) for t in tiers):
         raise ValueError("tiers must list partition set ids")
     pad_board, contained_in = args.get("pad_board"), args.get("contained_in")
-    payload = ag._mutate(s, lambda d: partsets.add_stack(d, tiers, pads, pad_board, contained_in)[0], call_id, dry,
-                         None)
+    payload = ag._mutate(
+        s, lambda d: partsets.add_stack(d, tiers, pads, pad_board, contained_in)[0], call_id, dry, None
+    )
     return view(payload, None)
 
 
@@ -285,8 +333,14 @@ def _create(ag: Any, s: Any, args: dict[str, Any], call_id: str | None) -> dict[
     container = _container(cur, contained_in)
     if container is None and action == "replace_set" and cur is not None:
         # The set's own box (its fit link) still gives the inside size; no new link is made.
-        held_by = next((lk.container for lk in cur.links if lk.contained == set_id
-                        and any(p.id == lk.container for p in cur.parts)), None)
+        held_by = next(
+            (
+                lk.container
+                for lk in cur.links
+                if lk.contained == set_id and any(p.id == lk.container for p in cur.parts)
+            ),
+            None,
+        )
         if held_by is not None and getattr(cur.part(held_by).params, "style", None) != "partition-slotted":
             container = _container(cur, held_by)
     inputs = {k: v for k, v in args.items() if k not in _META}
@@ -298,10 +352,16 @@ def _create(ag: Any, s: Any, args: dict[str, Any], call_id: str | None) -> dict[
         exact = any(c["spare_cells"] == 0 and not c["degenerate"] for c in offered)
         return {
             "candidates": offered,
-            "note": ("Nothing is drawn yet. These cards are shown to the designer: wait for them to click one, or "
-                     "to name one (its id) in a message before calling choose_layout. Sheet usage is an estimate."
-                     + ("" if exact else f" There's no exact layout for {inputs['count']} without a 1 x n strip, "
-                                         "so these have spare cells.")),
+            "note": (
+                "Nothing is drawn yet. These cards are shown to the designer: wait for them to click one, or "
+                "to name one (its id) in a message before calling choose_layout. Sheet usage is an estimate."
+                + (
+                    ""
+                    if exact
+                    else f" There's no exact layout for {inputs['count']} without a 1 x n strip, "
+                    "so these have spare cells."
+                )
+            ),
             "design_unchanged": True,
         }
     spec = partitions.spec_from_inputs(mode, inputs, container)
@@ -317,29 +377,37 @@ def _choose(ag: Any, s: Any, args: dict[str, Any], call_id: str | None) -> dict[
     session = ag.sessions.get(s.id)
     said = session.user_messages.get(mid) if session is not None else None
     if said is None:
-        raise ValueError(f"there's no designer message {mid!r} in this chat; choose_layout needs the id of the "
-                         "designer's message that names the candidate")
+        raise ValueError(
+            f"there's no designer message {mid!r} in this chat; choose_layout needs the id of the "
+            "designer's message that names the candidate"
+        )
     ag._check_bound(s)
     cand = ag.layouts.get(s.id, cid, s.binding)
     if int(mid.lstrip("m") or 0) <= cand.turn or not names_candidate(said, cid):
-        raise ValueError(f"the designer hasn't named {cid} in message {mid}. Wait until they name it (or click its "
-                         "card); don't choose for them")
+        raise ValueError(
+            f"the designer hasn't named {cid} in message {mid}. Wait until they name it (or click its "
+            "card); don't choose for them"
+        )
     if cand.degenerate and not _bool(args, "confirm_degenerate"):
-        raise ValueError(f"{cid} is a 1 x n layout (plain dividers, no slots); pass confirm_degenerate: true once "
-                         "the designer has agreed to that")
+        raise ValueError(
+            f"{cid} is a 1 x n layout (plain dividers, no slots); pass confirm_degenerate: true once "
+            "the designer has agreed to that"
+        )
     action, set_id, contained_in, label = _action({"contained_in": cand.contained_in, **args})
     spec = cand.spec.model_copy(update={"chosen": {"candidate": cid, "via": "chat", "message_id": mid}})
     container = _container(ag.store.current(s.id), contained_in)
     if container is not None:  # the box it goes in now, which may not be the one it was offered for
         spec = spec.model_copy(update={"depth": container.depth})
     gid = set_id if action == "replace_set" else f"set_{uuid.uuid4().hex[:6]}"
-    payload = ag._mutate(s, _change(action, set_id, spec, label or cand.label, contained_in, gid), call_id,
-                         _bool(args, "dry_run"), gid)
+    payload = ag._mutate(
+        s, _change(action, set_id, spec, label or cand.label, contained_in, gid), call_id, _bool(args, "dry_run"), gid
+    )
     return view(payload, gid)
 
 
-def choose_from_card(ag: Any, session_id: str, cid: str, action: str | None = None,
-                     set_id: str | None = None) -> dict[str, Any]:
+def choose_from_card(
+    ag: Any, session_id: str, cid: str, action: str | None = None, set_id: str | None = None
+) -> dict[str, Any]:
     """The designer clicked a candidate's card: commit it as the designer's own change."""
     cur = ag.store.current(session_id)
     binding = (cur.id, cur.revision) if cur else None
@@ -356,8 +424,13 @@ def choose_from_card(ag: Any, session_id: str, cid: str, action: str | None = No
         if container is not None:
             spec = spec.model_copy(update={"depth": container.depth})
         gid = set_id_ if action_ == "replace_set" else f"set_{uuid.uuid4().hex[:6]}"
-        payload = ag.store.mutate(session_id, _change(action_, set_id_, spec, cand.label, contained_in, gid),
-                                  expected=binding, focus=gid, origin="form")
+        payload = ag.store.mutate(
+            session_id,
+            _change(action_, set_id_, spec, cand.label, contained_in, gid),
+            expected=binding,
+            focus=gid,
+            origin="form",
+        )
     except Refused as exc:
         raise ValueError(f"refused, nothing changed: {exc}") from None
     ag.note_choice(session_id, f"[The designer chose layout {cid} by clicking its card; it is now set {gid}.]")
@@ -372,10 +445,20 @@ def view(payload: dict[str, Any], focus: str | None) -> dict[str, Any]:
     pieces and their warnings, the design's own checks, and one picture."""
     parts = payload["parts"]
     out: dict[str, Any] = {
-        "design_id": payload["design_id"], "revision": payload["revision"],
-        "parts": [{"part": p["part_id"], "label": p["label"], "quantity": p["quantity"], "name": p["name"],
-                   "overall": p["overall"]} for p in parts],
-        "groups": payload["groups"], "links": payload["links"],
+        "design_id": payload["design_id"],
+        "revision": payload["revision"],
+        "parts": [
+            {
+                "part": p["part_id"],
+                "label": p["label"],
+                "quantity": p["quantity"],
+                "name": p["name"],
+                "overall": p["overall"],
+            }
+            for p in parts
+        ],
+        "groups": payload["groups"],
+        "links": payload["links"],
         "design_overall": payload["overall"],
     }
     if payload.get("design_checks"):
@@ -390,12 +473,20 @@ def view(payload: dict[str, Any], focus: str | None) -> dict[str, Any]:
         plan = partitions.plan_set(params.set)
         out["set"] = group["id"]
         out["read_back"] = partitions.read_back(plan)
-        out["pieces"] = [{
-            "part": p["part_id"], "label": p["label"], "role": p["summary"]["role"], "quantity": p["quantity"],
-            "piece_in": p["summary"]["piece_in"], "end_legs_in": p["summary"]["end_legs_in"],
-            "slots_in": p["summary"]["slots_in"], "overall": p["overall"],
-            "warnings": [c for c in p["checks"] if c["status"] not in ("pass", "info", "not_applicable")],
-        } for p in members]
+        out["pieces"] = [
+            {
+                "part": p["part_id"],
+                "label": p["label"],
+                "role": p["summary"]["role"],
+                "quantity": p["quantity"],
+                "piece_in": p["summary"]["piece_in"],
+                "end_legs_in": p["summary"]["end_legs_in"],
+                "slots_in": p["summary"]["slots_in"],
+                "overall": p["overall"],
+                "warnings": [c for c in p["checks"] if c["status"] not in ("pass", "info", "not_applicable")],
+            }
+            for p in members
+        ]
         out["set_summary"] = members[0]["summary"]["set"]
         dl = [designs.build(designs.parse_params(p["params"])) for p in members]
         png, info = render.render_set_png(plan, dl, [(p["label"], p["quantity"]) for p in members])

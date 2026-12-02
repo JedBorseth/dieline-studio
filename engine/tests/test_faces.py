@@ -7,7 +7,8 @@ import pytest
 
 from dieline_engine.boards import get_board
 from dieline_engine.faces import polygon_area
-from dieline_engine.geometry import Arc, LineType as T
+from dieline_engine.geometry import Arc
+from dieline_engine.geometry import LineType as T
 from dieline_engine.styles import STYLES, Dims, get_style
 from dieline_engine.styles.slotted import raw_panels
 
@@ -171,8 +172,9 @@ def test_hsc_use_changes_frames_and_ids_not_the_drawing():
 def test_selectors_and_their_errors():
     fm = make(top_flaps="regular", bottom_flaps="cssc").faces
     assert fm.resolve("top_outer_flaps") == [f for f in fm.resolve("top_flaps") if fm.faces[f].outer]
-    assert all(fm.faces[f].role == "flap" and fm.faces[fm.faces[f].panel].role == "side"
-               for f in fm.resolve("top_outer_flaps"))
+    assert all(
+        fm.faces[f].role == "flap" and fm.faces[fm.faces[f].panel].role == "side" for f in fm.resolve("top_outer_flaps")
+    )
     with pytest.raises(ValueError, match="aren't defined for full-overlap or CSSC"):
         fm.resolve("bottom_outer_flaps")
     with pytest.raises(ValueError, match="no face or selector"):
@@ -207,9 +209,15 @@ def test_overlaps_are_the_same_whatever_the_panel_order_and_joint(board):
     for order in ("eses", "sese"):
         for closure in ("inside", "outside"):
             fm = make(board=board, order=order, closure=closure, top_flaps="gap_lap", top_lap=0.5).faces
-            (band,) = {round(k.rect[3] - k.rect[1], 9) for f in fm.resolve("top_outer_flaps")
-                       for k in fm.faces[f].keepouts if k.kind == "overlap_band"}
-            covered = {len([k for k in fm.faces[f].keepouts if k.kind == "covered"]) for f in fm.resolve("top_inner_flaps")}
+            (band,) = {
+                round(k.rect[3] - k.rect[1], 9)
+                for f in fm.resolve("top_outer_flaps")
+                for k in fm.faces[f].keepouts
+                if k.kind == "overlap_band"
+            }
+            covered = {
+                len([k for k in fm.faces[f].keepouts if k.kind == "covered"]) for f in fm.resolve("top_inner_flaps")
+            }
             seen.add((band, tuple(sorted(covered))))
     assert len(seen) == 1, seen
 
@@ -218,7 +226,10 @@ def test_a_regular_rsc_has_no_overlap_bands():
     for board in ("32 B KR", "32 C KR", "48 BC KR"):
         for flaps in ("regular", "cssc"):
             fm = make(board=board, top_flaps=flaps).faces
-            assert not any(k.kind == "overlap_band" for f in fm.resolve("top_flaps") for k in fm.faces[f].keepouts), (board, flaps)
+            assert not any(k.kind == "overlap_band" for f in fm.resolve("top_flaps") for k in fm.faces[f].keepouts), (
+                board,
+                flaps,
+            )
 
 
 def test_full_overlap_end_flaps_across_a_long_box_dont_meet():
@@ -259,7 +270,9 @@ def test_edges_say_exactly_what_each_boundary_is():
     lug = fm.faces["glue_lug"]
     assert {e.side for e in lug.edges} >= {"taper"}
     fe = lug.lines["free_edge"]
-    assert math.isclose(min(fe.start[1], fe.end[1]), 0.25) and math.isclose(max(fe.start[1], fe.end[1]), lug.height - 0.25)
+    assert math.isclose(min(fe.start[1], fe.end[1]), 0.25) and math.isclose(
+        max(fe.start[1], fe.end[1]), lug.height - 0.25
+    )
     assert lug.lines["top"].kind == lug.lines["bottom"].kind == "datum"
     # Every face's spans cover its whole boundary.
     for f in fm.faces.values():
@@ -324,8 +337,9 @@ def test_covered_zones_at_the_glue_joint_follow_the_joint(order, closure):
     # The joint corner is between P4 and P1. If P1's flap is inner, P4's flap covers it from the
     # joint corner: half a slot short of the glue score. If P4's flap is inner, P1's flap covers it:
     # flush with P1's free edge, 1/8 (+ IL outside) short of the corner.
-    target, coverer, expect = (("top_flap_P1", "P4", 3 / 16 - delta) if "top_flap_P1" in inner
-                               else ("top_flap_P4", "P1", 1 / 8 + delta))
+    target, coverer, expect = (
+        ("top_flap_P1", "P4", 3 / 16 - delta) if "top_flap_P1" in inner else ("top_flap_P4", "P1", 1 / 8 + delta)
+    )
     zones = [k for k in fm.faces[target].keepouts if k.kind == "covered" and coverer in k.note]
     assert len(zones) == 1 and math.isclose(zones[0].rect[1], expect), (zones, expect)
 

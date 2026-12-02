@@ -24,10 +24,11 @@ import copy
 import json
 import threading
 import uuid
-from contextlib import contextmanager
 from collections import OrderedDict
+from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from typing import Any, Callable
+from typing import Any
 
 from . import designs as _designs
 from .checks import CheckResult, overall
@@ -155,12 +156,20 @@ def design_from_parts(parts: list[dict[str, Any]], groups: Any = (), links: Any 
                 members.append(Member(m["ref"], str(m.get("role", "")), q))
             members = tuple(members)
             extra = g.get("extra") if isinstance(g.get("extra"), dict) else {}
-            gs.append(Group(g["id"], str(g.get("kind", "assembly")), members,
-                            tuple(sorted((str(k), v) for k, v in extra.items()))))
+            gs.append(
+                Group(
+                    g["id"],
+                    str(g.get("kind", "assembly")),
+                    members,
+                    tuple(sorted((str(k), v) for k, v in extra.items())),
+                )
+            )
     _refuse_group_cycles(gs)
-    lks = [FitLink(str(lk["id"]), str(lk["container"]), str(lk["contained"]))
-           for lk in (links if isinstance(links, list) else [])
-           if isinstance(lk, dict) and all(isinstance(lk.get(k), str) for k in ("id", "container", "contained"))]
+    lks = [
+        FitLink(str(lk["id"]), str(lk["container"]), str(lk["contained"]))
+        for lk in (links if isinstance(links, list) else [])
+        if isinstance(lk, dict) and all(isinstance(lk.get(k), str) for k in ("id", "container", "contained"))
+    ]
     top = max(int(p.id[1:]) for p in built)
     return DesignState(uuid.uuid4().hex[:12], 1, tuple(built), tuple(gs), tuple(lks), next_part=top + 1)
 
@@ -198,14 +207,23 @@ def _check_label(label: str | None, d: DesignState | None = None) -> None:
         raise ValueError(f"another part is already labelled {label!r}")
 
 
-def update_part(d: DesignState, ref: str | None, params: BoxParams | None = None, label: str | None = None,
-                quantity: int | None = None) -> DesignState:
+def update_part(
+    d: DesignState,
+    ref: str | None,
+    params: BoxParams | None = None,
+    label: str | None = None,
+    quantity: int | None = None,
+) -> DesignState:
     """Replace a part's parameters, label or quantity. Its id and its place in its groups stay."""
     old = d.part(ref)
     if label is not None and label != old.label:
         _check_label(label, d)
-    new = replace(old, params=params or old.params, label=label or old.label,
-                  quantity=old.quantity if quantity is None else quantity)
+    new = replace(
+        old,
+        params=params or old.params,
+        label=label or old.label,
+        quantity=old.quantity if quantity is None else quantity,
+    )
     return replace(d, parts=tuple(new if p.id == old.id else p for p in d.parts))
 
 
@@ -234,8 +252,9 @@ def _label(params: BoxParams) -> str:
     return params.style
 
 
-def with_features(params: BoxParams, items: list[Any] | None, remove: list[Any] | None = None
-                  ) -> tuple[BoxParams, list[str]]:
+def with_features(
+    params: BoxParams, items: list[Any] | None, remove: list[Any] | None = None
+) -> tuple[BoxParams, list[str]]:
     """A part's parameters with features upserted by id (docs/DESIGN-SYSTEM.md, "Same pattern everywhere"):
     new items get engine-made ids, changed items keep theirs, `remove` deletes. Returns the ids touched."""
     from . import features  # noqa: PLC0415
@@ -250,16 +269,18 @@ def with_features(params: BoxParams, items: list[Any] | None, remove: list[Any] 
     return BoxParams.model_validate({**base, "features": feats}), touched
 
 
-def set_features(d: DesignState, ref: str | None, items: list[Any] | None, remove: list[Any] | None = None
-                 ) -> tuple[DesignState, str, list[str]]:
+def set_features(
+    d: DesignState, ref: str | None, items: list[Any] | None, remove: list[Any] | None = None
+) -> tuple[DesignState, str, list[str]]:
     """Upsert and remove one part's features. Returns the new state, the part id and the ids touched."""
     old = d.part(ref)
     params, touched = with_features(old.params, items, remove)
     return update_part(d, old.id, params), old.id, touched
 
 
-def with_artwork(params: BoxParams, items: list[Any] | None, remove: list[Any] | None = None, *,
-                 trusted: bool = False) -> tuple[BoxParams, list[str]]:
+def with_artwork(
+    params: BoxParams, items: list[Any] | None, remove: list[Any] | None = None, *, trusted: bool = False
+) -> tuple[BoxParams, list[str]]:
     """A part's parameters with artwork upserted by id (docs/DESIGN-SYSTEM.md, "Same pattern everywhere").
     Untrusted (the agent's) input can't carry an import's geometry: that comes only with the designer's
     approval. Acknowledgements of removed artwork go with it."""
@@ -277,8 +298,9 @@ def with_artwork(params: BoxParams, items: list[Any] | None, remove: list[Any] |
     return BoxParams.model_validate({**base, "artwork": arts}), touched
 
 
-def set_artwork(d: DesignState, ref: str | None, items: list[Any] | None, remove: list[Any] | None = None, *,
-                trusted: bool = False) -> tuple[DesignState, str, list[str]]:
+def set_artwork(
+    d: DesignState, ref: str | None, items: list[Any] | None, remove: list[Any] | None = None, *, trusted: bool = False
+) -> tuple[DesignState, str, list[str]]:
     """Upsert and remove one part's artwork. Returns the new state, the part id and the ids touched."""
     old = d.part(ref)
     params, touched = with_artwork(old.params, items, remove, trusted=trusted)
@@ -310,8 +332,10 @@ def _no_new_acks(cur: DesignState | None, proposed: DesignState) -> None:
     before = _acks(cur) if cur is not None and proposed.id == cur.id else {}
     for pid, keys in _acks(proposed).items():
         if keys - before.get(pid, set()):
-            raise AcknowledgeRefused("only the designer can acknowledge suspicious artwork, in the checks panel; "
-                                     "the chat can't (tell the user what the flag is about instead)")
+            raise AcknowledgeRefused(
+                "only the designer can acknowledge suspicious artwork, in the checks panel; "
+                "the chat can't (tell the user what the flag is about instead)"
+            )
 
 
 def refuse_stale(payload: dict[str, Any], part_id: str, ids: list[str]) -> None:
@@ -398,8 +422,7 @@ class DesignStore:
             built = copy.deepcopy(self._build(p.params).payload)  # callers can't reach into the cache
             # A legacy id unique to this design, part and commit (the UI keys its status by it).
             built["id"] = f"{state.id}.{p.id}.{state.seq}"
-            parts.append({**built, "part_id": p.id, "label": p.label, "quantity": p.quantity,
-                          "piece_no": p.piece_no})
+            parts.append({**built, "part_id": p.id, "label": p.label, "quantity": p.quantity, "piece_no": p.piece_no})
         design_checks = self._design_checks(state)
         statuses = [c for part in parts for c in part["checks"]] + [c.to_dict() for c in design_checks]
         result = {
@@ -408,10 +431,15 @@ class DesignStore:
             "revision": state.revision,
             "seq": state.seq,
             "parts": parts,
-            "groups": [{"id": g.id, "kind": g.kind,
-                        "members": [{"ref": m.ref, "role": m.role, "quantity": m.quantity} for m in g.members],
-                        **({"extra": dict(g.extra)} if g.extra else {})}
-                       for g in state.groups],
+            "groups": [
+                {
+                    "id": g.id,
+                    "kind": g.kind,
+                    "members": [{"ref": m.ref, "role": m.role, "quantity": m.quantity} for m in g.members],
+                    **({"extra": dict(g.extra)} if g.extra else {}),
+                }
+                for g in state.groups
+            ],
             "links": [{"id": lk.id, "container": lk.container, "contained": lk.contained} for lk in state.links],
             "design_checks": [c.to_dict() for c in design_checks],
             "overall": overall([CheckResult(c["id"], c["status"], c["message"]) for c in statuses]),
@@ -424,9 +452,14 @@ class DesignStore:
         for lk in state.links:
             missing = [r for r in (lk.container, lk.contained) if r not in known]
             if missing:
-                out.append(CheckResult(f"link_{lk.id}", "stale",
-                                       f"fit link {lk.id} points at {', '.join(missing)}, which is no longer in "
-                                       "the design; relink it or remove it"))
+                out.append(
+                    CheckResult(
+                        f"link_{lk.id}",
+                        "stale",
+                        f"fit link {lk.id} points at {', '.join(missing)}, which is no longer in "
+                        "the design; relink it or remove it",
+                    )
+                )
         from . import fit  # partition sets, fit links and stacks (fit.py)
 
         out += fit.design_checks(state)
@@ -451,11 +484,19 @@ class DesignStore:
 
     # ------------------------------------------------------------ changing
 
-    def mutate(self, session: str, change: Callable[[DesignState | None], DesignState], *,
-               expected: tuple[str, int] | None | str = "any", request_id: str | None = None,
-               dry_run: bool = False, guard: Callable[[], None] | None = None,
-               focus: str | None = None, origin: str = "chat",
-               accept: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
+    def mutate(
+        self,
+        session: str,
+        change: Callable[[DesignState | None], DesignState],
+        *,
+        expected: tuple[str, int] | None | str = "any",
+        request_id: str | None = None,
+        dry_run: bool = False,
+        guard: Callable[[], None] | None = None,
+        focus: str | None = None,
+        origin: str = "chat",
+        accept: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
         """Build `change(current)` and commit it if the design is still `current`.
 
         expected: "any" (the designer's own form and job open) or the (design id, revision)
@@ -525,8 +566,10 @@ def _check_expected(cur: DesignState | None, expected: tuple[str, int] | None | 
 
 
 def _changed_msg() -> str:
-    return ("the design changed outside the chat (the user edited or replaced it); call view_design to see "
-            "it, then try again")
+    return (
+        "the design changed outside the chat (the user edited or replaced it); call view_design to see "
+        "it, then try again"
+    )
 
 
 # ------------------------------------------------------------------ preview scene
@@ -543,15 +586,25 @@ def scene(d: Dieline) -> list[dict[str, Any]]:
     for s in d.segments:
         op = d.ops.get(s.op) if s.op else None
         tag = tags.get(s)
-        item: dict[str, Any] = {"type": s.type.value, "op": s.op, "kind": op.kind if op else None,
-                                "provenance": "feature" if tag else "structure"}
+        item: dict[str, Any] = {
+            "type": s.type.value,
+            "op": s.op,
+            "kind": op.kind if op else None,
+            "provenance": "feature" if tag else "structure",
+        }
         if tag:
             item.update(tag)
         elif s.op in hinges:
             item["face_id"] = hinges[s.op].child
         if isinstance(s, Arc):
-            item.update(arc=True, start=list(s.start), end=list(s.end), center=list(s.center),
-                        clockwise=s.clockwise, full_circle=s.full_circle)
+            item.update(
+                arc=True,
+                start=list(s.start),
+                end=list(s.end),
+                center=list(s.center),
+                clockwise=s.clockwise,
+                full_circle=s.full_circle,
+            )
         else:
             item.update(arc=False, start=list(s.start), end=list(s.end))
         out.append(item)
