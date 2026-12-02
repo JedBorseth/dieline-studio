@@ -93,12 +93,17 @@ def inside(state: Any, ref: str) -> Envelope | str:
             if not cav:
                 return f"{p.label} is a builder part with no closed inside (walls on all four sides of its base)"
             a, b = sorted((cav["length"], cav["width"]), reverse=True)
+            meta = _builder_meta(p.params)
+            preset = (meta.get("preset") or {}).get("id")
+            note = "measured by the fold model"
+            if preset and not meta.get("calibrated"):
+                note += f"; provisional until preset {preset} is calibrated"
             return Envelope(
                 a,
                 b,
                 cav["depth"],
                 f"{p.label} inside {fmt_in(cav['length'])} x {fmt_in(cav['width'])} x {fmt_in(cav['depth'])} in "
-                "(measured by the fold model)",
+                f"({note})",
             )
         dims = p.params.dims_in()
         a, b = sorted((dims.length, dims.width), reverse=True)

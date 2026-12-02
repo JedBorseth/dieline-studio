@@ -90,7 +90,9 @@ pads and slip sheets (no folds; holes and notches as features), wraps and folder
 rollovers, dust flaps, glue flaps, wing locks and tucks are not supported yet: \
 say so rather than approximating them. Prefer a preset when one fits \
 (list_options shows builder.presets: pad, layer_pad, five_panel_wrap, and 5pw, \
-the shop's 5PW standard). Otherwise send a structure: a root panel (the base, \
+the shop's 5PW standard). For a five-panel wrap use 5pw, the shop's standard, \
+unless the user asks for the generic rules (five_panel_wrap) or a construction \
+5pw doesn't cover. Otherwise send a structure: a root panel (the base, \
 measured with the box's sides: w left-right, h front-back) and panels attached \
 to named edges with a depth, fold and angle. Say whether the numbers are \
 inside, outside or score sizes (root.dims, overridable per panel); the engine \
@@ -105,7 +107,8 @@ read it back in plain words before moving on: the panels and folds in order, \
 the inside dimensions the fold model measured, the assembly result and that \
 the allowances are provisional (the tool result's read_back has these). A \
 builder part takes features and artwork like a standard (set_features, \
-set_artwork, list_faces). To change it, call build_part again with action \
+set_artwork, list_faces); their distances may use the structure's L, W, D and \
+params. To change it, call build_part again with action \
 replace_part; update_part can only relabel it or change its quantity."""
 
 

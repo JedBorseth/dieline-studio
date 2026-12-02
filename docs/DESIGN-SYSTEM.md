@@ -1216,7 +1216,7 @@ Phase 5 steps 1 and 2: the builder core, pads and wraps. The code is `engine/src
 - `profile` is `square`, `{tapered: deg}` or `{tapered: [left, right]}` (each side leans in, 0 to 80 degrees), or `{rounded: r}`. A tuck profile is refused as not yet supported. An attachment that would reach a rounded corner (its hinge meeting the curve tangentially) is refused.
 - Every kind of the reference rollover tray parses. `panel` is built; `rollover`, `dust_flap`, `lock_tab`, `glue_flap`, `wing_lock` and `tuck_flap` are refused as "not yet supported", naming what each is. A kind is one module in `builder/kinds/` that registers itself, with hooks for its fields, the faces it makes, extra allowance terms, extra operations and constraints after layout, and its checks.
 - `sequence` is optional for the kinds built so far (none locks). Panels it doesn't name fold after the ones it does, nearer the root first.
-- Refused: two declarations of one name (a second parent), a loop of parents, a span past its edge, overlapping spans on one edge (naming both), panels that overlap in the flat blank (naming both), a hinge cut away entirely by corners, a free end that comes to a point, more than 40 panels.
+- Refused: two declarations of one name (a second parent), a loop of parents, a span past its edge, overlapping spans on one edge (naming both), panels that overlap in the flat blank (naming both), a hinge cut away entirely by corners, a free end that comes to a point, more than 40 panels. Flat overlaps are checked before anything else about the corners, so the refusal names the real cause: flaps on the sides of two perpendicular walls always overlap in the flat, whatever their depth, and the message says to put end flaps on one pair of opposite walls.
 
 **Corners**
 
@@ -1229,7 +1229,7 @@ Corners go between attachments whose hinges meet end to end:
 | `mitre` | each side leans 45 degrees away from the meeting point | refused |
 | `relief(radius \| V, size)` | a round (or diamond) relief cut round the meeting point in every panel that touches it: with `none`'s slit, a hole at the slit's end | a 270 degree relief into the base and both walls |
 
-A corner named between panels that don't meet is refused.
+A corner named between panels that don't meet is refused. `builder_corners` warns (provisional floors) on a slot narrower than max(CAL + 2 x 1/32, 1/8) and on a relief under the 1/8 in minimum bend radius.
 
 **Allowance policy**
 
@@ -1237,7 +1237,7 @@ A corner named between panels that don't meet is refused.
 - Inside sizes add IL at each end where a fold bounds the size; outside sizes take off OG. A reverse crease swaps them (its inside surfaces meet OG beyond the score). Angles other than 90 degrees scale the term by angle / 90, labelled provisional. Free ends take nothing; score sizes are used as given.
 - The panels on one edge of a panel must fold alike for its inside or outside size there to have one allowance; otherwise the size is refused (give score sizes).
 - Wrapped layers: the fold model, run first with the fold terms only, finds the panels stacked against the wall at each fold end (parallel, within three calipers, covering the measuring line). Earlier in the folding order is further in; the root is first. An inside size grows one CAL per layer inside the wall, an outside size shrinks one CAL per layer outside it. A layer the second pass can't move off its wall (it folds along the same line, like end flaps on a common crease) isn't counted, and `builder_layers` warns.
-- The independent check (`builder_measure`): the fold model measures every requested size between the surfaces it names (the innermost surface of the wall stack at each end, or the panel's own free edge) and compares it with the request, to 0.001 in.
+- The independent check (`builder_measure`): the fold model measures every requested size between the surfaces it names (the innermost surface of the wall stack at each end, or the panel's own free edge) and compares it with the request, to 0.001 in. For a plain 90 degree fold the fold model's bend offset is the same IL/OG rule the policy applies, so those sizes agree by construction; the check's teeth are the layer stacks, unseparated layers and multi-panel interactions.
 
 **Fold model**
 
@@ -1249,11 +1249,11 @@ A corner named between panels that don't meet is refused.
 
 - The base is a builder base: `front_edge`, `back_edge`, `left_edge`, `right_edge`, x toward the right edge and y toward the back. Generic `left`, `right`, `top` and `bottom` are refused on it. Attached panels have `hinge`, `free_edge` (or `top_score` when a panel folds from it), `left_edge` and `right_edge`; a tapered or slotted side is a `datum` line.
 - Selectors: `all_panels`, `attached_panels` and `walls` (the base's folded children). The standards' selectors are unavailable, with why. Opposite walls (front and back, left and right) pair for mirrored placements.
-- Features and artwork work as on the standards (`set_features`, `set_artwork`, `list_faces`, `features` on `build_part`). Expressions in their placements see the structure's `L`, `W` and `D`.
+- Features and artwork work as on the standards (`set_features`, `set_artwork`, `list_faces`, `features` on `build_part`). Expressions in their placements see the structure's `L`, `W`, `D` and `params`.
 
 **Presets**
 
-A preset is a named function from a few inputs to a structure. The part records the preset and its inputs, and a reopened job runs it again with today's rules. Each preset also says what its inputs mean measured inside the folded part (`targets`), so a score-size preset is compared with the fold model as information (`builder_preset_measure`). Built: `pad` and `layer_pad` (L and W less a provisional 1/8 drop-in clearance) for 5.1; `five_panel_wrap` (generic rules) and `5pw` for 5.2. `list_options` lists them under `builder.presets`.
+A preset is a named function from a few inputs to a structure. The part records the preset and its inputs, and a reopened job runs it again with today's rules. Each preset also says what its inputs mean measured inside the folded part (`targets`), so a score-size preset is compared with the fold model (`builder_preset_measure`): information for the generic presets, and a warning when a shop standard's preset misses its own targets, since that's how a misread formula would show. Built: `pad` and `layer_pad` (L and W less a provisional 1/8 drop-in clearance) for 5.1; `five_panel_wrap` (generic rules) and `5pw` for 5.2. `list_options` lists them under `builder.presets`.
 
 **5PW against the generic rules**
 
@@ -1272,7 +1272,8 @@ Until a real 5PW export settles it, the `5pw` preset follows the standard, and b
 - Reverse creases draw with a reverse rule spec, so CF2 and the sample table are blocked for them until that rule is verified.
 - A builder part other than a plain pad needs a die: the machine check lists die-cutting machines only.
 - `update_part` can only relabel a builder part or change its quantity; `build_part` with `replace_part` rebuilds it, keeping its id, groups, links, features and artwork (placed again; one that no longer fits goes stale).
-- Fit links use what the fold model measures: a builder part's inside when its base has walls on all four sides (a wrap's height runs up to its top panel), and its folded outside envelope.
+- Fit links use what the fold model measures: a builder part's inside when its base has walls on all four sides (a wrap's height runs up to its top panel), and its folded outside envelope. A preset part's inside is marked provisional in the fit message until the preset is calibrated (a 5pw with L = 12 measures 12 3/8 inside on 32 B KR).
+- The prompt steers five-panel wraps to `5pw`, the shop's standard, unless the user asks for the generic rules.
 
 ## Open questions
 

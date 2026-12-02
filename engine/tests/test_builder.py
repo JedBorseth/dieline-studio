@@ -302,12 +302,14 @@ def test_5pw_against_the_generic_wrap_rules():
     assert math.isclose(g_["top"].depth - s["top"].depth, b.cal)
     assert math.isclose(s["bottom"].w - g_["bottom"].w, 4 * b.cal - 4 * b.il + 0.125)
     assert math.isclose(g_["bottom_flap_left"].depth - s["bottom_flap_left"].depth, b.il)
-    # The fold model reports the 5PW's measured inside against L x W x D, as information.
+    # The fold model reports the 5PW's measured inside against L x W x D. A shop standard missing its own
+    # target warns, so a misread formula can't hide at info level.
     c = {x.id: x for x in checks_for(part(preset={"id": "5pw", "params": {"L": 12, "W": 8, "D": 6}}))}
-    assert (
-        c["builder_preset_measure"].status == "info"
-        and "inside length 12: measures 12 3/8" in c["builder_preset_measure"].message
-    )
+    pm = c["builder_preset_measure"]
+    assert pm.status == "warn" and "inside length 12: measures 12 3/8 (+3/8)" in pm.message
+    assert "ArtiosCAD rebuild" in pm.message
+    g = {x.id: x for x in checks_for(part(preset={"id": "five_panel_wrap", "params": {"L": 12, "W": 8, "D": 6}}))}
+    assert g["builder_preset_measure"].status == "info"  # generic rules, every target met
     assert c["calibration"].status == "warn" and "5PW" in c["calibration"].message
 
 
@@ -523,3 +525,77 @@ def test_a_layer_on_a_shared_crease_line_gets_no_allowance_and_says_so():
     c = {x.id: x for x in checks_for(part(s))}
     assert any(z == "flap" for _p, _e, z in p.unseparated)
     assert c["builder_layers"].status == "warn" and "flap" in c["builder_layers"].message
+
+
+def _end_flaps(walls):
+    return [
+        {"to": f"wall_{w}", "edge": side, "name": f"{w}_flap_{side}", "depth": 2}
+        for w in walls
+        for side in ("left", "right")
+    ]
+
+
+def test_end_flaps_on_all_four_walls_are_refused_with_the_true_cause():
+    s = copy.deepcopy(TRAY)
+    s["attach"] += _end_flaps(("front", "back", "left", "right"))
+    with pytest.raises(BuilderRefused) as exc:
+        made(s)
+    msg = str(exc.value)
+    assert "perpendicular corner flaps always overlap in the flat" in msg
+    assert "one pair of opposite walls" in msg and "explicit spans" not in msg
+    # The advice works: end flaps on one pair of opposite walls build, slots and all.
+    s = copy.deepcopy(TRAY)
+    s["attach"] += _end_flaps(("front", "back"))
+    d, p = built(part(s))
+    assert validate(d).ok and any(c.type == "slot" for c in p.flat.corners)
+
+
+def test_fit_links_on_an_uncalibrated_preset_say_the_inside_is_provisional():
+    from dieline_engine.designstore import DesignStore, add_part, new_design
+    from dieline_engine.partsets import add_link
+
+    store = DesignStore()
+    wrap = part(preset={"id": "5pw", "params": {"L": 12, "W": 8, "D": 6}})
+    store.mutate("s", lambda c: new_design(wrap, "wrap"), expected=None)
+    store.mutate("s", lambda c: add_part(c, part(preset={"id": "pad", "params": {"L": 12, "W": 8}}), "pad"))
+    out = store.mutate("s", lambda c: add_link(c, "p1", "p2")[0])
+    fit = next(c for c in out["design_checks"] if c["id"].startswith("fit"))
+    assert "provisional until preset 5pw is calibrated" in fit["message"]
+
+
+def test_feature_distances_can_use_the_structures_params():
+    from dieline_engine.designstore import with_features
+
+    s = copy.deepcopy(TRAY)
+    s["params"] = {"INSET": "3/4"}
+    x = {"from": "left_edge", "to": "centre", "distance": "INSET"}
+    vent = {"kind": "vent", "placement": {"on": "base", "x": x, "y": "centred"}}
+    p, _ = with_features(part(s), [vent], None)
+    out = designs.create_box(p)
+    assert out["features"][0]["status"] == "ok"
+
+
+def test_small_corner_slots_and_reliefs_warn():
+    s = {
+        "flute": "y",
+        "root": {"name": "a", "w": 10, "h": 6, "dims": "score"},
+        "attach": [
+            {"to": "a", "edge": "left", "name": "f1", "depth": 2},
+            {"to": "a", "edge": "back", "name": "b", "depth": 4},
+            {"to": "b", "edge": "right", "name": "f2", "depth": 2},
+        ],
+    }
+    ok = {c.id: c for c in checks_for(part(copy.deepcopy(s)))}  # the default 3/8 spine slot
+    assert ok["builder_corners"].status == "pass"
+    s["corners"] = [{"between": ["f1", "f2"], "type": "slot", "width": "1/16"}]
+    c = {x.id: x for x in checks_for(part(copy.deepcopy(s)))}
+    assert c["builder_corners"].status == "warn" and "slot 1/16 in (under 3/16 in)" in c["builder_corners"].message
+    s["corners"] = [{"between": ["f1", "f2"], "type": "relief", "size": "1/16"}]
+    c = {x.id: x for x in checks_for(part(copy.deepcopy(s)))}
+    assert c["builder_corners"].status == "warn" and "relief radius 1/16 in" in c["builder_corners"].message
+
+
+def test_the_prompt_steers_five_panel_wraps_to_the_shop_standard():
+    from dieline_engine.builder_tools import PROMPT
+
+    assert "For a five-panel wrap use 5pw" in PROMPT and "params" in PROMPT

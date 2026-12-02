@@ -316,13 +316,14 @@ def draw(st: Structure, name: str) -> Flat:
     corners = resolve_corners(st, nb)
     ins, mit = insets_for(first, nb, corners)
     placed = place(st, ins, mit) if (ins or mit) else first
+    # Overlaps first: a guard below could otherwise mask one, and its advice would lead to this refusal next.
+    _no_overlaps(placed)
     again = neighbours(st, placed)
     if {(x.a, x.b, x.kind) for x in again} != {(x.a, x.b, x.kind) for x in nb}:
         raise BuilderRefused(
             "the corner slots and mitres move panels that hang from them onto new corners; give those panels "
             "explicit spans"
         )
-    _no_overlaps(placed)
     paths = {n: p.flat_path() for n, p in placed.items()}
     by_pair = {frozenset((x.a, x.b)): x for x in nb}
     for c in corners:
@@ -351,10 +352,30 @@ def _no_overlaps(placed: dict[str, Placed]) -> None:
             if A.node.parent == B.node.name or B.node.parent == A.node.name:
                 continue
             if g.convex_overlap(polys[A.node.name], polys[B.node.name]):
+                corner = _corner_flaps(placed, A, B)
+                if corner:
+                    raise BuilderRefused(f"panels {A.node.name} and {B.node.name} overlap in the flat blank: {corner}")
                 raise BuilderRefused(
                     f"panels {A.node.name} and {B.node.name} overlap in the flat blank; they can't both be cut "
                     "from one sheet. Shorten one, change a span, or hang one from another edge"
                 )
+
+
+def _corner_flaps(placed: dict[str, Placed], A: Placed, B: Placed) -> str | None:
+    """Why two flaps overlap when they hang from the sides of two panels that meet at their parent's
+    corner (two walls of a tray): no depth or span fixes that."""
+    pa, pb = placed.get(A.node.parent or ""), placed.get(B.node.parent or "")
+    if pa is None or pb is None or pa is pb or pa.node.parent is None or pa.node.parent != pb.node.parent:
+        return None
+    if A.node.edge not in ("left", "right") or B.node.edge not in ("left", "right"):
+        return None
+    if abs(g.dot(pa.y, pb.y)) > 1e-6:  # the walls aren't perpendicular
+        return None
+    return (
+        f"they hang from the sides of {pa.node.name} and {pb.node.name}, which meet at {pa.node.parent}'s corner, "
+        "and perpendicular corner flaps always overlap in the flat whatever their depth or span. Put end flaps "
+        "on one pair of opposite walls only"
+    )
 
 
 def _union(st: Structure, placed: dict[str, Placed], paths: dict[str, list[Seg]], name: str):

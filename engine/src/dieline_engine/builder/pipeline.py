@@ -311,13 +311,18 @@ def checks(part: BuiltPart) -> list[CheckResult]:
                 + ("" if abs(diff) <= MEASURE_TOL else f" ({'+' if diff > 0 else '-'}{fmt_in(round(abs(diff), 4))})")
             )
         pid = (part.preset or {}).get("id")
-        out.append(
-            CheckResult(
-                "builder_preset_measure",
-                "info",
-                f"preset {pid}'s formulas, folded by the generic fold model: " + "; ".join(rows),
+        from .presets import PRESETS  # noqa: PLC0415
+
+        standard = getattr(PRESETS.get(pid), "standard", None)  # type: ignore[arg-type]
+        missed = any(abs(t.measured - t.value) > MEASURE_TOL for t in part.targets)
+        msg = f"preset {pid}'s formulas, folded by the generic fold model: " + "; ".join(rows)
+        if standard and missed:
+            # A shop standard's formulas missing their own targets is how a misread formula would show.
+            msg += (
+                f". The {standard} formulas and the fold model disagree: confirm against an ArtiosCAD rebuild "
+                "before relying on the measured inside (fit links use it)"
             )
-        )
+        out.append(CheckResult("builder_preset_measure", "warn" if standard and missed else "info", msg))
     a = part.assembly
     if a.status == "none":
         out.append(CheckResult("builder_assembly", "not_applicable", "nothing folds: a flat part"))
@@ -343,6 +348,7 @@ def checks(part: BuiltPart) -> list[CheckResult]:
         )
     for kind in sorted({n.kind for n in st.nodes.values() if not n.is_root}):
         out += get_kind(kind).checks(part)
+    out += _corner_sizes(part)
     reverse = [n.name for n in st.nodes.values() if n.fold == "reverse_crease"]
     if reverse:
         out.append(
@@ -401,6 +407,38 @@ def checks(part: BuiltPart) -> list[CheckResult]:
             )
         )
     return out
+
+
+# Provisional tooling floors for corners (docs: "Tooling limits"): a slot narrower than the board plus
+# 1/32 clearance each side (and never under 1/8) won't open cleanly; a relief tighter than the 1/8 in
+# minimum bend radius (or a V with sides under the 1/8 in shortest straight) can't be bent from 2-pt rule.
+SLOT_CLEARANCE = 1 / 32
+SLOT_FLOOR = 1 / 8
+RELIEF_FLOOR = 1 / 8
+
+
+def _corner_sizes(part: BuiltPart) -> list[CheckResult]:
+    cal = part.board.cal
+    slot_min = max(cal + 2 * SLOT_CLEARANCE, SLOT_FLOOR)
+    small = []
+    for c in part.flat.corners:
+        if c.type == "slot" and c.width < slot_min - 1e-9:
+            small.append(f"{c.a}/{c.b} slot {fmt_in(round(c.width, 4))} in (under {fmt_in(slot_min)} in)")
+        if c.type == "relief" and c.size < RELIEF_FLOOR - 1e-9:
+            what = "radius" if c.shape == "radius" else "V"
+            small.append(f"{c.a}/{c.b} relief {what} {fmt_in(round(c.size, 4))} in (under {fmt_in(RELIEF_FLOOR)} in)")
+    if not any(c.type in ("slot", "relief") for c in part.flat.corners):
+        return []
+    if small:
+        return [
+            CheckResult(
+                "builder_corners",
+                "warn",
+                "corners too small to cut cleanly: " + "; ".join(small) + ". Limits are provisional: a slot at "
+                "least CAL + 2 x 1/32 clearance and 1/8 in, a relief at least the 1/8 in minimum bend radius",
+            )
+        ]
+    return [CheckResult("builder_corners", "pass", f"corner slots at least {fmt_in(slot_min)} in, reliefs 1/8 in")]
 
 
 def read_back(part: BuiltPart) -> str:
