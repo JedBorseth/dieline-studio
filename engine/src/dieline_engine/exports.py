@@ -1306,7 +1306,9 @@ _COMPARED = (
     "piece_in",
     "slots_in",
     "end_legs_in",
-)  # the last three: partition pieces
+    "builder_scores_in",
+    "inside_in",
+)  # piece_in, slots_in, end_legs_in: partition pieces; builder_scores_in: builder parts
 
 
 def _changes(part: dict[str, Any], params: Any, design: dict[str, Any]) -> list[str]:

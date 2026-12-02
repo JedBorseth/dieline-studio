@@ -130,11 +130,61 @@ export interface PartitionParams {
   set: Record<string, unknown>;
 }
 
-/** A part's parameters: a standard box or a partition piece. */
-export type PartParams = BoxParams | PartitionParams;
+/** A panel-builder part (engine builder/): its structure, or the preset that makes it. */
+export interface BuilderParams {
+  style: "builder";
+  units: "in" | "mm";
+  board: string;
+  /** Panels and how they join: parameters only, never coordinates. */
+  structure: Record<string, unknown>;
+  preset?: { id: string; params: Record<string, unknown> };
+  features?: FeatureSpec[];
+  artwork?: ArtworkSpec[];
+  acknowledged?: string[];
+}
+
+/** A part's parameters: a standard box, a partition piece or a builder part. */
+export type PartParams = BoxParams | PartitionParams | BuilderParams;
 
 export function isPartitionParams(p: PartParams | null | undefined): p is PartitionParams {
   return !!p && p.style === "partition-slotted";
+}
+
+export function isBuilderParams(p: PartParams | null | undefined): p is BuilderParams {
+  return !!p && p.style === "builder";
+}
+
+/** Facts about a builder part (summary of a part whose params are BuilderParams). Inches. */
+export interface BuilderSummary {
+  style: "builder";
+  board: string;
+  board_source: BoardSource;
+  cal_in: number;
+  il_in: number;
+  calibrated: boolean;
+  pattern: "pad" | "wrap" | "tray" | "folded" | string;
+  flute_axis: "x" | "y";
+  panels: {
+    name: string;
+    kind: string;
+    dims: "inside" | "outside" | "score";
+    parent?: string;
+    edge?: string;
+    score_in: { w?: number; h?: number; depth?: number };
+    requested_in?: { w?: number; h?: number; depth?: number } | null;
+  }[];
+  folds: { panel: string; on: string; fold: string; angle: number }[];
+  inside_in: { length: number; width: number; depth: number } | null;
+  outside_in: { x: number; y: number; z: number };
+  assembly: { status: "fits" | "interferes" | "flex" | "none"; message: string };
+  preset?: { id: string; params: Record<string, unknown> };
+  blank_in: { width: number; height: number };
+  blank_area_sqft?: number;
+  rule_length_in?: { cut: number; crease: number };
+}
+
+export function isBuilderSummary(s: unknown): s is BuilderSummary {
+  return typeof s === "object" && s !== null && (s as { style?: unknown }).style === "builder";
 }
 
 export interface PartitionSlot {

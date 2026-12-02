@@ -249,7 +249,15 @@ def remove_part(d: DesignState, ref: str | None) -> DesignState:
 
 
 def _label(params: BoxParams) -> str:
+    preset = getattr(params, "preset", None)
+    if getattr(params, "style", None) == "builder" and preset:
+        return str(preset.get("id"))
     return params.style
+
+
+def _takes_extras(params: Any) -> bool:
+    """Standard boxes and builder parts carry features and artwork; partition pieces don't yet."""
+    return isinstance(params, BoxParams) or getattr(params, "style", None) == "builder"
 
 
 def with_features(
@@ -259,14 +267,17 @@ def with_features(
     new items get engine-made ids, changed items keep theirs, `remove` deletes. Returns the ids touched."""
     from . import features  # noqa: PLC0415
 
-    if not isinstance(params, BoxParams):
-        raise ValueError("features go on standard box parts only; partition pieces can't take them yet")
+    if not _takes_extras(params):
+        raise ValueError(
+            "features go on standard box parts and builder parts only; partition pieces can't take them yet"
+        )
     feats, touched = features.upsert(params.features, items, remove)
     base = params.model_dump()
     base.pop("features", None)
-    fm = _designs.build(BoxParams.model_validate(base)).faces if feats else None
+    kind = type(params)
+    fm = _designs.build(kind.model_validate(base)).faces if feats else None
     feats = features.bind(feats, fm, touched)
-    return BoxParams.model_validate({**base, "features": feats}), touched
+    return kind.model_validate({**base, "features": feats}), touched
 
 
 def set_features(
@@ -286,16 +297,19 @@ def with_artwork(
     approval. Acknowledgements of removed artwork go with it."""
     from . import artwork  # noqa: PLC0415
 
-    if not isinstance(params, BoxParams):
-        raise ValueError("artwork goes on standard box parts only; partition pieces can't take it yet")
+    if not _takes_extras(params):
+        raise ValueError(
+            "artwork goes on standard box parts and builder parts only; partition pieces can't take it yet"
+        )
     arts, touched = artwork.upsert(params.artwork, items, remove, trusted=trusted)
     base = params.model_dump()
     base.pop("artwork", None)
     acks = [k for k in params.acknowledged if k.split(":")[0] in {a["id"] for a in arts}]
     base["acknowledged"] = acks
-    fm = _designs.build(BoxParams.model_validate(base)).faces if arts else None
+    kind = type(params)
+    fm = _designs.build(kind.model_validate(base)).faces if arts else None
     arts = artwork.bind(arts, fm, touched)
-    return BoxParams.model_validate({**base, "artwork": arts}), touched
+    return kind.model_validate({**base, "artwork": arts}), touched
 
 
 def set_artwork(
@@ -311,7 +325,7 @@ def acknowledge(d: DesignState, ref: str, keys: list[str]) -> DesignState:
     """The designer acknowledged suspicious artwork in the checks panel (never the agent: the store
     refuses a chat change that adds one)."""
     old = d.part(ref)
-    if not isinstance(old.params, BoxParams):
+    if not _takes_extras(old.params):
         raise ValueError("that part has no artwork")
     acks = sorted(set(old.params.acknowledged) | set(keys))
     return update_part(d, old.id, old.params.model_copy(update={"acknowledged": acks}))

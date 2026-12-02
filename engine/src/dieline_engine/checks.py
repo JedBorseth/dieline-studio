@@ -39,7 +39,13 @@ CATEGORY_OF = {
     "calibration": "calibration",
 }
 # Checks named by prefix: stale links, partition pieces and sets, fit links and stacks.
-PREFIX_CATEGORY = (("link_", "geometry"), ("partition_", "partition"), ("fit_", "fit"), ("stack_", "fit"))
+PREFIX_CATEGORY = (
+    ("link_", "geometry"),
+    ("partition_", "partition"),
+    ("fit_", "fit"),
+    ("stack_", "fit"),
+    ("builder_", "fold"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,14 +233,17 @@ def check_machines(d: Dieline, machines: list[Machine] = MACHINES) -> CheckResul
     k = d.mm_per_unit / 25.4
     w, h = (v * k for v in d.size())
     die_cut = int(d.meta.get("die_cut_features", 0) or 0)  # type: ignore[call-overload]
+    die_part = bool(d.meta.get("die_cut_required"))  # a builder part's own outline needs a die
     unconfirmed: list[str] = []
-    if die_cut:
+    if die_cut or die_part:
         # A part with any die-cut feature can't run as a plain slotted job: only machines that can die-cut.
         unconfirmed = [m.name for m in machines if m.die_cut is None]
         machines = [m for m in machines if m.die_cut]
     fits = {m.name: _fit(w, h, m) for m in machines}
     size = f"blank {fmt_in(w)} x {fmt_in(h)} in"
-    if die_cut:
+    if die_part and not die_cut:
+        size = f"{size}, a die-cut part (die-cutting machines only)"
+    elif die_cut:
         size = (
             f"{size} with {die_cut} die-cut feature{'s' if die_cut > 1 else ''} (die-cutting machines only"
             + (f"; {', '.join(unconfirmed)} not listed until its die-cutting is confirmed" if unconfirmed else "")

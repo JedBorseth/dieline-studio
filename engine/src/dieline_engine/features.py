@@ -27,7 +27,7 @@ from typing import Any
 
 from . import placement as pl
 from . import shapes as sh
-from .expressions import Env, ExpressionError, env_for, evaluate
+from .expressions import Env, ExpressionError, env_for, evaluate, evaluate_all
 from .faces import Face, FaceMap
 from .geometry import Arc, Dieline, Line, LineType, Operation, Point, Segment
 from .rules import PERF_CUT, PERF_TIE, RuleSpec
@@ -551,6 +551,24 @@ def _outside_by(poly: list[Point], p: Point) -> float:
 
 
 def _env(params: Any, board: Any) -> Env:
+    if getattr(params, "style", None) == "builder":  # its structure's L, W, D and params (in the part's units)
+        st = params.structure if isinstance(params.structure, dict) else {}
+        dims = st.get("dims") if isinstance(st.get("dims"), dict) else {}
+        values = {}
+        base = env_for(params.units, board)
+        for k, v in dims.items():
+            try:
+                values[k] = evaluate(v, base, "length")
+            except ExpressionError:
+                continue
+        env = env_for(params.units, board, values)
+        named = st.get("params") if isinstance(st.get("params"), dict) else {}
+        if named:
+            try:
+                env = env_for(params.units, board, values, evaluate_all(named, env))
+            except ExpressionError:
+                pass  # the structure itself refuses bad params
+        return env
     dims = {"L": params.length, "W": params.width, "D": params.depth}
     return env_for(params.units, board, dims)
 

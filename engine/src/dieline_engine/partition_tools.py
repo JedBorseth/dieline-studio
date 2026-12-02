@@ -245,7 +245,7 @@ def _container(cur: Any, ref: str | None) -> Box | None:
     part = cur.part(ref)
     if getattr(part.params, "style", None) == "partition-slotted":
         raise ValueError(f"{part.label} is a partition piece; contained_in names the box the set goes in")
-    dims = part.params.dims_in()
+    dims = part.params.dims_in()  # a builder part: what its fold model measures inside (or why it can't)
     return Box(dims.length, dims.width, dims.depth)
 
 
