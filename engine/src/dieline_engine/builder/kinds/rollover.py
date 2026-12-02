@@ -57,9 +57,7 @@ class Rollover(Kind):
         if len(set(traps)) != len(traps):
             raise BuilderRefused(f"{node.name}.traps names a flap twice")
         node.extra["traps"] = list(traps)
-        node.extra["bridge_given"] = (
-            pc.length(raw["bridge"], f"{node.name}.bridge") if "bridge" in raw else None
-        )
+        node.extra["bridge_given"] = pc.length(raw["bridge"], f"{node.name}.bridge") if "bridge" in raw else None
         node.extra["bridge_expr"] = raw.get("bridge")
         node.fold, node.angle = "crease", 90.0
         if "depth" in raw:
@@ -157,7 +155,9 @@ class Rollover(Kind):
                 layers = [
                     f.name
                     for f in st.nodes.values()
-                    if f.kind == "dust_flap" and f.extra.get("owner") == outer.name and f.extra.get("mating") == mate.name
+                    if f.kind == "dust_flap"
+                    and f.extra.get("owner") == outer.name
+                    and f.extra.get("mating") == mate.name
                 ]
                 if _yields(st, outer, mate, cname):
                     other = rollover_on(st, mate.name)
@@ -193,7 +193,12 @@ class Rollover(Kind):
                 part.constraints.append(Constraint("rest", inner.name, root, f"{inner.name} rests on {root}"))
             for t in inner.extra.get("traps", []) or st.nodes[inner.extra["bridge"]].extra["traps"]:
                 part.constraints.append(
-                    Constraint("stack", t, inner.name, f"{t} is trapped between {st.nodes[inner.extra['bridge']].parent} and {inner.name}")
+                    Constraint(
+                        "stack",
+                        t,
+                        inner.name,
+                        f"{t} is trapped between {st.nodes[inner.extra['bridge']].parent} and {inner.name}",
+                    )
                 )
 
     def checks(self, part: Any) -> list[CheckResult]:
@@ -212,7 +217,11 @@ class Rollover(Kind):
             rows.append(
                 f"{inner.name}: bridge {fmt_in(round(bridge.depth, 4))} ({bridge.extra.get('why', '')}), inner wall "
                 f"{fmt_in(round(inner.depth, 4))}"
-                + (" resting on the base" if abs(inner.extra.get("gap", 0.0)) <= 1e-3 else f", {fmt_in(round(inner.extra.get('gap', 0.0), 4))} above the base")
+                + (
+                    " resting on the base"
+                    if abs(inner.extra.get("gap", 0.0)) <= 1e-3
+                    else f", {fmt_in(round(inner.extra.get('gap', 0.0), 4))} above the base"
+                )
                 + f", stepped in {fmt_in(round(steps[0], 4))} and {fmt_in(round(steps[1], 4))}"
             )
             if traps and gap < need - 1e-6:
@@ -265,7 +274,9 @@ def _trapped_layers(st: Any, bridge: Node) -> int:
     outer = st.nodes[bridge.parent]
     root = st.root
     sp = outer.span
-    length = sp.length if sp is not None and sp.kind != "full" else (root.w if outer.edge in ("front", "back") else root.h)
+    length = (
+        sp.length if sp is not None and sp.kind != "full" else (root.w if outer.edge in ("front", "back") else root.h)
+    )
     corners = {}
     for f in traps:
         corners.setdefault(f.extra.get("corner_name", f.name), []).append(f.depth_req)

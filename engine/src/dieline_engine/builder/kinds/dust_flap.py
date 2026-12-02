@@ -27,7 +27,7 @@ from typing import Any
 
 from .. import geom as g
 from ..model import BuilderRefused, Node
-from . import COMMON, Kind, register
+from . import Kind, register
 from ._corners import end_point, mate_at, require_wall, rollover_on
 
 MIN_TIP = 1 / 32

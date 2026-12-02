@@ -120,7 +120,9 @@ def _wrapped(st: Structure, board: Any, mode: str, end: str, stacked: list[str])
         t, why = v if v is not None else (board.cal, "CAL")
         total += t
         bits.append(f"{z} {fmt_in(round(t, 4))} ({why})")
-    return Term("wrapped_layers", sign * total, end, f"{'+' if sign > 0 else '-'} layers inside the wall: " + "; ".join(bits))
+    return Term(
+        "wrapped_layers", sign * total, end, f"{'+' if sign > 0 else '-'} layers inside the wall: " + "; ".join(bits)
+    )
 
 
 def solve(

@@ -95,9 +95,19 @@ class TuckFlap(Kind):
                 continue
             against = _against(m, n.name)
             if against is None:
-                lk = Lock(n.name, "", "", "tuck", "none", status="final", note="it lands against nothing, so friction can't hold it")
+                lk = Lock(
+                    n.name,
+                    "",
+                    "",
+                    "tuck",
+                    "none",
+                    status="final",
+                    note="it lands against nothing, so friction can't hold it",
+                )
             else:
-                lk = Lock(n.name, against, "inside", "tuck", "none", status="final", note=f"slides in against {against}")
+                lk = Lock(
+                    n.name, against, "inside", "tuck", "none", status="final", note=f"slides in against {against}"
+                )
                 part.constraints.append(Constraint("rest", n.name, against, f"{n.name} tucks in against {against}"))
             part.locks.append(lk)
 

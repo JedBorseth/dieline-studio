@@ -5,7 +5,7 @@ into a receiving face: `mates: {face, near}` names the face and the edge of it t
 makes the opening from the folded part (builder/locks.py); a slot is never placed from a given position.
 
 - `tabs`: `{pair: {inset, length}}` (the usual symmetric pair, each `inset` from an end of the edge),
-  `{centred: length}`, or a list of `{from: left | right, offset, length}`. A single tab is the face `<name>`;
+  `{centred: length}`, or a list of `{from: left | right, offset, length}` and `{centred: length}`. A single tab is the face `<name>`;
   several are `<name>_1`, `<name>_2`, ... from the edge's left end. At most 8.
 - `depth`: how far each tab reaches past its edge (default CAL + IL: through the mate and IL beyond, as the
   shop's DC trays draw it). `shoulder`: the angle its sides lean in (default 45; 0 square).
@@ -60,7 +60,13 @@ class LockTab(Kind):
         for k, sp in enumerate(spans):
             n = node if len(spans) == 1 else Node(f"{node.name}_{k + 1}", self.name, parent=node.parent)
             n.edge, n.span, n.fold, n.angle = "free", sp, None, 0.0
-            n.role, n.face_kind, n.attachment, n.order, n.mode = self.role, self.face_kind, node.name, node.order, "score"
+            n.role, n.face_kind, n.attachment, n.order, n.mode = (
+                self.role,
+                self.face_kind,
+                node.name,
+                node.order,
+                "score",
+            )
             n.depth_expr, n.depth_req = node.depth_expr, node.depth_req
             sh = node.extra["shoulder"]
             n.profile = Profile("tapered", sh, sh) if sh > 0 else Profile()
@@ -101,7 +107,9 @@ def lock_checks(part: Any, kind: str) -> list[CheckResult]:
                 + (", splitting the crease" if lk.splits else "")
             )
         elif lk.opening == "slit":
-            what = f"slit {fmt_in(round(lk.length, 4))} long, {fmt_in(round(lk.from_edge, 4))} in from its {lk.near} edge"
+            what = (
+                f"slit {fmt_in(round(lk.length, 4))} long, {fmt_in(round(lk.from_edge, 4))} in from its {lk.near} edge"
+            )
         else:
             what = f"against its {lk.near} side"
         rows.append(f"{lk.tab} into {lk.mate}: {what} ({lk.status}{': ' + lk.note if lk.note else ''})")
@@ -126,8 +134,17 @@ def _tabs(v: Any, name: str, pc: Any) -> list[Span]:
     if isinstance(v, list) and 0 < len(v) <= MAX_TABS:
         out = []
         for i, t in enumerate(v):
+            if isinstance(t, dict) and set(t) == {"centred"}:
+                out.append(
+                    Span(
+                        "centred", length_expr=t["centred"], length=pc.length(t["centred"], f"{name}.tabs[{i}].centred")
+                    )
+                )
+                continue
             if not isinstance(t, dict) or set(t) != {"from", "offset", "length"} or t["from"] not in ("left", "right"):
-                raise BuilderRefused(f"{name}.tabs[{i}] must be {{from: left | right, offset, length}}")
+                raise BuilderRefused(
+                    f"{name}.tabs[{i}] must be {{from: left | right, offset, length}} or {{centred: length}}"
+                )
             out.append(
                 Span(
                     "from",
@@ -141,7 +158,7 @@ def _tabs(v: Any, name: str, pc: Any) -> list[Span]:
         return out
     raise BuilderRefused(
         f'{name}.tabs must be {{"pair": {{"inset", "length"}}}}, {{"centred": length}} or a list of up to {MAX_TABS} '
-        '{"from": left | right, "offset", "length"}'
+        '{"from": left | right, "offset", "length"} or {"centred": length}'
     )
 
 
@@ -149,7 +166,7 @@ def _mates(v: Any, name: str) -> dict[str, str]:
     if not isinstance(v, dict) or set(v) != {"face", "near"} or not all(isinstance(x, str) for x in v.values()):
         raise BuilderRefused(
             f"{name}.mates is required: {{face, near}}, the face it locks into and the edge of that face it lands "
-            "near (e.g. {\"face\": \"base\", \"near\": \"back\"})"
+            'near (e.g. {"face": "base", "near": "back"})'
         )
     return dict(v)
 

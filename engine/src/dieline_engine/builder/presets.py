@@ -325,3 +325,7 @@ register(
 
 def catalog() -> list[dict[str, Any]]:
     return [p.to_dict() for p in PRESETS.values()]
+
+
+# The shop's tray standards register themselves (rollovers, dust flaps, locks, tucks).
+from . import tray_presets  # noqa: E402, F401

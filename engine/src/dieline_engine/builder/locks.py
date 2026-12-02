@@ -88,7 +88,12 @@ def mate_edges(p: Any) -> dict[str, tuple[g.Pt, g.Pt]]:
     """The receiving face's named edges in its face frame, each running from its first named end."""
     w, h = p.width, p.height
     if p.node.is_root:
-        return {"front": ((0, 0), (w, 0)), "back": ((0, h), (w, h)), "left": ((0, 0), (0, h)), "right": ((w, 0), (w, h))}
+        return {
+            "front": ((0, 0), (w, 0)),
+            "back": ((0, h), (w, h)),
+            "left": ((0, 0), (0, h)),
+            "right": ((w, 0), (w, h)),
+        }
     return {"hinge": ((0, 0), (w, 0)), "free": ((0, h), (w, h)), "left": ((0, 0), (0, h)), "right": ((w, 0), (w, h))}
 
 
@@ -296,7 +301,9 @@ def draw(part: Any, locks: list[Lock]) -> None:
         if lk.opening == "slot":
             _slot(part, d, lk)
         elif lk.opening == "slit":
-            op = d.add_op(Operation(f"lock_slit_{lk.tab}", "slit", open_ends="free", ends_on=("hinge", "outline", "hole")))
+            op = d.add_op(
+                Operation(f"lock_slit_{lk.tab}", "slit", open_ends="free", ends_on=("hinge", "outline", "hole"))
+            )
             for p, q in zip(lk.flat, lk.flat[1:]):
                 d.add_line(p, q, LineType.CUT, op)
     connected(part)

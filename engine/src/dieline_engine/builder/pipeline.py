@@ -134,7 +134,7 @@ def pattern(st: Structure) -> str:
     kids = [n for n in st.nodes.values() if not n.is_root]
     if not kids:
         return "pad"
-    if any(n.kind in ("rollover", "dust_flap", "lock_tab") for n in kids):
+    if any(n.kind in ("rollover", "dust_flap", "lock_tab", "tuck_flap") for n in kids):
         return "tray"
     if any(n.chain or (not st.nodes[n.parent].is_root and n.edge == "free") for n in kids):  # type: ignore[index]
         return "wrap"
@@ -504,16 +504,20 @@ def _locks_read(part: BuiltPart) -> str:
         if lk.opening == "slot":
             where = (
                 f"a {fmt_in(round(lk.width, 4))} x {fmt_in(round(lk.length, 4))} slot in {lk.mate} "
-                f"{fmt_in(round(lk.from_edge, 4))} in from its {lk.near} edge" + (", splitting the crease" if lk.splits else "")
+                f"{fmt_in(round(lk.from_edge, 4))} in from its {lk.near} edge"
+                + (", splitting the crease" if lk.splits else "")
             )
         elif lk.opening == "slit":
             where = f"a {fmt_in(round(lk.length, 4))} slit in {lk.mate} {fmt_in(round(lk.from_edge, 4))} in from its {lk.near} edge"
         else:
-            where = f"against {lk.mate}" if lk.mate else "against nothing"
+            where = None
         status = {"fits": "seats through the motion", "flex": "needs board flex", "final": "final pose only"}.get(
             lk.status, lk.status
         )
-        out.append(f"{lk.tab} into {where} ({status})")
+        if where is None:
+            out.append(f"{lk.tab} tucks in against {lk.mate or 'nothing'} ({status})")
+        else:
+            out.append(f"{lk.tab} into {where} ({status})")
     return "; ".join(out)
 
 

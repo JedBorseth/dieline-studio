@@ -495,7 +495,10 @@ def test_build_part_through_the_agent(tmp_path):
     with pytest.raises(ValueError, match="refused, nothing changed: base's back-left corner already has a dust flap"):
         ag._dispatch(t, "build_part", {"structure": _second_claim(), "action": "replace_part", "part": "p2"}, "c6")
     out = ag._dispatch(t, "build_part", {"structure": ROLLOVER_TRAY, "action": "replace_part", "part": "p2"}, "c6b")
-    assert out["read_back"].startswith("tray, folds in order") and "locks_back_1 into a 3/16 x 2 1/16 slot" in out["read_back"]
+    assert (
+        out["read_back"].startswith("tray, folds in order")
+        and "locks_back_1 into a 3/16 x 2 1/16 slot" in out["read_back"]
+    )
     with pytest.raises(ValueError, match="build_part"):
         ag._dispatch(t, "update_part", {"part": "p2", "length": 3}, "c7")
     out = ag._dispatch(t, "update_part", {"part": "p2", "quantity": 3}, "c8")
