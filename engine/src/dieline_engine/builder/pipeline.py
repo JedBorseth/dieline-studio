@@ -150,7 +150,7 @@ def draw(params: Any) -> tuple[Dieline, BuiltPart]:
     for kind in sorted({n.kind for n in part.st.nodes.values() if not n.is_root}):
         for face_id, ko in get_kind(kind).keep_outs(part):
             if face_id in d.faces.faces:
-                d.faces.faces[face_id].keep_outs.append(ko)
+                d.faces.faces[face_id].keepouts.append(ko)
     d.meta = summary(part, d)
     part.dieline = d
     return d, part

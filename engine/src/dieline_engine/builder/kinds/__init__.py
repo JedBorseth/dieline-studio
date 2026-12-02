@@ -168,4 +168,4 @@ def catalog() -> dict[str, Any]:
 
 
 # Each kind registers itself on import.
-from . import dust_flap, lock_tab, panel, rollover, tuck_flap  # noqa: E402, F401
+from . import dust_flap, glue_flap, lock_tab, panel, rollover, tuck_flap, wing_lock  # noqa: E402, F401

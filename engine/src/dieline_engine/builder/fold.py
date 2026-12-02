@@ -296,8 +296,13 @@ class FoldModel:
             if wall is None:
                 continue
             found = []
+            wnode = self.st.nodes[wall]
             for other, off in self.stacked(wall, p0, d, {node.name}):
-                if abs(off) <= 1e-6:
+                if wnode.kind == "glue_flap" and other == wnode.extra.get("mate"):
+                    # Inside glue seam lies inside its mate (mate isn't wrapped inside the flap);
+                    # outside glue seam wraps outside its mate.
+                    inner = wnode.extra.get("seam") == "outside"
+                elif abs(off) <= 1e-6:
                     inner = self.rank.get(other, 0) < self.rank.get(wall, 0)
                 else:
                     inner = off > 0
