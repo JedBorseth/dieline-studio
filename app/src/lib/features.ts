@@ -90,7 +90,7 @@ export function isActionable(c: CheckResult): boolean {
 }
 
 /** Generate in the form replaces the whole design: ask first when that loses more than one plain
- *  standard part (other parts, or any part's features). */
+ *  standard part (other parts, or any part's features or overrides). */
 export function replaceLoses(design: Design | null | undefined): string | null {
   if (!design) return null;
   const parts = design.parts?.length ? design.parts : [design];
@@ -99,13 +99,19 @@ export function replaceLoses(design: Design | null | undefined): string | null {
       n + (isPartitionParams(p.params) ? 0 : (p.params.features?.length ?? 0) + (p.params.artwork?.length ?? 0)),
     0,
   );
+  const overrides = parts.reduce(
+    (n, p) =>
+      n + (isPartitionParams(p.params) || isBuilderParams(p.params) ? 0 : (p.params.overrides?.length ?? 0)),
+    0,
+  );
   const others = parts.length - 1;
   // A partition set (or any group) isn't one plain standard part either.
   const set = parts.some((p) => isPartitionParams(p.params)) || (design.groups?.length ?? 0) > 0;
   const built = parts.some((p) => isBuilderParams(p.params));
-  if (!features && !others && !set && !built) return null;
+  if (!features && !overrides && !others && !set && !built) return null;
   const lost = [
     features ? `${features} feature${features > 1 ? "s" : ""}` : "",
+    overrides ? `${overrides} override${overrides > 1 ? "s" : ""}` : "",
     others ? `${others} other part${others > 1 ? "s" : ""}` : "",
     set ? "its partition set" : "",
     built && !others ? "its panel-builder part" : "",

@@ -53,6 +53,38 @@ export interface ArtworkSpec {
 
 export type ArtworkProvenance = "library artwork" | "imported artwork" | "agent sketch";
 
+/** A change to a standard, on one named face (engine overrides.py). Never lines or coordinates. */
+export interface OverrideSpec {
+  id?: string;
+  kind: "flap_depth" | "flap_profile" | "remove_flap" | "cut_down";
+  face: string;
+  label?: string;
+  depth?: number | string;
+  profile?: "rounded" | "tapered";
+  radius?: number | string;
+  angle_deg?: number;
+  cut_by?: number | string;
+  remaining_height?: number | string;
+  mode?: "straight" | "u_cut";
+  shoulder?: number | string;
+  corner_radius?: number | string;
+}
+
+/** An override as the engine applied it. stale: it can't be applied any more; it blocks export. */
+export interface OverrideInfo {
+  id: string;
+  kind: OverrideSpec["kind"];
+  label: string;
+  face: string;
+  status: "ok" | "stale";
+  summary: string;
+  reads: string[];
+  writes: string[];
+  removes?: string[];
+  values_in?: Record<string, number>;
+  reason?: string;
+}
+
 /** A feature (or a piece of artwork) as the engine resolved it on a part. stale: it no longer fits; it blocks export. */
 export interface FeatureInfo {
   id: string;
@@ -114,6 +146,8 @@ export interface BoxParams {
   options?: Record<string, OptionValue>;
   /** Features on the part, each with a stable engine-made id. The form never sends these. */
   features?: FeatureSpec[];
+  /** Changes to the standard (o1, o2, ...), applied before the features. */
+  overrides?: OverrideSpec[];
   /** Artwork on the part (a1, a2, ...). */
   artwork?: ArtworkSpec[];
   /** Suspicious-artwork flags the designer acknowledged. */
@@ -286,8 +320,11 @@ export interface DesignSummary {
   body_height_in?: number;
   top_depth_in?: number;
   bottom_depth_in?: number;
-  bottom_flaps_in?: number[] | null;
-  top_flaps_in?: number[] | null;
+  /** The standard's pair (panels 1/3, 2/4), or per panel P1..P4 once an override changed the row (null: removed). */
+  bottom_flaps_in?: (number | null)[] | null;
+  top_flaps_in?: (number | null)[] | null;
+  /** Set when overrides changed the standard. */
+  modified_from?: string;
   center_panel_in?: { length: number; width: number };
   wall_depth_in?: number;
   pieces_per_box?: number;
@@ -321,6 +358,8 @@ export interface Design {
   scene?: SceneSegment[];
   /** The part's features as resolved. */
   features?: FeatureInfo[];
+  /** The part's overrides as applied. */
+  overrides?: OverrideInfo[];
   /** Each export target's readiness; a block here isn't in overall. */
   targets?: Partial<Record<ExportFormat, TargetReadiness>>;
   groups?: DesignGroup[];
@@ -389,6 +428,8 @@ export interface Settings {
   /** Folders the chat may search and read, read-only. Empty: the work OneDrive synced on this PC. */
   reference_dirs: string[];
   reference_dirs_resolved: string[];
+  /** Rule codes confirmed with the import and cut fixture; recorded only, exports stay blocked. */
+  rule_codes?: Record<string, RuleCode>;
   /** An OpenRouter API key is stored. */
   has_api_key: boolean;
   /** Suggested OpenRouter models; any OpenRouter model id with tools and image input works. */
@@ -520,7 +561,25 @@ export interface ExportPlan {
   formats?: Partial<Record<ExportFormat, { ready: boolean; blocking: string[] }>>;
 }
 
+/** A rule code the designer confirmed with the import and cut fixture (engine fixture.py). */
+export interface RuleCode {
+  code: number | null;
+  pointage?: number | null;
+  note?: string;
+  date?: string;
+  verified: boolean;
+}
+
+/** Each fixture item's codes as read back from a file ArtiosCAD exported. */
+export interface FixtureReadBack {
+  format: "cf2" | "dxf";
+  items: Record<string, Record<string, unknown>>;
+  unmatched_records?: number;
+  unmatched_entities?: number;
+}
+
 export interface SettingsUpdate {
+  rule_codes?: Record<string, Partial<RuleCode>>;
   model?: string;
   effort?: string;
   output_dir?: string;
@@ -603,6 +662,10 @@ export interface Methods {
   "settings.get": [Record<string, never>, Settings];
   "models.list": [{ refresh?: boolean }, { models: OpenRouterModel[] }];
   "settings.update": [SettingsUpdate, Settings];
+  /** Write the import and cut fixture (CF2, DXF, checklist) into the export folder's import-fixture folder. */
+  "fixture.write": [{ output_dir?: string }, { files: { cf2: string; dxf: string; checklist: string }; items: string[] }];
+  /** Read back a CF2 or DXF the designer exported from ArtiosCAD after retyping the fixture's lines. */
+  "fixture.read_back": [{ path: string }, FixtureReadBack];
   "chat.send": [{ session_id: string; text: string }, { accepted: true }];
   "chat.cancel": [{ session_id: string }, { ok: true }];
   "chat.reset": [{ session_id: string }, { ok: true }];
