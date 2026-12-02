@@ -79,8 +79,9 @@ pub async fn install_app_update(
             tokio::task::spawn_blocking(move || update.install(bytes)).await
         })
         .await
-        .map_err(|err| err.to_string())
-        .and_then(|result| result.map_err(|err| err.to_string()));
+        .map_err(|err| err.message)
+        .and_then(|joined| joined.map_err(|err| err.to_string()))
+        .and_then(|installed| installed.map_err(|err| err.to_string()));
     if result.is_err() {
         let _ = engine.ensure_started(&app).await;
     }
