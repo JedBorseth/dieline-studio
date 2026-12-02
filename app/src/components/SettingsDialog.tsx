@@ -39,6 +39,9 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
   const [searchKeys, setSearchKeys] = useState<Partial<Record<SearchProvider, string>>>({});
   const [models, setModels] = useState<OpenRouterModel[] | null>(null);
   const [refDirs, setRefDirs] = useState((settings.reference_dirs ?? []).join("\n"));
+  const [gripperIn, setGripperIn] = useState(String(settings.layout_gripper_in ?? 0.75));
+  const [trimIn, setTrimIn] = useState(String(settings.layout_trim_in ?? 0.5));
+  const [gutterIn, setGutterIn] = useState(String(settings.layout_gutter_in ?? 0.375));
   const [apiKey, setApiKey] = useState("");
   const [codeDrafts, setCodeDrafts] = useState(() => draftsFrom(settings.rule_codes));
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +103,9 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
               dxf_dir: cleanPathInput(dxfDir),
               search_provider: provider,
               reference_dirs: parsePathList(refDirs),
+              layout_gripper_in: Number(gripperIn),
+              layout_trim_in: Number(trimIn),
+              layout_gutter_in: Number(gutterIn),
             };
             if (apiKey.trim()) update.api_key = apiKey.trim();
             try {
@@ -238,6 +244,57 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
               />
               <p className="text-muted-foreground text-xs wrap-anywhere">
                 Optional. DXF exports go here, e.g. your folder under Sample_Files on the design server.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <Label>Multi-up sheet layout defaults (inches, provisional)</Label>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="settings-gripper" className="font-normal text-muted-foreground text-xs">
+                    Gripper
+                  </Label>
+                  <Input
+                    id="settings-gripper"
+                    type="number"
+                    step="0.0625"
+                    min="0"
+                    max="12"
+                    value={gripperIn}
+                    onChange={(e) => setGripperIn(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="settings-trim" className="font-normal text-muted-foreground text-xs">
+                    Trim (L/R/T)
+                  </Label>
+                  <Input
+                    id="settings-trim"
+                    type="number"
+                    step="0.0625"
+                    min="0"
+                    max="12"
+                    value={trimIn}
+                    onChange={(e) => setTrimIn(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="settings-gutter" className="font-normal text-muted-foreground text-xs">
+                    Gutter
+                  </Label>
+                  <Input
+                    id="settings-gutter"
+                    type="number"
+                    step="0.0625"
+                    min="0"
+                    max="12"
+                    value={gutterIn}
+                    onChange={(e) => setGutterIn(e.target.value)}
+                  />
+                </div>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Provisional die-board margins used by sheet layouts until confirmed per press.
               </p>
             </div>
 

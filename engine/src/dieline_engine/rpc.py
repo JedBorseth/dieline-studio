@@ -68,6 +68,9 @@ class Server:
             "chat.send": self._chat_send,
             "chat.set_design": self._chat_set_design,
             "layout.choose": self._layout_choose,
+            "sheet_layout.choose": self._sheet_layout_choose,
+            "sheet_layout.compute": self._sheet_layout_compute,
+            "sheet_layout.remove": self._sheet_layout_remove,
             "artwork.approve_import": self._approve_import,
             "artwork.acknowledge": self._acknowledge,
             "fold.scene": self._fold_scene,
@@ -223,7 +226,12 @@ class Server:
                 raise RpcError(INVALID_PARAMS, "parts must be a non-empty list of parts")
             parts = [{**x, "params": designs.parse_params(x.get("params") or {})} for x in raw]
             return self.agent.set_parts(
-                _str(p, "session_id"), parts, p.get("groups") or [], p.get("links") or [], expected
+                _str(p, "session_id"),
+                parts,
+                p.get("groups") or [],
+                p.get("links") or [],
+                expected,
+                p.get("sheet_layouts") or [],
             )
         params = BoxParams.model_validate(p.get("params") or {})
         return self.agent.set_design(_str(p, "session_id"), params, expected)
@@ -245,6 +253,7 @@ class Server:
                 "revision": snap.revision,
                 "design_checks": checks,
                 "structure": {"groups": payload["groups"], "links": payload["links"]},
+                "sheet_layouts": snap.sheet_layouts,
             }
         raw = p.get("params") or {}
         if isinstance(raw, dict) and raw.get("style") == "partition-slotted":
@@ -268,7 +277,7 @@ class Server:
             raise RpcError(INVALID_PARAMS, "filename must be a string")
         formats = p.get("formats") or ["cf2"]
         if not isinstance(formats, list) or not all(isinstance(f, str) for f in formats):
-            raise RpcError(INVALID_PARAMS, "formats must be a list of 'cf2' and/or 'dxf'")
+            raise RpcError(INVALID_PARAMS, "formats must be a list of 'cf2', 'dxf' and/or 'pdf'")
         return filename, formats
 
     def _export(self, p: dict[str, Any]) -> dict[str, Any]:
@@ -297,7 +306,7 @@ class Server:
     def _export_plan(self, p: dict[str, Any]) -> dict[str, Any]:
         filename, formats = self._export_args(p)
         try:
-            parts, _ = self._export_target(p)
+            parts, about = self._export_target(p)
         except designs.DesignCheckFailed as exc:
             return {
                 "ready": False,
@@ -306,11 +315,18 @@ class Server:
                 "job_path": None,
                 "replaces": [],
                 "pickup": False,
-                "formats": {f: {"ready": False, "blocking": [str(exc)]} for f in ("cf2", "dxf")},
+                "formats": {f: {"ready": False, "blocking": [str(exc)]} for f in ("cf2", "dxf", "pdf")},
             }
         cfg = self.settings.settings
         return exports.plan(
-            parts, cfg.resolved_output_dir(), filename, formats, cfg.resolved_dxf_dir(), _flag(p, "dxf_expand_perfs")
+            parts,
+            cfg.resolved_output_dir(),
+            filename,
+            formats,
+            cfg.resolved_dxf_dir(),
+            _flag(p, "dxf_expand_perfs"),
+            sheet_layouts=about.get("sheet_layouts"),
+            revision=about.get("revision"),
         )
 
     def _export_pickup(self, p: dict[str, Any]) -> dict[str, Any]:
@@ -348,6 +364,20 @@ class Server:
             if v is not None and not isinstance(v, str):
                 raise RpcError(INVALID_PARAMS, f"{k} must be a string")
         return self.agent.choose_layout(_str(p, "session_id"), _str(p, "candidate_id"), action, set_id)
+
+    def _sheet_layout_choose(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The designer clicked a multi-up sheet-layout card: commit it onto the design."""
+        return self.agent.choose_sheet_layout(_str(p, "session_id"), _str(p, "candidate_id"))
+
+    def _sheet_layout_compute(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Compute multi-up sheet layout candidates directly from the Layout preview view."""
+        sid = _str(p, "session_id")
+        opts = {k: v for k, v in p.items() if k != "session_id"}
+        return self.agent.compute_sheet_layouts(sid, opts)
+
+    def _sheet_layout_remove(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Remove a committed multi-up sheet layout."""
+        return self.agent.remove_sheet_layout(_str(p, "session_id"), _str(p, "layout_id"))
 
     def _approve_import(self, p: dict[str, Any]) -> dict[str, Any]:
         """The designer approved an artwork import on its chat card (the agent can't)."""

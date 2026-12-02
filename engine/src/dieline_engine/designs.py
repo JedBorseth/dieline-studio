@@ -418,7 +418,7 @@ _SAFE = re.compile(r"[^A-Za-z0-9._ -]+")
 # Device names Windows reserves regardless of extension.
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))}
 
-EXTENSIONS = {"cf2": ".cf2", "dxf": ".dxf"}
+EXTENSIONS = {"cf2": ".cf2", "dxf": ".dxf", "pdf": "-spec.pdf"}
 JOB_SUFFIX = ".dieline.json"
 
 
@@ -426,7 +426,7 @@ def safe_stem(name: str) -> str:
     stem = _SAFE.sub("_", name).strip(" ._") or "design"
     stem = stem[:120].rstrip(" ._") or "design"  # cut, then trimmed again: Windows drops trailing dots and spaces
     lower = stem.lower()
-    for ext in (JOB_SUFFIX, *EXTENSIONS.values()):
+    for ext in (JOB_SUFFIX, "-spec.pdf", "-layout.cf2", "-layout.dxf", ".pdf", ".cf2", ".dxf"):
         if lower.endswith(ext):
             stem = stem[: -len(ext)].rstrip(" ._") or "design"
             break
@@ -452,7 +452,11 @@ class TargetBlocked(DesignCheckFailed):
 # ArtiosCAD import and the sample table (docs/DESIGN-SYSTEM.md, "Rule types
 # and export capability"); everything else is blocked until it is. The full
 # table, with pointage, crease side and perforation parameters, is rules.py's.
-VERIFIED_RULES = {"cf2": {LineType.CUT, LineType.CREASE}, "dxf": {LineType.CUT, LineType.CREASE}}
+VERIFIED_RULES = {
+    "cf2": {LineType.CUT, LineType.CREASE},
+    "dxf": {LineType.CUT, LineType.CREASE},
+    "pdf": {LineType.CUT, LineType.CREASE, LineType.PERFORATION, LineType.SCORE, LineType.ANNOTATION},
+}
 
 
 def check_rules(dieline: Dieline, formats: list[str], expand_perfs: bool = False) -> None:
@@ -472,6 +476,10 @@ def check_outputs(dieline: Dieline, texts: dict[str, str], expand_perfs: bool = 
     design_islands = len(validate(dieline).islands)
     original = dieline
     for fmt, text in texts.items():
+        if fmt == "pdf":
+            if not isinstance(text, (bytes, bytearray)) or not bytes(text).startswith(b"%PDF-"):
+                raise TargetBlocked("PDF not exported: generated spec sheet isn't a valid PDF")
+            continue
         dieline = original
         if fmt == "dxf" and expand_perfs:
             from .rules import expand_perforations  # noqa: PLC0415
@@ -500,7 +508,7 @@ def check_outputs(dieline: Dieline, texts: dict[str, str], expand_perfs: bool = 
             raise TargetBlocked(f"{fmt.upper()} not exported: after rounding, {report.islands[0].message}")
 
 
-Format = Literal["cf2", "dxf"]
+Format = Literal["cf2", "dxf", "pdf"]
 
 
 # Exports live in `exports` (manifests, multi-part sets) and `publish` (whole-or-nothing file moves).
@@ -537,6 +545,8 @@ def catalog() -> dict:
     from .overrides import KINDS as OVERRIDE_KINDS  # noqa: PLC0415
     from .overrides import PROVISIONAL as OVERRIDE_PROVISIONAL  # noqa: PLC0415
     from .rules import table  # noqa: PLC0415
+    from .sheet_layout import PROVISIONAL as LAYOUT_PROVISIONAL  # noqa: PLC0415
+    from .sheet_layout import presses_catalog
 
     return {
         "features": {
@@ -552,6 +562,8 @@ def catalog() -> dict:
         },
         "export_capability": table(),
         "builder": builder_catalog(),
+        "presses": presses_catalog(),
+        "layout_defaults": LAYOUT_PROVISIONAL,
         "styles": [s.to_dict() for s in STYLES.values()],
         "boards": [
             {

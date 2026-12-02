@@ -10,6 +10,7 @@ import {
   DownloadIcon,
   FolderOpenIcon,
   InfoIcon,
+  LayoutGridIcon,
   RulerIcon,
   ScanIcon,
   SlidersHorizontalIcon,
@@ -53,6 +54,9 @@ import {
   type JobPart,
   type SampleTable,
   type OptionValue,
+  type PressInfo,
+  type SheetLayout,
+  type SheetLayoutCandidate,
   type StyleInfo,
 } from "../lib/protocol";
 import { convertLengthText, fmtExactIn, fmtIn, mmToIn, parseLength, snapInchNoise } from "../lib/units";
@@ -60,6 +64,7 @@ import type { PreviewSource } from "../lib/store";
 import { cn } from "../lib/utils";
 import { STATUS_BADGE } from "./ChatPanel";
 import { DielineCanvas, KIND_LABELS } from "./DielineCanvas";
+import { LayoutCanvas } from "./LayoutCanvas";
 import { Tip } from "./Tip";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Badge } from "./ui/badge";
@@ -97,7 +102,7 @@ const KINDS: LineKind[] = ["cut", "crease", "perforation", "score", "other"];
 /** A design to show, plus a reopened job's parts (replacing the design with all of them) and a
  *  status to show with it. */
 type ShowSource = Extract<PreviewSource, { kind: "design" }> & {
-  job?: { parts: JobPart[]; groups: unknown[]; links: unknown[] };
+  job?: { parts: JobPart[]; groups: unknown[]; links: unknown[]; sheet_layouts?: unknown[] };
   status?: Status;
 };
 
@@ -152,6 +157,7 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
     saveString("preview.view", v);
   };
   const [exportOpen, setExportOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"flat" | "layout">("flat");
   const [exporting, setExporting] = useState(false);
   const exportingRef = useRef(false);
   // Each session orders its own requests (show, open, refresh): a reply only lands if nothing newer
@@ -336,7 +342,12 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
       committed = await request("design.replace", {
         session_id: sid,
         ...(next.job
-          ? { parts: next.job.parts, groups: next.job.groups, links: next.job.links }
+          ? {
+              parts: next.job.parts,
+              groups: next.job.groups,
+              links: next.job.links,
+              ...(next.job.sheet_layouts?.length ? { sheet_layouts: next.job.sheet_layouts } : {}),
+            }
           : { params: next.design.params as BoxParams }),
         expected,
       });
@@ -407,7 +418,12 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
           origin: "job",
           stem: res.stem,
           notes: notes.length ? notes : undefined,
-          job: { parts: res.parts, groups: res.groups, links: res.links },
+          job: {
+            parts: res.parts,
+            groups: res.groups,
+            links: res.links,
+            sheet_layouts: res.sheet_layouts,
+          },
         },
         ctx,
       );
@@ -613,6 +629,44 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
           </Badge>
         )}
         <div className="min-w-2 flex-1" />
+        {design && (
+          <div
+            role="tablist"
+            aria-label="Preview view"
+            className="mr-1 flex items-center rounded-md border bg-background/60 p-0.5 text-xs"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "flat"}
+              onClick={() => setViewMode("flat")}
+              className={cn(
+                "rounded px-2 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                viewMode === "flat" ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Flat
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "layout"}
+              onClick={() => setViewMode("layout")}
+              className={cn(
+                "flex items-center gap-1 rounded px-2 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                viewMode === "layout" ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <LayoutGridIcon className="size-3" />
+              Layout
+              {design.sheet_layouts?.length ? (
+                <span className="text-[10px] text-muted-foreground">
+                  {design.sheet_layouts[0].ups}-up
+                </span>
+              ) : null}
+            </button>
+          </div>
+        )}
         <ToolbarButton
           label="Parameters"
           icon={<SlidersHorizontalIcon />}
@@ -755,7 +809,17 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
       )}
 
       <div className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
-        {show3d && design && shown ? (
+        {design && viewMode === "layout" ? (
+          <LayoutView
+            design={design}
+            shownPartId={shown?.part_id ?? "p1"}
+            presses={info?.presses ?? []}
+            sessionId={sessionId}
+            fitToken={fitToken}
+            onFit={() => setFitToken((n) => n + 1)}
+            onUpdated={(next) => onPreview({ kind: "design", design: next, origin: "form" }, sessionId)}
+          />
+        ) : show3d && design && shown ? (
           <Suspense
             fallback={
               <div className="absolute inset-0 flex items-center justify-center gap-2 text-muted-foreground text-sm">
@@ -800,7 +864,7 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
             )}
           </div>
         )}
-        {can3d && (
+        {can3d && viewMode === "flat" && (
           <div
             role="tablist"
             aria-label="View"
@@ -824,7 +888,7 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
             ))}
           </div>
         )}
-        {doc && !show3d && (
+        {doc && viewMode === "flat" && !show3d && (
           <div className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-popover/90 py-1 pr-1 pl-2.5 text-xs shadow-sm backdrop-blur-sm">
             {KINDS.filter((k) => present.has(k)).map((k) => (
               <Label key={k} className="h-6 cursor-pointer gap-1.5 font-normal text-xs sm:text-xs">
@@ -1038,7 +1102,8 @@ function ExportBar({
     const saved = loadString("export-formats", "cf2").split(",");
     const cf2 = saved.includes("cf2");
     const dxf = saved.includes("dxf");
-    return cf2 || dxf ? { cf2, dxf } : { cf2: true, dxf: false };
+    const pdf = saved.includes("pdf");
+    return cf2 || dxf || pdf ? { cf2, dxf, pdf } : { cf2: true, dxf: false, pdf: false };
   });
   const chosen = (Object.keys(formats) as ExportFormat[]).filter((f) => formats[f]);
   const toggle = (f: ExportFormat) => (checked: boolean) => {
@@ -1083,12 +1148,12 @@ function ExportBar({
           </Label>
           <Input size="sm" id={`${uid}-name`} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
         </div>
-        {(["cf2", "dxf"] as const).map((f) => {
+        {(["cf2", "dxf", "pdf"] as const).map((f) => {
           const r = p?.formats?.[f];
           return (
             <Label key={f} className="h-8 cursor-pointer gap-1.5 font-normal text-xs sm:text-xs" title={r?.blocking.join("\n")}>
               <Checkbox checked={formats[f]} onCheckedChange={toggle(f)} />
-              {f === "cf2" ? "CF2 (ArtiosCAD)" : "DXF (sample table)"}
+              {f === "cf2" ? "CF2 (ArtiosCAD)" : f === "dxf" ? "DXF (sample table)" : "Spec sheet (PDF)"}
               {r && !r.ready && <CircleXIcon className="size-3.5 text-destructive" aria-label="blocked" />}
             </Label>
           );
@@ -1107,7 +1172,7 @@ function ExportBar({
               {b}
             </p>
           ))}
-          {(["cf2", "dxf"] as const)
+          {(["cf2", "dxf", "pdf"] as const)
             .filter((f) => !formats[f] && p.formats?.[f] && !p.formats[f]!.ready)
             .map((f) => (
               <p key={f} className="text-muted-foreground">
@@ -1885,4 +1950,208 @@ function QuickBox(props: {
 /** The current option values the next style also has. */
 function pick(options: Record<string, OptionValue>, style: StyleInfo | undefined): Record<string, OptionValue> {
   return Object.fromEntries(Object.entries(options).filter(([id]) => style?.options.some((o) => o.id === id)));
+}
+
+/** Multi-up sheet layout view inside the preview pane: shows the committed sheet layout
+ *  (sheet, ups, margins, yield) and lets the designer compute/pick layouts directly. */
+function LayoutView({
+  design,
+  shownPartId,
+  presses,
+  sessionId,
+  fitToken,
+  onFit,
+  onUpdated,
+}: {
+  design: Design;
+  shownPartId: string;
+  presses: PressInfo[];
+  sessionId: string;
+  fitToken: number;
+  onFit: () => void;
+  onUpdated: (design: Design) => void;
+}) {
+  const layouts: SheetLayout[] = design.sheet_layouts ?? [];
+  const active: SheetLayout | null = layouts.find((l) => l.part_ids.includes(shownPartId)) ?? layouts[0] ?? null;
+
+  const [press, setPress] = useState(presses[1]?.name ?? presses[0]?.name ?? "Flatbed 60 x 46");
+  const [allowRot, setAllowRot] = useState(true);
+  const [commonLine, setCommonLine] = useState(true);
+  const [pickerOpen, setPickerOpen] = useState(!active);
+  const [busy, setBusy] = useState(false);
+  const [candidates, setCandidates] = useState<SheetLayoutCandidate[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCandidates(null);
+    setError(null);
+    if (active) setPickerOpen(false);
+  }, [design.design_id, design.revision, active?.id]);
+
+  const compute = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await request("sheet_layout.compute", {
+        session_id: sessionId,
+        part: shownPartId,
+        press,
+        allow_rotation: allowRot,
+        common_line: commonLine,
+      });
+      setCandidates(res.candidates);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const commit = async (cid: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await request("sheet_layout.choose", { session_id: sessionId, candidate_id: cid });
+      setCandidates(null);
+      setPickerOpen(false);
+      onUpdated(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (lid: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await request("sheet_layout.remove", { session_id: sessionId, layout_id: lid });
+      setPickerOpen(true);
+      onUpdated(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pressItems = (presses.length
+    ? presses.map((p) => ({ value: p.name, label: p.name }))
+    : [
+        { value: "Flatbed 60 x 46", label: "Flatbed 60 x 46" },
+        { value: "Bausse 44 x 33", label: "Bausse 44 x 33" },
+        { value: "Pioneer 120 x 100", label: "Pioneer 120 x 100" },
+        { value: "Jumbo 66 x 190", label: "Jumbo 66 x 190" },
+      ]);
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* Compact metrics / controls header */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-card/90 px-3 py-2 text-xs">
+        {active ? (
+          <>
+            <Badge variant={STATUS_BADGE[active.overall]} className="uppercase">
+              {active.ups}-up
+            </Badge>
+            <span className="font-medium">
+              {fmtIn(active.sheet_in.width)} × {fmtIn(active.sheet_in.height)} in
+            </span>
+            <span className="text-muted-foreground">
+              · {active.yield_pct.toFixed(1)}% yield · {active.press ?? "Custom sheet"}
+              {active.common_line ? ` · ${active.shared_cut_count} shared cuts` : ""}
+            </span>
+            <span className="flex-1" />
+            <Button size="xs" variant="outline" onClick={() => setPickerOpen((o) => !o)} disabled={busy}>
+              {pickerOpen ? "Hide options" : "Recompute…"}
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => void remove(active.id)} disabled={busy}>
+              Remove
+            </Button>
+          </>
+        ) : (
+          <span className="text-muted-foreground">
+            No multi-up layout committed yet. Compute one below or ask in chat (<code className="font-mono">layout_sheet</code>).
+          </span>
+        )}
+      </div>
+
+      {/* Interactive compute bar */}
+      {(pickerOpen || !active) && (
+        <div className="flex shrink-0 flex-col gap-2 border-b bg-background/60 px-3 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select items={pressItems} value={press} onValueChange={(v) => v && setPress(v)}>
+              <SelectTrigger className="h-7 min-w-44 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {pressItems.map((p) => (
+                  <SelectItem key={p.value} value={p.value}>
+                    {p.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <Label className="h-7 cursor-pointer gap-1.5 font-normal text-xs">
+              <Checkbox className="sm:size-3.5" checked={allowRot} onCheckedChange={setAllowRot} />
+              180° nesting
+            </Label>
+            <Label className="h-7 cursor-pointer gap-1.5 font-normal text-xs">
+              <Checkbox className="sm:size-3.5" checked={commonLine} onCheckedChange={setCommonLine} />
+              Common-line
+            </Label>
+            <Button size="xs" variant="secondary" disabled={busy} onClick={() => void compute()}>
+              {busy && <Spinner size="sm" />}
+              Compute layout
+            </Button>
+          </div>
+          {error && <p className="text-destructive-foreground wrap-anywhere">{error}</p>}
+          {candidates && candidates.length > 0 && (
+            <div className="scroll-thin grid max-h-44 gap-1.5 overflow-y-auto sm:grid-cols-2">
+              {candidates.map((c) => (
+                <div key={c.id} className="flex items-center justify-between gap-2 rounded-md border bg-card p-2">
+                  <div className="min-w-0">
+                    <div className="font-medium">
+                      {c.ups}-up ({c.cols} × {c.rows}) · {c.yield_pct.toFixed(1)}%
+                    </div>
+                    <div className="truncate text-[11px] text-muted-foreground">
+                      {fmtIn(c.sheet_in.width)} × {fmtIn(c.sheet_in.height)} in · {c.mode.replaceAll("_", " ")}
+                    </div>
+                  </div>
+                  <Button size="xs" variant="outline" disabled={busy} onClick={() => void commit(c.id)}>
+                    Use
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Sheet canvas or placeholder */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {active && active.cf2 ? (
+          <>
+            <LayoutCanvas layout={active} fitToken={fitToken} />
+            <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-popover/90 py-1 pr-1 pl-2.5 text-xs shadow-sm backdrop-blur-sm">
+              <span>Gripper {fmtIn(active.margins_in.gripper_in)}"</span>
+              <span>Trim {fmtIn(active.margins_in.trim_left_in)}"</span>
+              <span>Gutter {fmtIn(active.margins_in.gutter_in)}"</span>
+              <span className="text-muted-foreground">(provisional)</span>
+              <Tip label="Fit sheet to view">
+                <Button variant="ghost" size="icon-xs" onClick={onFit} aria-label="Fit layout">
+                  <ScanIcon />
+                </Button>
+              </Tip>
+            </div>
+          </>
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground text-xs">
+            <LayoutGridIcon className="size-7 opacity-40" />
+            <p>Choose a press above and click Compute layout to step-and-repeat this part on a die board.</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }

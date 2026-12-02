@@ -1,0 +1,242 @@
+"""Tests for the dimensioned Spec / Approval Sheet (spec_sheet.py) and PDF manifest exports."""
+
+from __future__ import annotations
+
+import io
+import json
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+from pypdf import PdfReader
+
+from dieline_engine import designs, exports, partitions, spec_sheet
+from dieline_engine.agent import Agent, Session, Turn
+from dieline_engine.designs import BoxParams
+from dieline_engine.designstore import DesignStore, new_design, with_artwork, with_features
+from dieline_engine.exports import ExportPart
+from dieline_engine.settings import SettingsStore
+
+
+def test_fmt_frac16_conventions():
+    assert spec_sheet.fmt_frac16(14.0) == '14"'
+    assert spec_sheet.fmt_frac16(14.125) == '14 1/8"'
+    assert spec_sheet.fmt_frac16(0.4375) == '7/16"'
+    assert spec_sheet.fmt_frac16(10.5) == '10 1/2"'
+    assert spec_sheet.fmt_frac16(10.25) == '10 1/4"'
+    # Rounding to nearest 1/16: 10 + 1/32 rounds to 10" or 10 1/16" (Python round-to-even -> 160/16 = 10")
+    assert spec_sheet.fmt_frac16(10.0625) == '10 1/16"'
+    assert spec_sheet.fmt_frac16(-2.5) == '-2 1/2"'
+    assert spec_sheet.fmt_frac16(300.0, "mm") == "300 mm"
+    assert spec_sheet.fmt_frac16(125.4, "mm") == "125.4 mm"
+
+
+def test_extract_rl_number():
+    assert spec_sheet.extract_rl_number("RL26-0771") == "RL26-0771"
+    assert spec_sheet.extract_rl_number("job rl26-0771 rev 2") == "RL26-0771"
+    assert spec_sheet.extract_rl_number("FD26-0123_box") == "FD26-0123"
+    assert spec_sheet.extract_rl_number("plain shipping box") is None
+
+
+def test_spec_pdf_and_svg_structure_for_rsc_with_features_and_artwork():
+    params = BoxParams(style="reg-glio-nx", length="14 1/8", width="10 1/2", depth="8 1/4", units="in", board="32 B KR")
+    params, _ = with_features(
+        params,
+        [
+            {
+                "kind": "handhole",
+                "placement": {
+                    "on": "end_panels",
+                    "x": "centred",
+                    "y": {"from": "top_score", "to": "near_edge", "distance": 2},
+                },
+            }
+        ],
+    )
+    params, _ = with_artwork(
+        params,
+        [
+            {
+                "kind": "sketch",
+                "label": "badge",
+                "width": 2,
+                "sketch": {"shapes": [{"type": "circle", "cx": 50, "cy": 50, "r": 40}]},
+                "placement": {"on": "P2", "x": "centred", "y": "centred"},
+            }
+        ],
+    )
+    d = designs.build(params)
+    drawing = spec_sheet.build_spec_drawing(
+        d,
+        design_name="Shipper RL26-0771",
+        part_id="p1",
+        part_label="Main Carton",
+        quantity=2,
+        date_str="2026-12-01",
+        revision=3,
+    )
+
+    # 1. PDF structure & extracted text via pypdf.PdfReader.
+    pdf_bytes = spec_sheet.render_spec_pdf(drawing)
+    assert pdf_bytes.startswith(b"%PDF-")
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    assert len(reader.pages) == 1
+    page = reader.pages[0]
+    assert float(page.mediabox.width) == pytest.approx(792.0)
+    assert float(page.mediabox.height) == pytest.approx(612.0)
+    assert reader.metadata is not None
+    assert "RL26-0771" in (reader.metadata.title or "")
+    assert reader.metadata.creator == "Dieline Studio"
+
+    text = page.extract_text() or ""
+    assert "Shipper RL26-0771" in text
+    assert "RL26-0771" in text
+    assert "Rev 3" in text
+    assert "2026-12-01" in text
+    assert "32 B KR" in text
+    assert "REG-GLIO-NX" in text
+    assert '14 1/8"' in text
+    assert '10 1/2"' in text
+    assert '8 1/4"' in text
+    assert "Qty: 2" in text
+    assert "FLUTE (Y)" in text
+    assert "NOT CALIBRATED" in text
+    assert "AGENT-DRAWN" in text
+    assert "handhole" in text.lower()
+    # Confirm vector drawing operators exist in content stream (lines + cubic arcs for handhole/circle).
+    raw_stream = page.get_contents().get_data().decode("latin-1")
+    assert " m " in raw_stream and " l S" in raw_stream
+    assert " c " in raw_stream  # arcs emitted as cubic Beziers
+
+    # 2. SVG structure via XML parser.
+    svg = spec_sheet.render_spec_svg(drawing)
+    root = ET.fromstring(svg)
+    assert root.tag.endswith("svg")
+    ids = {el.attrib.get("id") for el in root.iter() if "id" in el.attrib}
+    assert {"dieline", "faces", "dimensions", "flute", "specifications", "folded-view", "title-block"} <= ids
+    assert "RL26-0771" in svg
+    assert "NOT CALIBRATED" in svg
+
+
+def test_spec_sheet_for_partition_piece():
+    spec = partitions.spec_from_inputs(
+        "box_cells",
+        {"length": 12, "width": 8, "depth": 6, "cells_long": 3, "cells_short": 2, "board": "32 B KR"},
+    )
+    plan = partitions.plan_set(spec)
+    pp = partitions.PartitionParams(units="in", board=plan.pieces[0].board, role=plan.pieces[0].role, set=spec)
+    d = designs.build(pp)
+    pdf_bytes = spec_sheet.write_spec_pdf(
+        d, design_name="Divider Set", part_id="p1", part_label="long", quantity=2, revision=1
+    )
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    text = reader.pages[0].extract_text() or ""
+    assert "Slotted Partition" in text
+    assert "32 B KR" in text
+    assert "NOT CALIBRATED" in text
+    assert "Qty: 2" in text
+
+
+def test_fold_scene_hook_optional_and_renders_when_supplied():
+    params = BoxParams(style="reg-glio-nx", length=12, width=8, depth=6, units="in", board="32 B KR")
+    d = designs.build(params)
+
+    # Without fold_scene: clean placeholder, no dependency error.
+    svg_no_fold = spec_sheet.write_spec_svg(d)
+    assert "Available when 3D fold scene is attached" in svg_no_fold
+
+    # With fold_hook returning 3D panels (as a future fold_scene module would):
+    mock_scene = {
+        "panels": [
+            {"name": "bottom", "vertices": [[0, 0, 0], [12, 0, 0], [12, 8, 0], [0, 8, 0]]},
+            {"name": "front", "vertices": [[0, 0, 0], [12, 0, 0], [12, 0, 6], [0, 0, 6]]},
+        ]
+    }
+    svg_with_hook = spec_sheet.write_spec_svg(d, fold_hook=lambda _dl: mock_scene)
+    assert "Available when 3D fold scene is attached" not in svg_with_hook
+    root = ET.fromstring(svg_with_hook)
+    fold_g = next(el for el in root.iter() if el.attrib.get("id") == "folded-view")
+    assert len([c for c in fold_g if c.tag.endswith("line")]) == 8
+
+    # Also picked up automatically from dieline.extras["fold_scene"]!
+    d.extras["fold_scene"] = {
+        "edges": [
+            {"a": [0, 0, 0], "b": [10, 0, 0], "kind": "outer"},
+            {"a": [0, 0, 0], "b": [0, 8, 0], "kind": "crease"},
+        ]
+    }
+    pdf_with_extras = spec_sheet.write_spec_pdf(d)
+    reader = PdfReader(io.BytesIO(pdf_with_extras))
+    assert "Available when 3D fold scene is attached" not in (reader.pages[0].extract_text() or "")
+
+
+def test_spec_pdf_manifest_export_and_unverified_rule_allowance(tmp_path: Path):
+    params = BoxParams(style="reg-glio-nx", length=12, width=10, depth=8, units="in", board="32 B KR")
+    out_dir = tmp_path / "exports"
+
+    # 1. Single-part export writes <stem>.cf2 and <stem>-spec.pdf in manifest.
+    res = exports.export(params, out_dir, filename="RL26-1234", formats=["cf2", "pdf"])
+    assert any(p.endswith("RL26-1234-spec.pdf") for p in res["paths"])
+    pdf_path = out_dir / "RL26-1234-spec.pdf"
+    cf2_path = out_dir / "RL26-1234.cf2"
+    job_path = out_dir / "RL26-1234.dieline.json"
+    assert cf2_path.is_file()
+    assert pdf_path.is_file()
+    assert pdf_path.read_bytes().startswith(b"%PDF-")
+
+    reader = PdfReader(str(pdf_path))
+    assert "RL26-1234" in (reader.pages[0].extract_text() or "")
+
+    record = json.loads(job_path.read_text(encoding="utf-8"))
+    assert exports.verify_set(record)[0] == "complete"
+    assert any(f["format"] == "pdf" and f["path"] == str(pdf_path) for f in record["parts"][0]["files"])
+
+    # 2. Multi-part export writes <stem>-<slug>-spec.pdf per part.
+    p2 = BoxParams(style="hsc-gl", length=12, width=10, depth=4, units="in", board="32 B KR")
+    exports.export_design(
+        [ExportPart("p1", "base", params, 1), ExportPart("p2", "lid", p2, 1)],
+        out_dir,
+        filename="RL26-2222",
+        formats=["pdf"],
+    )
+    assert (out_dir / "RL26-2222-p1-spec.pdf").is_file()
+    assert (out_dir / "RL26-2222-p2-spec.pdf").is_file()
+
+    # 3. Design with an unverified perforation blocks CF2/DXF, yet PDF approval sheet is still ready & exports!
+    perf_params, _ = with_features(
+        params,
+        [
+            {
+                "kind": "perforation",
+                "route": {
+                    "faces": ["P2"],
+                    "direction": "horizontal",
+                    "at": {"from": "bottom_score", "distance": 3},
+                },
+            }
+        ],
+    )
+    plan_res = exports.plan([ExportPart("p1", "box", perf_params)], out_dir, "RL26-3333", ["pdf"], None)
+    assert plan_res["ready"] is True
+    assert plan_res["formats"]["pdf"]["ready"] is True
+    assert plan_res["formats"]["cf2"]["ready"] is False
+    assert plan_res["formats"]["dxf"]["ready"] is False
+
+    exp_perf = exports.export(perf_params, out_dir, filename="RL26-3333", formats=["pdf"])
+    assert Path(exp_perf["path"]).name == "RL26-3333-spec.pdf"
+    assert Path(exp_perf["path"]).is_file()
+
+
+def test_agent_export_files_supports_pdf(tmp_path: Path):
+    settings = SettingsStore(tmp_path / "settings.json")
+    settings.update({"output_dir": str(tmp_path / "out")})
+    store = DesignStore()
+    agent = Agent(settings, lambda _: None, store)
+    params = BoxParams(style="reg-glio-nx", length=10, width=8, depth=6, units="in", board="32 B KR")
+    payload = store.mutate("s1", lambda _: new_design(params), origin="form")
+    agent.sessions["s1"] = Session("s1")
+    turn = Turn("s1", 1, [], (payload["design_id"], payload["revision"]), payload["seq"])
+
+    res = agent._dispatch(turn, "export_files", {"filename": "RL26-4444", "formats": ["cf2", "pdf"]}, "c1")
+    names = sorted(Path(p).name for p in res["paths"])
+    assert names == ["RL26-4444-spec.pdf", "RL26-4444.cf2"]

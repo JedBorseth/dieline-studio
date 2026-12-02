@@ -47,10 +47,10 @@ from .publish import (
 from .rules import rules_used
 
 JOB_VERSION = 2
-EXTENSIONS = {"cf2": ".cf2", "dxf": ".dxf"}
+EXTENSIONS = {"cf2": ".cf2", "dxf": ".dxf", "pdf": "-spec.pdf"}
 JOB_SUFFIX = publish.MANIFEST
 EXPORT_LOCK = threading.Lock()  # the UI's RPC pool and the agent workers share one sidecar
-Format = Literal["cf2", "dxf"]
+Format = Literal["cf2", "dxf", "pdf"]
 _SLUG = re.compile(r"[^A-Za-z0-9_-]+")
 
 __all__ = [
@@ -85,7 +85,16 @@ class _Built:
     slug: str
     dieline: Dieline
     results: list
-    texts: dict[str, str]
+    blobs: dict[str, bytes]
+    targets: dict[str, Path] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class _BuiltLayout:
+    layout_id: str
+    spec: dict[str, Any]
+    built: Any  # sheet_layout.BuiltLayout
+    blobs: dict[str, bytes]
     targets: dict[str, Path] = field(default_factory=dict)
 
 
@@ -99,11 +108,18 @@ def _formats(requested: list[Any] | None) -> list[str]:
     requested = requested or ["cf2"]
     for f in requested:
         if not isinstance(f, str) or f not in EXTENSIONS:
-            raise ValueError(f"unknown export format {f!r}; use cf2 or dxf")
+            raise ValueError(f"unknown export format {f!r}; use cf2, dxf or pdf")
     return list(dict.fromkeys(requested))
 
 
-def _build(parts: list[ExportPart], formats: list[str], expand_perfs: bool = False) -> list[_Built]:
+def _build(
+    parts: list[ExportPart],
+    formats: list[str],
+    expand_perfs: bool = False,
+    *,
+    filename: str | None = None,
+    revision: int | None = None,
+) -> list[_Built]:
     if not parts:
         raise ValueError("nothing to export: the design has no parts")
     several = len(parts) > 1
@@ -116,11 +132,74 @@ def _build(parts: list[ExportPart], formats: list[str], expand_perfs: bool = Fal
             raise _d.DesignCheckFailed(f"not exported: {name} fails its checks ({failed})")
         try:
             _d.check_rules(dieline, formats, expand_perfs)
-            texts = {f: (_d.write_cf2(dieline) if f == "cf2" else _d.write_dxf(dieline, expand_perfs)) for f in formats}
-            _d.check_outputs(dieline, texts, expand_perfs)
+            outputs: dict[str, Any] = {}
+            blobs: dict[str, bytes] = {}
+            for f in formats:
+                if f == "cf2":
+                    txt = _d.write_cf2(dieline)
+                    outputs[f] = txt
+                    blobs[f] = txt.encode("ascii")
+                elif f == "dxf":
+                    txt = _d.write_dxf(dieline, expand_perfs)
+                    outputs[f] = txt
+                    blobs[f] = txt.encode("ascii")
+                elif f == "pdf":
+                    from .spec_sheet import extract_rl_number, write_spec_pdf  # noqa: PLC0415
+
+                    pdf_bytes = write_spec_pdf(
+                        dieline,
+                        design_name=filename or dieline.name,
+                        part_id=p.part_id,
+                        part_label=p.label,
+                        quantity=p.quantity,
+                        rl_number=extract_rl_number(filename, p.piece_no, dieline.name),
+                        revision=revision,
+                        piece_no=p.piece_no,
+                    )
+                    outputs[f] = pdf_bytes
+                    blobs[f] = pdf_bytes
+            _d.check_outputs(dieline, outputs, expand_perfs)
         except _d.TargetBlocked as exc:
             raise _d.TargetBlocked(f"{name}: {exc}" if several else str(exc)) from exc
-        out.append(_Built(p, part_slug(p), dieline, results, texts))
+        out.append(_Built(p, part_slug(p), dieline, results, blobs))
+    return out
+
+
+def _build_layouts(
+    built_parts: list[_Built],
+    sheet_layouts: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None,
+    formats: list[str],
+    expand_perfs: bool = False,
+) -> list[_BuiltLayout]:
+    """Build committed multi-up sheet layouts for any CAD format requested (cf2/dxf)."""
+    if not sheet_layouts:
+        return []
+    cad_fmts = [f for f in formats if f in ("cf2", "dxf")]
+    if not cad_fmts:
+        return []
+    from . import sheet_layout  # noqa: PLC0415
+
+    part_dielines = {b.part.part_id: b.dieline for b in built_parts}
+    out: list[_BuiltLayout] = []
+    for raw in sheet_layouts:
+        lid = str(raw.get("id") or f"sl{len(out) + 1}")
+        try:
+            bl = sheet_layout.rebuild_layout(raw, part_dielines)
+        except ValueError as exc:
+            raise _d.DesignCheckFailed(f"not exported: sheet layout {lid}: {exc}") from exc
+        if bl.overall == "fail":
+            failed = "; ".join(c.message for c in bl.checks if c.status in ("fail", "stale"))
+            raise _d.DesignCheckFailed(f"not exported: sheet layout {lid} fails its checks ({failed})")
+        try:
+            _d.check_rules(bl.dieline, cad_fmts, expand_perfs)
+            texts = {
+                f: (_d.write_cf2(bl.dieline) if f == "cf2" else _d.write_dxf(bl.dieline, expand_perfs))
+                for f in cad_fmts
+            }
+            _d.check_outputs(bl.dieline, texts, expand_perfs)
+        except _d.TargetBlocked as exc:
+            raise _d.TargetBlocked(f"sheet layout {lid}: {exc}") from exc
+        out.append(_BuiltLayout(lid, bl.spec, bl, {f: t.encode("ascii") for f, t in texts.items()}))
     return out
 
 
@@ -145,12 +224,12 @@ def _where(output_dir: Path, dxf_dir: Path | None, stem: str, fmts: list[str]) -
     return _Where(stem, main, sample, fmts)
 
 
-def _name_files(built: list[_Built], w: _Where) -> None:
+def _name_files(built: list[_Built], w: _Where, layouts: list[_BuiltLayout] | None = None) -> None:
     several = len(built) > 1
     seen: dict[str, str] = {}
     for b in built:
         base = f"{w.stem}-{b.slug}" if several else w.stem
-        for f in b.texts:
+        for f in b.blobs:
             folder = w.sample if w.is_sample(f) else w.main
             path = folder / (base + EXTENSIONS[f])
             k = key(path)
@@ -161,17 +240,35 @@ def _name_files(built: list[_Built], w: _Where) -> None:
                 )
             seen[k] = b.part.part_id
             b.targets[f] = path
+    lays = layouts or []
+    multi_lay = len(lays) > 1
+    for bl in lays:
+        slug = (_SLUG.sub("_", bl.layout_id).strip("_-") or "1")[:30]
+        base = f"{w.stem}-{slug}-layout" if multi_lay else f"{w.stem}-layout"
+        for f in bl.blobs:
+            path = w.main / (base + EXTENSIONS[f])
+            k = key(path)
+            if k in seen:
+                raise PublishError(f"layout {bl.layout_id} collides with {seen[k]} on {path.name}")
+            seen[k] = f"layout {bl.layout_id}"
+            bl.targets[f] = path
 
 
 def _family(w: _Where) -> list[Path]:
     """Files of this name a one-part export would use: an older set may have left them without a manifest."""
-    out = [w.main / f"{w.stem}.cf2", w.main / f"{w.stem}.dxf"]
+    out = [
+        w.main / f"{w.stem}.cf2",
+        w.main / f"{w.stem}.dxf",
+        w.main / f"{w.stem}-spec.pdf",
+        w.main / f"{w.stem}-layout.cf2",
+        w.main / f"{w.stem}-layout.dxf",
+    ]
     if w.sample is not None and not _is_drive_root(w.sample):
         out.append(w.sample / f"{w.stem}.dxf")
     return out
 
 
-def _check_lengths(built: list[_Built], w: _Where) -> None:
+def _check_lengths(built: list[_Built], w: _Where, layouts: list[_BuiltLayout] | None = None) -> None:
     """Every path the export could use, including staging, journals and archives, fits Windows' limit."""
     label = "x" * (len(w.stem) + publish.LABEL_EXTRA)
     txn = "0" * 16
@@ -190,6 +287,11 @@ def _check_lengths(built: list[_Built], w: _Where) -> None:
             paths.append(publish.archive_root(p.parent, sample) / label / p.name)
             if sample:
                 paths.append(publish.tmp_name(publish.pending_dir(p.parent) / f"{w.stem}{publish.JOURNAL}"))
+    for bl in layouts or []:
+        for p in bl.targets.values():
+            paths.append(p)
+            paths.append(publish.staging_of(p.parent, False, txn) / f".999-{p.name}.000000.tmp")
+            paths.append(publish.archive_root(p.parent, False) / label / p.name)
     for p in paths:
         publish.check_length(p)
 
@@ -338,6 +440,28 @@ def _read_prev(job: Path, main: Path, stem: str, sample: Path | None = None) -> 
                 sample_files.append((p, f["sha256"]))
             else:
                 raise _damaged(job, "a file entry has no destination")
+    raw_layouts = record.get("sheet_layouts")
+    if raw_layouts is not None:
+        if not isinstance(raw_layouts, list):
+            raise _damaged(job, "its sheet_layouts isn't a list")
+        for sl in raw_layouts:
+            files = sl.get("files") if isinstance(sl, dict) else None
+            if not isinstance(files, list):
+                raise _damaged(job, "a sheet layout has no file list")
+            for f in files:
+                if not isinstance(f, dict) or f.get("format") not in ("cf2", "dxf") or not valid_sha(f.get("sha256")):
+                    raise _damaged(job, "a layout file entry isn't one this app writes")
+                path = f.get("path")
+                if (
+                    f.get("destination") != "main"
+                    or not isinstance(path, str)
+                    or not Path(path).is_absolute()
+                    or canon(Path(path).parent) != canon(main)
+                    or not publish.belongs(Path(path).name, stem)
+                    or not Path(path).name.lower().endswith(EXTENSIONS[f["format"]])
+                ):
+                    raise _damaged(job, f"it lists layout file {path!r}, which isn't one of this job's files")
+                prev.main_files.append((Path(path), f["sha256"]))
     section = record.get("sample_table")
     if section is None:
         if sample_files:
@@ -427,6 +551,10 @@ def _listed(record: Any) -> list[Path]:
         for f in part.get("files", []) if isinstance(part, dict) and isinstance(part.get("files"), list) else []:
             if isinstance(f, dict) and isinstance(f.get("path"), str):
                 out.append(Path(f["path"]))
+    for sl in record.get("sheet_layouts", []) if isinstance(record.get("sheet_layouts"), list) else []:
+        for f in sl.get("files", []) if isinstance(sl, dict) and isinstance(sl.get("files"), list) else []:
+            if isinstance(f, dict) and isinstance(f.get("path"), str):
+                out.append(Path(f["path"]))
     section = record.get("sample_table")
     if isinstance(section, dict) and isinstance(section.get("replaces"), list):
         out += [Path(r["path"]) for r in section["replaces"] if isinstance(r, dict) and isinstance(r.get("path"), str)]
@@ -506,12 +634,18 @@ def _table_owner(path: Path, own: Path) -> str | None:
 
 
 def _check_set(
-    built: list[_Built], w: _Where, prev: _Prev, overwrite: bool
+    built: list[_Built],
+    w: _Where,
+    prev: _Prev,
+    overwrite: bool,
+    layouts: list[_BuiltLayout] | None = None,
 ) -> tuple[list[Path], list[Path], dict[str, str]]:
     """Ownership, hash and replacement checks. Returns the old files to move aside (main, sample table) and
     each one's hash as checked here: the export moves exactly that file, or nothing."""
     owners = _Ownership(w.job)
-    targets = [(p, w.is_sample(f)) for b in built for f, p in b.targets.items()]
+    targets = [(p, w.is_sample(f)) for b in built for f, p in b.targets.items()] + [
+        (p, False) for bl in (layouts or []) for p in bl.targets.values()
+    ]
     for p, _sample in targets:
         publish.check_target(p)
         other = owners.of(p)
@@ -692,6 +826,7 @@ def export_design(
     revision: int | None = None,
     design_checks: list[dict[str, Any]] | None = None,
     structure: dict[str, Any] | None = None,
+    sheet_layouts: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
     check_cancel: Callable[[], None] | None = None,
     break_lock: str | None = None,
     confirm_pickup: bool = False,
@@ -708,14 +843,18 @@ def export_design(
     designer agreed to break.
     """
     fmts = _formats(formats)
-    built = _build(parts, fmts, dxf_expand_perfs)
+    built = _build(parts, fmts, dxf_expand_perfs, filename=filename, revision=revision)
+    built_layouts = _build_layouts(built, sheet_layouts, fmts, dxf_expand_perfs)
     w = _where(output_dir, dxf_dir, _d.safe_stem(filename or built[0].dieline.name), fmts)
     if w.sample is not None and "dxf" in fmts and _is_drive_root(w.sample):
         publish.pending_dir(w.sample)  # raises: a drive root can't be a sample-table folder
-    _name_files(built, w)
-    _check_lengths(built, w)
+    _name_files(built, w, built_layouts)
+    _check_lengths(built, w, built_layouts)
     for b in built:
         for p in b.targets.values():
+            publish.check_target(p)
+    for bl in built_layouts:
+        for p in bl.targets.values():
             publish.check_target(p)
     publish.check_target(w.job)
 
@@ -738,6 +877,7 @@ def export_design(
                 prev = _read_prev(w.job, w.main, w.stem, w.sample)
                 return _export_locked(
                     built,
+                    built_layouts,
                     w,
                     prev,
                     overwrite,
@@ -755,6 +895,7 @@ def export_design(
 
 def _export_locked(
     built: list[_Built],
+    built_layouts: list[_BuiltLayout],
     w: _Where,
     prev: _Prev,
     overwrite: bool,
@@ -767,17 +908,12 @@ def _export_locked(
     on_pending: Callable[[dict[str, Any]], None] | None,
     recovered: list[str],
 ) -> dict:
-    main_old, sample_old, baseline = _check_set(built, w, prev, overwrite)
+    main_old, sample_old, baseline = _check_set(built, w, prev, overwrite, built_layouts)
     label = publish.label_for(w.stem)
     main_installs = [
-        publish.Install(p, b.texts[f].encode("ascii"))
-        for b in built
-        for f, p in b.targets.items()
-        if not w.is_sample(f)
-    ]
-    sample_installs = [
-        publish.Install(p, b.texts[f].encode("ascii")) for b in built for f, p in b.targets.items() if w.is_sample(f)
-    ]
+        publish.Install(p, b.blobs[f]) for b in built for f, p in b.targets.items() if not w.is_sample(f)
+    ] + [publish.Install(p, bl.blobs[f]) for bl in built_layouts for f, p in bl.targets.items()]
+    sample_installs = [publish.Install(p, b.blobs[f]) for b in built for f, p in b.targets.items() if w.is_sample(f)]
     sample_folder = w.sample if sample_installs else (sample_old[0].parent.resolve() if sample_old else None)
     stxn = (
         publish.Txn(
@@ -810,6 +946,27 @@ def _export_locked(
             for f, p in b.targets.items()
         ]
         part_records.append(_part_record(b, files))
+    layout_records = []
+    for bl in built_layouts:
+        lfiles = [
+            {
+                "format": f,
+                "path": str(p),
+                "sha256": shas[key(p)],
+                "destination": "main",
+            }
+            for f, p in bl.targets.items()
+        ]
+        layout_records.append(
+            {
+                **bl.spec,
+                "id": bl.layout_id,
+                "checks": [c.to_dict() for c in bl.built.checks],
+                "geometry_sha256": _geometry_digest(bl.built.cf2),
+                "cf2": bl.built.cf2,
+                "files": lfiles,
+            }
+        )
     txn = publish.Txn(w.main, w.stem, main_installs, main_old, label=label, expect=baseline)
     section = None
     smoves: list[dict[str, Any]] = []
@@ -856,10 +1013,12 @@ def _export_locked(
                 "verified_rules": {f: sorted(t.value for t in _d.VERIFIED_RULES[f]) for f in w.fmts},
             },
             "parts": part_records,
+            **({"sheet_layouts": layout_records} if layout_records else {}),
             "design_checks": design_checks or [],
             "groups": (structure or {}).get("groups", []),
             "links": (structure or {}).get("links", []),
-            "files": [str(p) for b in built for p in b.targets.values()],
+            "files": [str(p) for b in built for p in b.targets.values()]
+            + [str(p) for bl in built_layouts for p in bl.targets.values()],
             "sample_table": section,
         }
         txn.manifest = (json.dumps(record, indent=2) + "\n").encode("utf-8")
@@ -879,9 +1038,12 @@ def _export_locked(
     _drop_obsolete_pending(prev, stxn.id if stxn else None, w.job)
     result: dict[str, Any] = {
         "path": str(next(iter(built[0].targets.values()))),
-        "paths": [str(p) for b in built for p in b.targets.values()],
+        "paths": [str(p) for b in built for p in b.targets.values()]
+        + [str(p) for bl in built_layouts for p in bl.targets.values()],
         "job_path": str(w.job),
-        "overall": overall([r for b in built for r in b.results]),
+        "overall": overall(
+            [r for b in built for r in b.results] + [c for bl in built_layouts for c in bl.built.checks]
+        ),
         "name": built[0].dieline.name,
         "superseded": superseded,
         "recovered": recovered,
@@ -896,6 +1058,18 @@ def _export_locked(
             }
             for b in built
             for f, p in b.targets.items()
+        ]
+        + [
+            {
+                "part_id": bl.layout_id,
+                "label": f"sheet layout ({bl.spec['ups']}-up)",
+                "quantity": bl.spec["ups"],
+                "format": f,
+                "path": str(p),
+                "destination": "main",
+            }
+            for bl in built_layouts
+            for f, p in bl.targets.items()
         ],
         "sample_table": {"status": "none"},
     }
@@ -1208,15 +1382,18 @@ def plan(
     formats: list[Any] | None,
     dxf_dir: Path | None,
     dxf_expand_perfs: bool = False,
+    sheet_layouts: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+    revision: int | None = None,
 ) -> dict:
     """What an export would write, and whether it can: for the export bar, before the designer commits.
     The same checks as the export itself, without locking or writing. `formats` in the reply says each
     format's own readiness (a format blocked by an unverified rule), so the designer can untick it."""
     fmts = _formats(formats)
     readiness: dict[str, dict[str, Any]] = {}
-    for f in ["cf2", "dxf"]:
+    for f in ["cf2", "dxf", "pdf"]:
         try:
-            _build(parts, [f], dxf_expand_perfs)
+            b_try = _build(parts, [f], dxf_expand_perfs, filename=filename, revision=revision)
+            _build_layouts(b_try, sheet_layouts, [f], dxf_expand_perfs)
             readiness[f] = {"ready": True, "blocking": []}
         except _d.TargetBlocked as exc:
             readiness[f] = {"ready": False, "blocking": [str(exc)]}
@@ -1235,12 +1412,13 @@ def plan(
         }
 
     try:
-        built = _build(parts, fmts, dxf_expand_perfs)
+        built = _build(parts, fmts, dxf_expand_perfs, filename=filename, revision=revision)
+        built_layouts = _build_layouts(built, sheet_layouts, fmts, dxf_expand_perfs)
     except (_d.DesignCheckFailed, _d.GeometryRefused) as exc:
         return refused(str(exc))
     w = _where(output_dir, dxf_dir, _d.safe_stem(filename or built[0].dieline.name), fmts)
     try:
-        _name_files(built, w)
+        _name_files(built, w, built_layouts)
     except PublishError as exc:
         return refused(str(exc), w=w)
     files = [
@@ -1254,11 +1432,22 @@ def plan(
         }
         for b in built
         for f, p in b.targets.items()
+    ] + [
+        {
+            "part_id": bl.layout_id,
+            "label": f"sheet layout ({bl.spec['ups']}-up)",
+            "quantity": bl.spec["ups"],
+            "format": f,
+            "path": str(p),
+            "destination": "main",
+        }
+        for bl in built_layouts
+        for f, p in bl.targets.items()
     ]
     try:
-        _check_lengths(built, w)
+        _check_lengths(built, w, built_layouts)
         prev = _read_prev(w.job, w.main, w.stem, w.sample)
-        main_old, sample_old, _ = _check_set(built, w, prev, overwrite=True)
+        main_old, sample_old, _ = _check_set(built, w, prev, overwrite=True, layouts=built_layouts)
     except PublishError as exc:
         return refused(str(exc), files, w)
     manifest = publish.find(w.job)
@@ -1516,6 +1705,11 @@ def open_job(record: Any, mode: str = "regenerate") -> dict:
         out_parts.append({**m, "params": design["params"], "changes": _changes(p, params, design)})
     several = len(out_parts) > 1
     changes = [f"{p['label']}: {c}" if several else c for p in out_parts for c in p["changes"]]
+    sheet_layouts = [
+        {k: v for k, v in sl.items() if k not in ("cf2", "files", "checks", "geometry_sha256")}
+        for sl in (record.get("sheet_layouts") if isinstance(record.get("sheet_layouts"), list) else [])
+        if isinstance(sl, dict) and isinstance(sl.get("id"), str) and isinstance(sl.get("placements"), list)
+    ]
     return {
         **meta,
         "mode": "regenerate",
@@ -1524,6 +1718,7 @@ def open_job(record: Any, mode: str = "regenerate") -> dict:
         "parts": out_parts,
         "groups": groups,
         "links": links,
+        **({"sheet_layouts": sheet_layouts} if sheet_layouts else {}),
         "set_status": status,
         "set_notes": notes,
     }

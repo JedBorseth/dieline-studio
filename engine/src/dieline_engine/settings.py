@@ -61,6 +61,10 @@ class Settings:
     # "cf2.perforation" etc.: {code, pointage, note, date, verified (false until they say so)}.
     # Recorded only: the exporters don't use them until a reviewed change wires them in.
     rule_codes: dict = field(default_factory=dict)
+    # Provisional multi-up die-board layout defaults (inches).
+    layout_gripper_in: float = 0.75
+    layout_trim_in: float = 0.5
+    layout_gutter_in: float = 0.375
 
     def resolved_output_dir(self) -> Path:
         return Path(self.output_dir) if self.output_dir else default_output_dir()
@@ -203,6 +207,12 @@ class SettingsStore:
             from .fixture import validate_codes  # noqa: PLC0415
 
             new.rule_codes = validate_codes(changes["rule_codes"])
+        for fld in ("layout_gripper_in", "layout_trim_in", "layout_gutter_in"):
+            if fld in changes:
+                v = changes[fld]
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 or v > 12:
+                    raise ValueError(f"{fld} must be a number between 0 and 12 inches")
+                setattr(new, fld, round(float(v), 4))
         with self._lock:
             for user, key in secrets.items():
                 self._store_secret(user, key)

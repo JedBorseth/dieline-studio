@@ -104,6 +104,11 @@ export default function App() {
               const design = await request("layout.choose", { session_id: sessionId, candidate_id: candidateId });
               dispatch({ type: "preview", source: { kind: "design", design, origin: "form" }, sessionId });
             }}
+            onChooseSheetLayout={async (candidateId) => {
+              const sessionId = active.id;
+              const design = await request("sheet_layout.choose", { session_id: sessionId, candidate_id: candidateId });
+              dispatch({ type: "preview", source: { kind: "design", design, origin: "form" }, sessionId });
+            }}
             onApproveImport={async (importId, withoutUnsupported) => {
               const sessionId = active.id;
               const design = await request("artwork.approve_import", {

@@ -80,7 +80,7 @@ export function regionToMm(region: readonly number[] | undefined, units?: string
 
 /** Checks the designer should act on (geometry, features, folding, partitions, artwork, fit), kept
  *  apart from calibration, board and machine notices. */
-const ACTIONABLE = new Set(["geometry", "feature", "fold", "partition", "artwork", "fit"]);
+const ACTIONABLE = new Set(["geometry", "feature", "fold", "partition", "artwork", "fit", "layout"]);
 export function isActionable(c: CheckResult): boolean {
   return (
     c.category !== undefined &&

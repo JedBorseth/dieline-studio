@@ -52,6 +52,7 @@ Research summary, collected 2026-11-24 to 2026-11-25. Prices and terms change, s
 | Library | Use | License |
 |---|---|---|
 | ezdxf | DXF read/write | MIT |
+| pypdf | PDF reading & spec/approval sheet writing (vector PDF 1.7 + Base-14 fonts) | BSD-3-Clause |
 | shapely | 2D geometry checks | BSD-3 (verify) |
 | numpy | fold maths | BSD-3 (verify) |
 | (none) | CF2: no established free library; we write our own (~100–200 lines) | n/a |

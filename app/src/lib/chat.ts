@@ -117,6 +117,18 @@ export function formatToolLabel(
       return `choose_layout${str(args.candidate_id) ? ` · ${str(args.candidate_id)}` : ""}${
         str(args.message_id) ? ` (named in ${str(args.message_id)})` : ""
       }`;
+    case "layout_sheet": {
+      const press = str(args.press);
+      const cands = (result as { candidates?: unknown[] } | undefined)?.candidates;
+      const tail = Array.isArray(cands) ? ` · ${cands.length} option${cands.length === 1 ? "" : "s"}` : "";
+      return `layout_sheet${press ? ` · ${press}` : ""}${tail}`;
+    }
+    case "choose_sheet_layout":
+      return `choose_sheet_layout${str(args.candidate_id) ? ` · ${str(args.candidate_id)}` : ""}${
+        str(args.message_id) ? ` (named in ${str(args.message_id)})` : ""
+      }`;
+    case "remove_sheet_layout":
+      return `remove_sheet_layout${str(args.layout_id) ? ` · ${str(args.layout_id)}` : ""}`;
     case "link_fit":
       return `link_fit · ${str(args.contained)} in ${str(args.container)}`;
     case "unlink_fit":

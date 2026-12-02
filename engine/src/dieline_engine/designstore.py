@@ -81,6 +81,7 @@ class DesignState:
     parts: tuple[Part, ...]
     groups: tuple[Group, ...] = ()
     links: tuple[FitLink, ...] = ()
+    sheet_layouts: tuple[dict[str, Any], ...] = ()
     next_part: int = 1
     seq: int = 0  # the session's commit order, across replacements (ids alone can't order them)
 
@@ -134,7 +135,9 @@ def add_part(d: DesignState, params: BoxParams, label: str | None = None, quanti
     return replace(d, parts=(*d.parts, Part(pid, name, params, qty)), next_part=d.next_part + 1)
 
 
-def design_from_parts(parts: list[dict[str, Any]], groups: Any = (), links: Any = ()) -> DesignState:
+def design_from_parts(
+    parts: list[dict[str, Any]], groups: Any = (), links: Any = (), sheet_layouts: Any = ()
+) -> DesignState:
     """A new design rebuilt from a job record's parts, keeping their ids, labels and quantities
     (so fit links and groups still point at the same parts)."""
     built: list[Part] = []
@@ -180,7 +183,12 @@ def design_from_parts(parts: list[dict[str, Any]], groups: Any = (), links: Any 
         if isinstance(lk, dict) and all(isinstance(lk.get(k), str) for k in ("id", "container", "contained"))
     ]
     top = max(int(p.id[1:]) for p in built)
-    return DesignState(uuid.uuid4().hex[:12], 1, tuple(built), tuple(gs), tuple(lks), next_part=top + 1)
+    sls = tuple(
+        copy.deepcopy(sl)
+        for sl in (sheet_layouts if isinstance(sheet_layouts, (list, tuple)) else [])
+        if isinstance(sl, dict) and isinstance(sl.get("id"), str) and isinstance(sl.get("placements"), list)
+    )
+    return DesignState(uuid.uuid4().hex[:12], 1, tuple(built), tuple(gs), tuple(lks), sls, next_part=top + 1)
 
 
 def _refuse_group_cycles(groups: list[Group]) -> None:
@@ -382,6 +390,31 @@ def acknowledge(d: DesignState, ref: str, keys: list[str]) -> DesignState:
     return update_part(d, old.id, old.params.model_copy(update={"acknowledged": acks}))
 
 
+def set_sheet_layout(d: DesignState | None, spec: dict[str, Any]) -> DesignState:
+    """Store (or replace for the same part set) a committed multi-up sheet layout on the design."""
+    if d is None:
+        raise ValueError("no design yet; create a part before committing a sheet layout")
+    lid = spec.get("id")
+    if not isinstance(lid, str) or not lid:
+        raise ValueError("sheet layout spec needs an id")
+    part_ids = tuple(spec.get("part_ids") or ())
+    if not part_ids or any(pid not in {p.id for p in d.parts} for pid in part_ids):
+        raise ValueError("sheet layout references unknown part(s)")
+    # Replace an existing layout for the exact same part_ids (or same id), keeping other parts' layouts.
+    kept = [sl for sl in d.sheet_layouts if sl.get("id") != lid and tuple(sl.get("part_ids") or ()) != part_ids]
+    kept.append(copy.deepcopy(spec))
+    return replace(d, sheet_layouts=tuple(kept))
+
+
+def remove_sheet_layout(d: DesignState | None, layout_id: str) -> DesignState:
+    if d is None:
+        raise ValueError("no design yet")
+    kept = tuple(sl for sl in d.sheet_layouts if sl.get("id") != layout_id)
+    if len(kept) == len(d.sheet_layouts):
+        raise ValueError(f"no sheet layout {layout_id!r} on this design")
+    return replace(d, sheet_layouts=kept)
+
+
 def _acks(state: DesignState | None) -> dict[str, set[str]]:
     if state is None:
         return {}
@@ -489,6 +522,7 @@ class DesignStore:
             built["id"] = f"{state.id}.{p.id}.{state.seq}"
             parts.append({**built, "part_id": p.id, "label": p.label, "quantity": p.quantity, "piece_no": p.piece_no})
         design_checks = self._design_checks(state)
+        sheet_layouts_payload = self._build_layouts_payload(state)
         statuses = [c for part in parts for c in part["checks"]] + [c.to_dict() for c in design_checks]
         result = {
             **parts[0],
@@ -509,7 +543,41 @@ class DesignStore:
             "design_checks": [c.to_dict() for c in design_checks],
             "overall": overall([CheckResult(c["id"], c["status"], c["message"]) for c in statuses]),
         }
+        if sheet_layouts_payload:
+            result["sheet_layouts"] = sheet_layouts_payload
         return result
+
+    def _build_layouts_payload(self, state: DesignState) -> list[dict[str, Any]]:
+        if not state.sheet_layouts:
+            return []
+        from . import sheet_layout  # noqa: PLC0415
+
+        part_dielines = {p.id: self._build(p.params).dieline for p in state.parts}
+        out: list[dict[str, Any]] = []
+        for spec in state.sheet_layouts:
+            part_ids = list(spec.get("part_ids") or [])
+            missing = [pid for pid in part_ids if pid not in part_dielines]
+            if missing:
+                out.append(
+                    {
+                        **copy.deepcopy(spec),
+                        "stale": True,
+                        "overall": "fail",
+                        "checks": [
+                            CheckResult(
+                                f"layout_{spec.get('id', 'sl')}",
+                                "stale",
+                                f"sheet layout {spec.get('id')} references removed part(s): {', '.join(missing)}; "
+                                "recompute or remove it",
+                                "layout",
+                            ).to_dict()
+                        ],
+                    }
+                )
+                continue
+            built = sheet_layout.rebuild_layout(spec, part_dielines)
+            out.append(built.to_payload())
+        return out
 
     def _design_checks(self, state: DesignState) -> list[CheckResult]:
         out: list[CheckResult] = []
@@ -528,6 +596,36 @@ class DesignStore:
         from . import fit  # partition sets, fit links and stacks (fit.py)
 
         out += fit.design_checks(state)
+        if state.sheet_layouts:
+            from . import sheet_layout  # noqa: PLC0415
+
+            part_dielines = {p.id: self._build(p.params).dieline for p in state.parts}
+            for spec in state.sheet_layouts:
+                lid = str(spec.get("id", "sl"))
+                part_ids = list(spec.get("part_ids") or [])
+                missing = [pid for pid in part_ids if pid not in part_dielines]
+                if missing:
+                    out.append(
+                        CheckResult(
+                            f"layout_{lid}_stale",
+                            "stale",
+                            f"sheet layout {lid} references removed part(s): {', '.join(missing)}; "
+                            "recompute or remove it",
+                            "layout",
+                        )
+                    )
+                    continue
+                built = sheet_layout.rebuild_layout(spec, part_dielines)
+                for chk in built.checks:
+                    if chk.status in ("fail", "stale"):
+                        out.append(
+                            CheckResult(
+                                f"layout_{lid}_{chk.id}",
+                                chk.status,
+                                f"sheet layout {lid}: {chk.message}",
+                                chk.category or "layout",
+                            )
+                        )
         return out
 
     def _build(self, params: BoxParams) -> _Built:

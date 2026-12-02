@@ -913,7 +913,7 @@ def test_a_blocked_target_writes_nothing_and_the_plan_shows_each_format(tmp_path
         designs.export(p, tmp_path, "perf", ["dxf"], dxf_expand_perfs=True)
     assert list(tmp_path.iterdir()) == []
     plan = exports.plan([exports.ExportPart("p1", "box", p)], tmp_path, "perf", ["cf2", "dxf"], None, True)
-    assert not plan["ready"] and set(plan["formats"]) == {"cf2", "dxf"}
+    assert not plan["ready"] and set(plan["formats"]) == {"cf2", "dxf", "pdf"}
     assert not plan["formats"]["cf2"]["ready"] and "unverified" in plan["formats"]["dxf"]["blocking"][0]
     ok = exports.plan([exports.ExportPart("p1", "box", params([HH]))], tmp_path, "hh", ["cf2"], None)
     assert ok["ready"] and ok["formats"]["cf2"]["ready"] and ok["formats"]["dxf"]["ready"]

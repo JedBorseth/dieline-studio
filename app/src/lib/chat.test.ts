@@ -129,3 +129,15 @@ test("set_artwork tool rows say what changed and when an import waits for the de
     "set_artwork · import · waiting for your approval",
   );
 });
+
+test("sheet layout tool labels summarize press, candidates and choices", () => {
+  assert.equal(
+    formatToolLabel("layout_sheet", { press: "Flatbed 60 x 46" }, { candidates: [{ id: "s1" }, { id: "s2" }] }),
+    "layout_sheet · Flatbed 60 x 46 · 2 options",
+  );
+  assert.equal(
+    formatToolLabel("choose_sheet_layout", { candidate_id: "s1", message_id: "m3" }, {}),
+    "choose_sheet_layout · s1 (named in m3)",
+  );
+  assert.equal(formatToolLabel("remove_sheet_layout", { layout_id: "sl_1" }, {}), "remove_sheet_layout · sl_1");
+});
