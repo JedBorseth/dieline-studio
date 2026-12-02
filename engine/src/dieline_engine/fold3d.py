@@ -124,13 +124,16 @@ def transforms(scene: dict[str, Any], t: float = 1.0, *, shown: bool = True) -> 
     n = len(steps)
     progress = {hid: step_progress(t, k, n) for k, ids in enumerate(steps) for hid in ids}
     by_child = {h["child"]: h for h in scene["hinges"]}
+    parent_of = {f["id"]: f.get("parent") for f in scene["faces"]}
     out: dict[str, Mat] = {}
 
     def world(fid: str, depth: int = 0) -> Mat:
         if fid in out:
             return out[fid]
         h = by_child.get(fid)
-        if h is None or depth > 1000:
+        if h is None and parent_of.get(fid) in parent_of and depth <= 1000:
+            m = world(parent_of[fid], depth + 1)  # one piece of board with its parent (a lock tab): no fold
+        elif h is None or depth > 1000:
             m = IDENTITY
         else:
             k = progress.get(h["id"], 1.0)

@@ -514,3 +514,18 @@ def test_tray_presets_are_listed_and_flagged_not_calibrated():
 def test_corner_lock_slits_that_meet_are_refused():
     with pytest.raises(BuilderRefused, match="the slits for lock_left_front and lock_right_front meet on wall_front"):
         built(part(preset={"id": "can_style_tray", "params": {"L": 20, "W": 10, "D": 6}}))
+
+
+def test_rollover_trays_fold_in_the_3d_preview():
+    """The fold preview rolls a rollover's bridge and inner wall over as one step, and lock tabs ride with
+    their panel (they have no crease)."""
+    from dieline_engine import designs, fold3d
+
+    p = part(ROLLOVER_TRAY)
+    d = designs.build(p)
+    assert ["roll_back_bridge", "roll_back"] in d.faces.sequence
+    assert d.faces.hinges["hinge_roll_back"].target_angle == 90
+    sc = fold3d.fold_scene(p, d)
+    m = fold3d.transforms(sc, 1.0, shown=False)
+    assert m["locks_back_1"] == m["roll_back"] and m["locks_back_2"] == m["roll_back"]
+    assert "hinge_locks_back_1" not in {h["id"] for h in sc["hinges"]}
