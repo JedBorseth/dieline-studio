@@ -52,6 +52,8 @@ class BuiltPart:
     preset: dict[str, Any] | None = None
     dieline: Dieline | None = None
     locks: list[Any] = field(default_factory=list)  # locks.Lock: each tab or tuck, its opening and how it goes in
+    seams: list[dict[str, Any]] = field(default_factory=list)
+    wing_locks: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _layers(st: Structure, m: FoldModel) -> dict[tuple[str, str], dict[str, list[str]]]:
@@ -67,6 +69,12 @@ def _layers(st: Structure, m: FoldModel) -> dict[tuple[str, str], dict[str, list
 
 
 def solve(params: Any) -> BuiltPart:
+    if params.preset:
+        from .presets import PRESETS  # noqa: PLC0415
+
+        p = PRESETS.get(params.preset.get("id"))
+        if p is not None:
+            p.check_ready()
     board = get_board(params.board)
     st = structure.parse(params.structure, board, params.units)
     allowance.solve(st, board)
@@ -145,6 +153,10 @@ def draw(params: Any) -> tuple[Dieline, BuiltPart]:
     part = solve(params)
     d = part.flat.dieline
     d.faces = facemap.build(part.flat, part.model, d)
+    for kind in sorted({n.kind for n in part.st.nodes.values() if not n.is_root}):
+        for face_id, ko in get_kind(kind).keep_outs(part):
+            if face_id in d.faces.faces:
+                d.faces.faces[face_id].keepouts.append(ko)
     d.meta = summary(part, d)
     part.dieline = d
     return d, part
@@ -266,6 +278,10 @@ def summary(part: BuiltPart, d: Dieline) -> dict[str, Any]:
             {"panel": t.panel, "dim": t.dim, "label": t.label, "value_in": _r(t.value), "measured_in": _r(t.measured)}
             for t in part.targets
         ]
+    if part.seams:
+        meta["seams"] = list(part.seams)
+    if part.wing_locks:
+        meta["wing_locks"] = list(part.wing_locks)
     return meta
 
 
@@ -490,9 +506,24 @@ def read_back(part: BuiltPart) -> str:
         if corners
         else ""
     )
+    seams_txt = "; seams: " + ", ".join(s["summary"] for s in part.seams) if part.seams else ""
+    extra_notes = [
+        note
+        for kind in sorted({n.kind for n in st.nodes.values() if not n.is_root})
+        for note in get_kind(kind).read_back_notes(part)
+    ]
+    extra_txt = ("; " + "; ".join(extra_notes)) if extra_notes else ""
+    locks_parts: list[str] = []
+    if part.locks:
+        locks_parts.append(_locks_read(part))
+    if part.wing_locks:
+        locks_parts.extend(lk["summary"] for lk in part.wing_locks)
+    locks_str = "; ".join(locks_parts) if locks_parts else "none"
     return (
-        f"{pattern(st)}, folds in order: " + "; ".join(bits) + f"; {inside}; assembly: {part.assembly.message}{cs}; "
-        f"locks: {_locks_read(part)}; allowances provisional (not calibrated)"
+        f"{pattern(st)}, folds in order: "
+        + "; ".join(bits)
+        + f"; {inside}; assembly: {part.assembly.message}{cs}{seams_txt}; locks: {locks_str}{extra_txt}; "
+        "allowances provisional (not calibrated)"
     )
 
 

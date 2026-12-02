@@ -509,7 +509,10 @@ def test_build_part_through_the_agent(tmp_path):
         ag._dispatch(t, "build_part", {"action": "add"}, "c10")
     cat = designs.catalog()["builder"]
     assert {p["id"] for p in cat["presets"]} >= {"pad", "layer_pad", "five_panel_wrap", "5pw"}
-    assert {"rollover", "dust_flap", "lock_tab", "tuck_flap"} <= {k["kind"] for k in cat["kinds"]["supported"]}
+    assert {"panel", "rollover", "dust_flap", "lock_tab", "tuck_flap", "glue_flap", "wing_lock"} <= {
+        k["kind"] for k in cat["kinds"]["supported"]
+    }
+    assert cat["kinds"]["not_yet_supported"] == []
 
 
 def test_5pw_keeps_the_standards_length_check():

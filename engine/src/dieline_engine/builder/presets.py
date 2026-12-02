@@ -20,10 +20,12 @@ Presets here:
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .kinds import KINDS
 from .model import BuilderRefused
 
 
@@ -62,6 +64,24 @@ class Preset:
     standard: str | None = None  # the shop standard it replicates
     calibrated: bool = False
     notes: tuple[str, ...] = field(default=())
+    requires_kinds: tuple[str, ...] = field(default=())
+
+    def missing_kinds(self) -> list[str]:
+        return [k for k in self.requires_kinds if k not in KINDS]
+
+    def build_structure(self, params: dict[str, Any], units: str, board: Any = None) -> dict[str, Any]:
+        sig = inspect.signature(self.make)
+        if len(sig.parameters) >= 3:
+            return self.make(params, units, board)  # type: ignore[call-arg]
+        return self.make(params, units)
+
+    def check_ready(self) -> None:
+        missing = self.missing_kinds()
+        if missing:
+            raise BuilderRefused(
+                f"preset {self.id!r} ({self.standard or self.name}) is waiting for "
+                f"{'/'.join(missing)}, which {'is' if len(missing) == 1 else 'are'} not yet supported"
+            )
 
     def resolve(self, given: Any) -> dict[str, Any]:
         if given is None:
@@ -87,8 +107,8 @@ class Preset:
     def usage(self) -> str:
         return "inputs: " + ", ".join(f"{i.id} ({i.description})" for i in self.inputs)
 
-    def structure(self, given: Any, units: str) -> dict[str, Any]:
-        return self.make(self.resolve(given), units)
+    def structure(self, given: Any, units: str, board: Any = None) -> dict[str, Any]:
+        return self.build_structure(self.resolve(given), units, board)
 
     def to_dict(self) -> dict[str, Any]:
         out = {
@@ -103,6 +123,9 @@ class Preset:
             out["standard"] = self.standard
         if self.notes:
             out["notes"] = list(self.notes)
+        missing = self.missing_kinds()
+        if missing:
+            out["waiting_for"] = missing
         return out
 
 
@@ -327,5 +350,6 @@ def catalog() -> list[dict[str, Any]]:
     return [p.to_dict() for p in PRESETS.values()]
 
 
-# The shop's tray standards register themselves (rollovers, dust flaps, locks, tucks).
-from . import tray_presets  # noqa: E402, F401
+# The shop's tray, mailer, and glued-carton standards register themselves.
+from . import mailer_presets as _mailer_presets  # noqa: E402, F401
+from . import tray_presets as _tray_presets  # noqa: E402, F401

@@ -106,7 +106,9 @@ def _wrapped(st: Structure, board: Any, mode: str, end: str, stacked: list[str])
     wall's innermost surface (a rollover's inner wall, a dust flap)."""
     sign = 1 if mode == "inside" else -1
     k = len(stacked)
-    own = {z: get_kind(st.nodes[z].kind).layer(st.nodes[z], st, board) for z in stacked}
+    own = {
+        z: (None if st.nodes[z].is_root else get_kind(st.nodes[z].kind).layer(st.nodes[z], st, board)) for z in stacked
+    }
     if all(v is None for v in own.values()):
         return Term(
             "wrapped_layers",

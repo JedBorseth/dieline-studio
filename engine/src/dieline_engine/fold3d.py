@@ -313,7 +313,7 @@ def fold_scene(params: Any, d: Dieline) -> dict[str, Any]:
 
     roots = [f["id"] for f in faces_out if not f["parent"] or f["parent"] not in polys]
     root = roots[0] if roots else faces_out[0]["id"]
-    up, front = _orientation(fm.faces[root], inside_up)
+    up, front = _orientation(fm.faces[root], inside_up, upright=bool(getattr(fm, "upright_root", False)))
     if abs(board.og - (cal - board.il)) > 1e-6 and hinges_out:
         notes.append(
             f"rigid folds: the outside corner shows CAL - IL = {cal - board.il:.4g} in out from each score, "
@@ -583,8 +583,28 @@ def _glue_lifts(
     for h in hinges:  # lugs first: an extension hangs from its lug, so it moves with the lug's lift
         if kinds.get(h["child"]) == "lug":
             body = [t for t in landing if kinds.get(t) == "body"]
-            if body:
+            if len(body) == 1:
                 lift(h, body[0])
+            elif len(body) > 1:
+                # Multiple glue flaps (e.g. 4-corner glued tray): pick the closest parallel landing face.
+                mats = transforms(probe, 1.0, shown=True)
+                ml = mats[h["child"]]
+                own = apply_dir(ml, (0.0, 0.0, 1.0))
+                cl = outlines[h["child"]]
+                lc = apply(ml, (sum(p[0] for p in cl) / len(cl), sum(p[1] for p in cl) / len(cl), 0.0))
+                best_t, best_d = None, math.inf
+                for t in body:
+                    mt = mats[t]
+                    n = apply_dir(mt, (0.0, 0.0, sgn))
+                    if abs(abs(dot(own, n)) - 1) > 1e-6:
+                        continue
+                    ct = outlines[t]
+                    tc = apply(mt, (sum(p[0] for p in ct) / len(ct), sum(p[1] for p in ct) / len(ct), 0.0))
+                    dist = math.dist(lc, tc)
+                    if dist < best_d:
+                        best_t, best_d = t, dist
+                if best_t is not None:
+                    lift(h, best_t)
     for h in hinges:
         if kinds.get(h["child"]) != "lug_ext":
             continue
@@ -604,12 +624,13 @@ def _reach(h: dict, poly: list[Point]) -> float:
     return max(abs((p[0] - x0) * (y1 - y0) - (p[1] - y0) * (x1 - x0)) / L for p in poly)
 
 
-def _orientation(root: Any, inside_up: bool) -> tuple[Vec3, Vec3]:
+def _orientation(root: Any, inside_up: bool, *, upright: bool = False) -> tuple[Vec3, Vec3]:
     """The box's up and front (toward the viewer), in the flat frame. An upright root
-    (a body panel, a partition piece) has its face frame's +y up and is seen from outside;
-    a lying root (a builder base) has the inside up and its front edge toward the viewer."""
+    (a body panel, a partition piece, or a builder wall-ring root) has its face frame's +y up
+    and is seen from outside; a lying root (a builder base) has the inside up and its front
+    edge toward the viewer."""
     inside_n = (0.0, 0.0, 1.0 if inside_up else -1.0)
-    if root.kind in ("body", "piece", "wall"):
+    if upright or root.kind in ("body", "piece", "wall"):
         up = (root.y_axis[0], root.y_axis[1], 0.0)
         front = (-inside_n[0], -inside_n[1], -inside_n[2])
         return up, front
@@ -713,13 +734,36 @@ def measure(scene: dict[str, Any], requested: Any = None, expected: dict[str, An
         planes.append((n, pts[0], pts))
     spans: dict[str, float | None] = {}
     open_sides: list[str] = []
+    cal = float(scene.get("caliper", 0.0))
     for name, a in axes.items():
-        lows = [dot(p, a) for n, p, _ in planes if dot(n, a) > 0.999]
-        highs = [dot(p, a) for n, p, _ in planes if dot(n, a) < -0.999]
         every = [dot(q, a) for _, _, pts in planes for q in pts]
         if not every:
             spans[name] = None
             continue
+        lo_e, hi_e = min(every), max(every)
+        mid = (lo_e + hi_e) / 2
+        band_e = max(6.0 * cal, 0.25)
+        check_interior = (hi_e - lo_e) > 2.0 * band_e
+        lows: list[float] = []
+        highs: list[float] = []
+        for n, p, _ in planes:
+            dn = dot(n, a)
+            if abs(dn) <= 0.999:
+                continue
+            pos = dot(p, a)
+            if check_interior and (lo_e + band_e < pos < hi_e - band_e):
+                continue  # interior divider (e.g. QUADLOCK P6), not an enclosing wall
+            if dn > 0.999:
+                if pos <= mid + 1e-6:
+                    lows.append(pos)
+                else:
+                    # 180-degree folded inner wall on the high side: its outside surface faces the interior.
+                    highs.append(pos - cal)
+            else:
+                if pos >= mid - 1e-6:
+                    highs.append(pos)
+                else:
+                    lows.append(pos + cal)
         lo = max(lows) if lows else min(every)
         hi = min(highs) if highs else max(every)
         if not lows or not highs:

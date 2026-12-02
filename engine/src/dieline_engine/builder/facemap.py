@@ -168,8 +168,42 @@ def build(flat: Flat, model: FoldModel, d: Any) -> BuilderFaceMap:
             pairs.append((pa, pb))
     fm.pairs = pairs
     fm.sequence = _steps(model.st, faces)
+    fm.upright_root = _is_ring_wall_root(model.st, model.cal)
     attach_edges(fm, d)
     return fm
+
+
+def _is_ring_wall_root(st: Any, cal: float) -> bool:
+    """True when the root is one vertical wall of a 4-wall horizontal ring (file box, quadlock,
+    tuck carton, glued sleeve): a chain of 90-degree panels starting on the root's left or right edge
+    and wrapping around its vertical y-axis (not a rollover on a tray wall)."""
+    root = st.root.name
+    min_wall = 4.0 * cal
+    by_parent: dict[str, list[Any]] = {}
+    for n in st.nodes.values():
+        if not n.is_root and n.parent is not None:
+            by_parent.setdefault(n.parent, []).append(n)
+
+    def _wall_child(parent: str, edges: tuple[str, ...]) -> Any | None:
+        for c in by_parent.get(parent, ()):
+            if (
+                c.kind == "panel"
+                and c.edge in edges
+                and c.fold == "crease"
+                and abs(c.angle - 90.0) <= 1.0
+                and c.depth > min_wall
+            ):
+                return c
+        return None
+
+    p2 = _wall_child(root, ("right", "left"))
+    if p2 is None:
+        return False
+    p3 = _wall_child(p2.name, ("free",))
+    if p3 is None:
+        return False
+    p4 = _wall_child(p3.name, ("free",))
+    return p4 is not None
 
 
 def _steps(st: Any, faces: dict[str, Any]) -> list[str | list[str]]:

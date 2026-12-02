@@ -296,8 +296,13 @@ class FoldModel:
             if wall is None:
                 continue
             found = []
+            wnode = self.st.nodes[wall]
             for other, off in self.stacked(wall, p0, d, {node.name}):
-                if abs(off) <= 1e-6:
+                if wnode.kind == "glue_flap" and other == wnode.extra.get("mate"):
+                    # Inside glue seam lies inside its mate (mate isn't wrapped inside the flap);
+                    # outside glue seam wraps outside its mate.
+                    inner = wnode.extra.get("seam") == "outside"
+                elif abs(off) <= 1e-6:
                     inner = self.rank.get(other, 0) < self.rank.get(wall, 0)
                 else:
                     inner = off > 0
@@ -468,14 +473,20 @@ def assemble(st: Structure, placed: dict[str, Placed], board: Any, locks: Any = 
     """Fold in sequence order, each panel swept from flat in 10 degree steps. Locks (locks.Lock) are
     checked on their own: a tab may only meet its mate inside its opening, and only in its final pose (else
     it comes in on an arc and needs flex); a weave or a friction tuck is checked in its final pose only.
-    Contact between a lock and its mate is the only exception besides the band along each hinge."""
+    Contact between a lock (or declared kind contact pair) and its mate is the only exception besides the band
+    along each hinge."""
+    from .kinds import get_kind  # noqa: PLC0415
     from .locks import motion  # noqa: PLC0415
 
     folded = [n for n in st.sequence if st.nodes[n].fold]
     if not folded:
         return Assembly("none", "no folds")
     targets = {n.name: n.angle for n in st.nodes.values() if not n.is_root}
-    exempt = {frozenset((lk.tab, lk.mate)) for lk in locks if lk.mate}
+    exempt: set[frozenset[str]] = {frozenset((lk.tab, lk.mate)) for lk in locks if lk.mate}
+    for n in st.nodes.values():
+        if not n.is_root:
+            for a, b in get_kind(n.kind).contact_pairs(n):
+                exempt.add(frozenset((a, b)))
     done: set[str] = set()
     flex: list[tuple[str, str]] = []
     rank = {n: i for i, n in enumerate(folded)}
