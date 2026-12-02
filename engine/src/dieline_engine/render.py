@@ -664,3 +664,238 @@ def render_set_png(plan, pieces: list[Dieline], labels: list[tuple[str, int]]) -
         "image_px": [w, h],
         "shows": "the set's plan view and each piece type",
     }
+
+
+# ------------------------------------------------------------------ the folded part (fold3d.py)
+
+KRAFT = (196, 154, 98)  # the outside surface
+INSIDE = (240, 236, 226)  # the inside surface
+PANEL_W, PANEL_H = 620, 540  # one view
+
+
+def render_folded_png(scene: dict, fold: float = 1.0, title: str | None = None) -> tuple[bytes, dict]:
+    """The part folded up by the fold model (fold3d.fold_scene), in two isometric views: from the
+    front right above and from the front left below. A partition shows its assembled set. Outside
+    surfaces kraft, inside surfaces light, cuts dark, creases blue; faces labelled by id."""
+    from . import fold3d  # noqa: PLC0415
+
+    fold = min(1.0, max(0.0, fold))
+    polys = _folded_polygons(scene, fold)
+    if not polys:
+        raise ValueError("nothing to fold: the part has no faces")
+    views = (("from above, front right", (1.0, -1.35, 1.05)), ("from below, front left", (-1.0, -1.35, -1.05)))
+    w, h = PANEL_W * 2, PANEL_H + LEGEND + 34
+    img = Image.new("RGB", (w, h), (255, 255, 255))
+    small, normal = _font(13), _font(16)
+    for k, (caption, cam) in enumerate(views):
+        n = math.sqrt(fold3d.dot(cam, cam))
+        c = (cam[0] / n, cam[1] / n, cam[2] / n)
+        r = fold3d.cross((0.0, 0.0, 1.0), c)
+        rl = math.sqrt(fold3d.dot(r, r))
+        r = (r[0] / rl, r[1] / rl, r[2] / rl)
+        u = fold3d.cross(c, r)
+        pts2 = [(fold3d.dot(p, r), fold3d.dot(p, u)) for poly in polys for p in poly["pts"]]
+        xs, ys = [p[0] for p in pts2], [p[1] for p in pts2]
+        span = max(max(xs) - min(xs), max(ys) - min(ys), 1e-6)
+        scale = min((PANEL_W - 60) / max(max(xs) - min(xs), 1e-6), (PANEL_H - 60) / max(max(ys) - min(ys), 1e-6))
+        scale = min(scale, (PANEL_W - 60) / span * 2)
+        cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+        ox, oy = PANEL_W * k + PANEL_W / 2, 30 + PANEL_H / 2
+
+        def proj(p, r=r, u=u, scale=scale, cx=cx, cy=cy, ox=ox, oy=oy):
+            return (ox + (fold3d.dot(p, r) - cx) * scale, oy - (fold3d.dot(p, u) - cy) * scale)
+
+        panel = Image.new("RGB", (w, h), (255, 255, 255))
+        pdraw = ImageDraw.Draw(panel)
+        light = (0.35, -0.55, 0.76)
+        bias = 0.2 * max(max(xs) - min(xs), max(ys) - min(ys))
+
+        def order(q, c=c, bias=bias):
+            # Painter's order, with a flap closing over others drawn after them on the side you
+            # see its outside from (two flaps in nearly one plane can't be ordered by depth).
+            depth = sum(fold3d.dot(p, c) for p in q["pts"]) / len(q["pts"])
+            if q["layer"]:
+                depth += bias * q["layer"] * (1 if fold3d.dot(q["normal"], c) * q["outside_sign"] > 0 else -1)
+            return depth
+
+        for poly in sorted(polys, key=order):
+            facing = fold3d.dot(poly["normal"], c)
+            base = poly["front"] if facing > 0 else poly["back"]
+            shade = 0.62 + 0.38 * abs(fold3d.dot(poly["normal"], light))
+            colour = tuple(int(v * shade) for v in base)
+            mask = Image.new("L", (w, h), 0)
+            mdraw = ImageDraw.Draw(mask)
+            mdraw.polygon([proj(p) for p in poly["pts"]], fill=255)
+            for hole in poly["holes"]:
+                mdraw.polygon([proj(p) for p in hole], fill=0)
+            panel.paste(colour, (0, 0, w, h), mask)
+            for a, b, kind in poly["edges"]:
+                pa, pb = proj(a), proj(b)
+                if kind == "crease":
+                    _dashed(pdraw, pa, pb, COLOURS[LineType.CREASE], 2, dash=7.0, gap=4.0)
+                else:
+                    pdraw.line([pa, pb], fill=(40, 34, 28), width=2)
+            for hole in poly["holes"]:
+                hp = [proj(p) for p in hole]
+                pdraw.line(hp + hp[:1], fill=(40, 34, 28), width=1)
+            if poly["label"] and abs(facing) > 0.25:
+                lx = sum(proj(p)[0] for p in poly["pts"]) / len(poly["pts"])
+                ly = sum(proj(p)[1] for p in poly["pts"]) / len(poly["pts"])
+                t = poly["label"]
+                pdraw.text((lx - pdraw.textlength(t, font=small) / 2, ly - 7), t, fill=(30, 30, 30), font=small)
+        region = (PANEL_W * k, 0, PANEL_W * (k + 1), PANEL_H + 30)
+        img.paste(panel.crop(region), region[:2])
+        draw = ImageDraw.Draw(img)
+        draw.text((PANEL_W * k + 12, 8), caption, fill=(60, 60, 60), font=normal)
+    draw = ImageDraw.Draw(img)
+    draw.line([(PANEL_W, 30), (PANEL_W, PANEL_H + 20)], fill=(220, 220, 220))
+    line1, line2 = _folded_caption(scene, fold, title)
+    draw.text((10, h - LEGEND + 6), _fit(draw, line1, small, w - 20), fill=(60, 60, 60), font=small)
+    draw.text((10, h - LEGEND + 26), _fit(draw, line2, small, w - 20), fill=(60, 60, 60), font=small)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue(), {
+        "image_px": [w, h],
+        "shows": "the part folded by the engine's fold model, two isometric views",
+        "fold": round(fold, 4),
+    }
+
+
+def _folded_polygons(scene: dict, fold: float) -> list[dict]:
+    """Every face (or, for a partition, every piece of the assembled set) as a 3D polygon in a
+    world frame with z up and the front toward -y."""
+    from . import fold3d  # noqa: PLC0415
+
+    out: list[dict] = []
+    if scene["kind"] == "partition" and scene.get("assembly"):
+        asm = scene["assembly"]
+        world = _world(asm["up"], asm["front"])
+        for p in asm["pieces"]:
+            tint = (232, 200, 150) if p["this_part"] else KRAFT
+            cuts = sorted(p.get("crossings") or [])
+            xs = [q[0] for q in p["outline"]]
+            bounds = [min(xs) - 1, *cuts, max(xs) + 1]
+            for m in p["transforms"]:
+                mm = fold3d.mat_mul(world, tuple(m))
+                n = fold3d.apply_dir(mm, (0.0, 0.0, 1.0))
+                for x0, x1 in zip(bounds, bounds[1:]):  # strips between crossings: none interpenetrate
+                    strip = _clip_x(p["outline"], x0, x1)
+                    if len(strip) < 3:
+                        continue
+                    pts = [fold3d.apply(mm, (x, y, 0.0)) for x, y in strip]
+                    edges = [
+                        (pts[i], pts[(i + 1) % len(pts)], "cut")
+                        for i in range(len(pts))
+                        if not (abs(strip[i][0] - strip[(i + 1) % len(strip)][0]) < 1e-9 and strip[i][0] in (x0, x1))
+                    ]
+                    out.append(
+                        {
+                            "pts": pts,
+                            "holes": [],
+                            "normal": n,
+                            "front": tint,
+                            "back": tint,
+                            "edges": edges,
+                            "label": None,
+                            "layer": 0,
+                            "outside_sign": 1,
+                        }
+                    )
+        return out
+    world = _world(scene["up"], scene["front"])
+    mats = fold3d.transforms(scene, fold, shown=True)
+    z = 0.0
+    drawn_inside = scene["drawing_side"] != "outside_up"
+    two = scene.get("two_sided")
+    front = KRAFT if two else (INSIDE if drawn_inside else KRAFT)
+    back = KRAFT if two else (KRAFT if drawn_inside else INSIDE)
+    layers = {h["child"]: h.get("layer", 0) for h in scene["hinges"]}
+    outside_sign = -1 if drawn_inside else 1  # the outside surface's normal along the drawn +z
+    for f in scene["faces"]:
+        mm = fold3d.mat_mul(world, mats[f["id"]])
+
+        def to3(p, mm=mm):
+            return fold3d.apply(mm, (p[0], p[1], z))
+
+        edges = [(to3(e["a"]), to3(e["b"]), e["kind"]) for e in f["edges"]]
+        if not edges:
+            pts2 = f["outline"]
+            edges = [(to3(a), to3(b), "cut") for a, b in zip(pts2, pts2[1:] + pts2[:1])]
+        out.append(
+            {
+                "pts": [to3(p) for p in f["outline"]],
+                "holes": [[to3(p) for p in hole] for hole in f["holes"]],
+                "normal": fold3d.apply_dir(mm, (0.0, 0.0, 1.0)),
+                "front": front,
+                "back": back,
+                "edges": edges,
+                "label": _short_label(f["id"]),
+                "layer": layers.get(f["id"], 0),
+                "outside_sign": outside_sign,
+            }
+        )
+    return out
+
+
+def _clip_x(poly: list, x0: float, x1: float) -> list:
+    """The part of a polygon between x0 and x1 (Sutherland-Hodgman against two lines)."""
+
+    def clip(pts, keep, cross_at):
+        out = []
+        for i, a in enumerate(pts):
+            b = pts[(i + 1) % len(pts)]
+            if keep(a):
+                out.append(a)
+            if keep(a) != keep(b):
+                t = (cross_at - a[0]) / (b[0] - a[0])
+                out.append((cross_at, a[1] + t * (b[1] - a[1])))
+        return out
+
+    pts = clip([tuple(p) for p in poly], lambda p: p[0] >= x0, x0)
+    return clip(pts, lambda p: p[0] <= x1, x1) if pts else []
+
+
+def _world(up, front) -> tuple[float, ...]:
+    """Flat frame -> world: x right, y back (away from the viewer), z up."""
+    from . import fold3d  # noqa: PLC0415
+
+    U, F = tuple(up), tuple(front)
+    R = fold3d.cross(U, F)
+    B = (-F[0], -F[1], -F[2])
+    return (*R, 0.0, *B, 0.0, *U, 0.0, 0.0, 0.0, 0.0, 1.0)
+
+
+def _short_label(fid: str) -> str:
+    if fid == "glue_lug":
+        return "GL"
+    for end, tag in (("top_flap_", "T"), ("bottom_flap_", "B")):
+        if fid.startswith(end):
+            return f"{tag}{fid[len(end) + 1 :]}"
+    return fid
+
+
+def _folded_caption(scene: dict, fold: float, title: str | None) -> tuple[str, str]:
+    m = scene.get("measured") or {}
+    if scene["kind"] == "partition":
+        o = m.get("set_outside_in") or {}
+        size = f"set outside {_fmt(o.get('length', 0), 'in')} x {_fmt(o.get('width', 0), 'in')} x {_fmt(o.get('height', 0), 'in')} in"
+        line1 = f"{title or 'partition set'}   |   assembled set (this part's pieces lighter)   |   {size}   |   not calibrated"
+        return line1, "kraft = board; black = cut edges; thickness not drawn"
+    ins = m.get("inside_in") or {}
+    dims = " x ".join(_fmt(ins[k], "in") if ins.get(k) is not None else "?" for k in ("length", "width", "depth"))
+    req = m.get("requested_in")
+    req_s = (
+        "   |   requested "
+        + " x ".join(
+            _fmt(req[k], "in") if isinstance(req.get(k), (int, float)) else "?" for k in ("length", "width", "depth")
+        )
+        if req
+        else ""
+    )
+    opens = f" (open: {', '.join(m['open'])})" if m.get("open") else ""
+    line1 = f"{title or 'folded'} at {round(fold * 100)}%   |   fold-model inside {dims} in{opens}{req_s}"
+    line2 = (
+        "kraft = outside, light = inside; black = cut edges, blue dashed = creases; labels: P1-P4, GL, T/B flaps; "
+        "rigid folds, IL per score, thickness not drawn; provisional"
+    )
+    return line1, line2

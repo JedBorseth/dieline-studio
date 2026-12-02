@@ -922,6 +922,7 @@ Chat only for now.
   - Suspicious-artwork acknowledgement happens here.
 - **Export bar:** shows the exact file list and each format's readiness before saving, including any format blocked by an unverified rule.
 - **Form:** keeps the standards. If the current design is anything other than one unmodified standard part, Generate asks first: "Replace the current design? Its features, overrides and extra parts will be lost."
+- **3D fold preview:** a 2D | 3D switch on the preview folds the part on screen in 3D, from the engine's face map (see [3D fold preview as built](#3d-fold-preview-as-built)).
 - **Agent picture (`render.py`):**
   - It uses the face map instead of guessing the body from creases. Today a vertical hand-flap hinge would corrupt the labels.
   - It labels the faces (GL, P4 … P1).
@@ -1168,6 +1169,37 @@ Where this spec left a choice open, phase 4 took the safest reading:
 
 - The preview redraws agent sketches over the dieline in an accent colour with their own line style, in a dashed frame labelled "Agent-drawn sketch a1" (bounded by each arc's ends and the extremes it actually sweeps, never its whole circle); the header shows an "Agent-drawn artwork" pill; the features list shows artwork with an "agent-drawn" badge. Flag rows in the checks panel carry an Acknowledge button.
 - The agent's picture shades the board artwork removes, frames agent-drawn sketches with "verify before cutting", and circles islands nothing holds.
+
+## 3D fold preview as built
+
+A visualisation of the fold model, so a designer (and the agent) can see the box they asked for fold up. It makes no geometry and checks nothing: collisions, lock contacts and the assembly sweep stay with the panel builder's fold model (above).
+
+**The scene (`fold3d.py`, RPC `fold.scene`)**
+
+- Built only from the part's face map and drawing: each face's outline, its interior cut-outs, its drawn edges (cut or crease), the hinge tree, the board's CAL, IL and OG, and the root face (the one with no parent: P1 on the standards). Faces are given in the flat blank's frame (inches; the board lies between z = −CAL and z = 0, the drawn surface), and each face's pose is a 4 × 4 transform of that frame, composed down the hinge tree. A face's own frame (`origin`, `x_axis`, `y_axis`) maps into the same blank, so nothing is lost by using the blank's.
+- **Hinges** carry `fold_sign` (`crease` toward the inside, `reverse_crease` toward the outside) and `target_angle` (degrees, a magnitude). They're optional fields of `faces.Hinge`, defaulting to the standards' 90° crease; the panel builder fills them. The face map's optional `sequence` (face ids, or lists folding together) orders the folds.
+- **Rigid folds:** a child turns about a line along its score, **IL inside the board from the surface the fold compresses** (the inside for a crease, the outside for a reverse crease). At 90° the inside surfaces then meet IL in from the score on each panel, as the geometry contract says; the outside corner lands CAL − IL out, so where a board's OG differs the scene says so in its notes. The axis direction is taken from the side the child's outline lies on, not from the hinge's direction convention, so either direction works.
+- **Order:** the face map's `sequence` when it has one (hinges it doesn't name fold first, together). Otherwise: the body (panels, glue lug), then for each end (bottom first) its inner flaps and then its outer flaps. Without a defined inner/outer (full overlap, CSSC), the side panels' flaps close last. A lug extension folds with the P1 flap it's glued to.
+- **Shown pose vs measured pose:** flaps closing over earlier flaps of the same end are shown tilted by atan(layers × CAL / flap depth), so two flaps aren't drawn in one plane, and the glue lug (which rigid folds put inside P1's board) is shown lifted onto P1's inside or outside, per the glue landing. The measurement uses the target angles and no lift.
+- **Holes:** closed interior cut loops from features (`hole` operations) and artwork, assigned to the face that contains every point. Open cuts (hand flaps, slits) and anything across a crease aren't shown. A one-face part (a partition piece) uses its exact outline, slots included; on several-face parts the face outlines are the face map's rectangles (an edge notch isn't shown).
+- **Measured inside size:** at the target angles, between the inside surfaces of opposite faces along the box's three axes (glue lug and lug extensions left out; the innermost layer counts). An axis with no face on one side (an HSC's or a tube's open end) is measured to the furthest inside point there and listed as `open`. Length is the larger horizontal span, width the smaller. It's compared with the part's requested inside size.
+  - On the standards this gives L × W exactly where IL = CAL/2 (32 B KR), and 1/16" under on C and BC (P = raw + CAL loses 2 × IL); the depth reads 3/16" over D on a B-flute RSC, measured to the inner flaps. Both are what the contract's IL model says of the standards' formulas; they're reported as they are, labelled provisional, never adjusted.
+- **Partitions:** a piece is one flat face. The scene also carries the assembled set from the set's own plan: every piece type with its outline, its wall placements in the box frame (x long, y short, z up; long pieces at their short-axis positions, short pieces at their long-axis positions, both starting half the drop-in clearance from the box wall) and its crossings (slot centres). Crossed slot centres land exactly on the crossing pieces' wall positions (tested). The readout is the set's outside envelope.
+
+**App (`Fold3DView.tsx`, lazy-loaded with three.js 0.187.0)**
+
+- A 2D | 3D switch at the preview's top right, remembered on this machine; 3D is offered only for a design the engine holds (not a raw CF2 or an as-exported job). The scene is fetched on demand for the snapshot on screen (design id, revision, part id) and cached per snapshot; three.js loads only when 3D first opens, so the 2D preview's bundle is unchanged.
+- Each face is two caps and the board's cut edge between them, CAL thick: the outside kraft, the inside light (a partition is kraft both sides). Cut edges and hole outlines use the 2D preview's cut colour on both surfaces, creases its crease colour, dashed. Colours come from the same CSS tokens and follow the OS's light or dark mode live.
+- Orbit, zoom and pan (OrbitControls). The camera frames the folded part; unfolding runs off to the side (zoom out to see the blank).
+- A fold slider (0–100%) runs every hinge to its target in sequence order (step k of n folds over its 1/n of the slider); Play folds up from flat (or from where it is), Reset goes flat. A partition piece switches between "This piece" and "Assembled set" (this part's pieces lighter).
+- The corner readout: the folded inside size measured, the requested size, the open side if any, the board and CAL, "fold model, provisional" (partitions: the set's outside size, "not calibrated").
+
+**Agent (`view_design` with `view: "folded"`)**
+
+- `render.render_folded_png`: two isometric views (front right from above, front left from below), painter's order with masks so holes show what's behind them, faces labelled (P1–P4, GL, T/B flaps), creases dashed blue, cuts dark; `fold` (0–100) shows it part-way. A flap closing over another is drawn after it on the side its outside faces, and a partition set is split into strips at its crossings, so no two polygons interpenetrate.
+- The result carries the measured inside size, the number of fold steps, the notes, and the design's facts as the flat view does; a folded view rebinds the turn like any view. The system prompt asks for it after building anything new or unusual, and for the measured size to be reported as the fold model's, never as a fit check.
+
+**Left out:** collision, lock and fit checks; the board's bend radius and crush at the crease (rigid folds only); OG where it differs from CAL − IL; hand flaps opening; the exact outline of a modified face on several-face parts; and the assembled set's pieces' own sequence.
 
 ## Open questions
 

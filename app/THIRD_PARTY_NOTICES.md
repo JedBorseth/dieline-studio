@@ -80,6 +80,17 @@ Tailwind's build pulls in `@tailwindcss/node`/`oxide`, `enhanced-resolve`, `jiti
 `magic-string`, `tapable` (MIT), `graceful-fs` (BlueOak-1.0.0, permissive) and
 `lightningcss` (MPL-2.0, already a dependency of Vite). None of these are bundled into the app.
 
+## npm dependencies: the 3D fold preview
+
+| Package | Version | License | Use |
+| --- | --- | --- | --- |
+| `three` | 0.187.0 | MIT | The 3D fold preview (`app/src/components/Fold3DView.tsx`), loaded only when the 3D view opens; includes its `OrbitControls` addon |
+| `@types/three` | 0.187.0 | MIT | Type definitions, build-time only (not shipped) |
+
+`three` is Copyright © 2010-2026 three.js authors, under the MIT License (the text above, with that
+copyright line). Its type package pulls in `@tweenjs/tween.js`, `@types/stats.js`, `@types/webxr`,
+`@dimforge/rapier3d-compat`, `fflate` and `meshoptimizer` (MIT or Apache-2.0) for type checking only.
+
 ## Engine sidecar: artwork
 
 | Package | Version | License | Use |

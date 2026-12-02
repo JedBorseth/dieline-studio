@@ -37,6 +37,8 @@
 
 **Progress (2026-11-26):** design-system phase 4 is built: artwork from the shape library, stencil and stroke lettering, the agent's sketch and approved SVG/DXF imports, fitted with arcs; islands with bridges, stencil, partial cut or drop-out; aggregated tooling checks; and suspicious-artwork flags only the designer can acknowledge. The phase-5 panel builder is next.
 
+**Progress (2026-12-01):** a 3D fold preview: the preview's 3D view folds the part on screen from its face map (three.js, lazy-loaded), with a fold slider in folding order, board thickness, kraft outside and light inside, holes cut through, partitions' assembled sets, and the folded inside size the fold model measures. The agent can look at the same with `view_design(view: "folded")`. Hinges now carry a fold sign and target angle for the panel builder to fill. Visualisation only; the builder's fold model owns collision checks.
+
 ## Open questions
 
 - ~~Which box styles does the company use most?~~ From this year's designs: REG-GLIO-NX (RSC) by far, then REG_GLI_EXT, HSC_GL, MEATBOX wing-lock, Tube_Glued, die-cut trays, 5PW.

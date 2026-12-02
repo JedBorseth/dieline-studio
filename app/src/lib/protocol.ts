@@ -1,6 +1,8 @@
 // Types for the engine's JSON-RPC protocol (engine/src/dieline_engine/rpc.py).
 // Keep the two in sync.
 
+import type { FoldScene } from "./fold";
+
 /** A design's overall result: fail blocks export, warn needs a look. */
 export type OverallStatus = "pass" | "warn" | "fail";
 /** One check's result. stale counts as fail, unavailable as warn; info and not_applicable never change the overall. */
@@ -538,6 +540,11 @@ export interface Methods {
   "artwork.acknowledge": [
     { session_id: string; design_id: string; revision: number; part_id: string; keys: string[] },
     Design,
+  ];
+  /** The 3D preview's fold scene for one part: of the session's design at the id and revision shown, or of params. */
+  "fold.scene": [
+    { session_id: string; design_id: string; revision: number; part_id?: string } | { params: BoxParams },
+    FoldScene,
   ];
   "settings.get": [Record<string, never>, Settings];
   "models.list": [{ refresh?: boolean }, { models: OpenRouterModel[] }];

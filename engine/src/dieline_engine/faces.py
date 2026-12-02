@@ -179,7 +179,15 @@ class Hinge:
     """A fold. The axis is directed so the child lies to the left of the
     direction of travel, seen on the inside face (the flat drawing). Folded,
     the inside surfaces meet IL from the score line on each panel and the
-    outside surfaces OG from it."""
+    outside surfaces OG from it.
+
+    fold_sign: which way the child folds, relative to the parent: `crease`
+    toward the inside, `reverse_crease` toward the outside (docs/DESIGN-SYSTEM.md,
+    "Panel builder / Conventions"). target_angle: the fold's magnitude in degrees
+    when the part is assembled (0 < angle <= 90; past 90 is a rollover, two
+    hinges). The standards' folds are all 90 degree creases, the defaults; the
+    panel builder fills both from its structure. The fold preview (fold3d.py)
+    animates each hinge to its target angle."""
 
     id: str  # the crease operation's id
     parent: str
@@ -188,6 +196,8 @@ class Hinge:
     end: Point  # flat
     il: float
     og: float
+    fold_sign: str = "crease"  # crease | reverse_crease
+    target_angle: float = 90.0  # degrees, a magnitude
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -198,6 +208,8 @@ class Hinge:
             "end": _r(self.end),
             "il": self.il,
             "og": self.og,
+            "fold_sign": self.fold_sign,
+            "target_angle": self.target_angle,
         }
 
 
@@ -209,6 +221,9 @@ class FaceMap:
     selectors: dict[str, list[str]] = field(default_factory=dict)
     unavailable: dict[str, str] = field(default_factory=dict)  # selector -> why it isn't defined here
     viewing: str = "outside"  # placements are given as seen from outside the folded box
+    # The folding order, when the source gives one (the panel builder's `sequence`): face ids,
+    # or lists of face ids that fold together. None: the fold preview picks a default.
+    sequence: list[str | list[str]] | None = None
 
     def resolve(self, selector: str | list[str]) -> list[str]:
         """Face ids for a selector, a face id, or a list of either (duplicates removed, order kept)."""
