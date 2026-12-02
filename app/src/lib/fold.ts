@@ -6,6 +6,8 @@
  * z = -caliper and z = 0. Matrices are 4x4, row-major, 16 numbers.
  */
 
+import { fmtIn } from "./units.ts";
+
 export type Vec3 = [number, number, number];
 export type Mat = number[];
 type Pt = [number, number];
@@ -59,6 +61,11 @@ export interface FoldMeasured {
   requested_in?: { length?: number; width?: number; depth?: number };
   difference_in?: Record<string, number>;
   open?: string[];
+  /** What the standard's formulas predict the fold model reads, and from which formulas. */
+  expected_in?: { length: number; width: number; depth: number };
+  expected_from?: string;
+  /** Each difference from the request, said plainly: `explained` when it's the standard's own allowance. */
+  readings?: { dimension: string; difference_in: number; explained: boolean; summary: string; text: string }[];
   set_outside_in?: { length: number; width: number; height: number };
   box_inside_in?: { length: number; width: number };
   how: string;
@@ -214,4 +221,37 @@ export function bounds(pts: Vec3[]): { min: Vec3; max: Vec3 } {
       max[i] = Math.max(max[i], p[i]);
     }
   return { min, max };
+}
+
+export interface ReadoutLine {
+  text: string;
+  /** head: the measurement; muted: context and explained readings; warn: a difference nothing explains. */
+  tone: "head" | "muted" | "warn";
+  title?: string;
+}
+
+/** The 3D view's corner readout: the folded inside size the engine measured, against the request, with
+ *  each difference said plainly (the standard's own allowance under rigid folds, or one to check). */
+export function foldReadout(scene: FoldScene): ReadoutLine[] {
+  const m = scene.measured;
+  const board = `${scene.board} · CAL ${fmtIn(scene.caliper)} in`;
+  if (scene.kind === "partition") {
+    const o = m.set_outside_in;
+    return [
+      { text: o ? `Set outside ${fmtIn(o.length)} × ${fmtIn(o.width)} × ${fmtIn(o.height)} in` : "Partition set", tone: "head" },
+      { text: `${board} · not calibrated`, tone: "muted" },
+    ];
+  }
+  const show = (v: number | null | undefined) => (v === null || v === undefined ? "?" : fmtIn(v));
+  const ins = m.inside_in;
+  const lines: ReadoutLine[] = [
+    { text: `Folded inside ${show(ins?.length)} × ${show(ins?.width)} × ${show(ins?.depth)} in`, tone: "head" },
+  ];
+  const req = m.requested_in;
+  if (req) lines.push({ text: `Requested ${show(req.length)} × ${show(req.width)} × ${show(req.depth)} in`, tone: "muted" });
+  for (const r of m.readings ?? [])
+    lines.push({ text: r.summary.charAt(0).toUpperCase() + r.summary.slice(1), tone: r.explained ? "muted" : "warn", title: r.text });
+  if (m.open?.length) lines.push({ text: `Open ${m.open.includes("up") ? "top: depth to the open edge" : "side"}`, tone: "muted" });
+  lines.push({ text: `${board} · fold model, provisional`, tone: "muted" });
+  return lines;
 }

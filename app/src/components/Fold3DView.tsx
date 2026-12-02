@@ -17,13 +17,13 @@ import {
   bounds,
   type FoldFace,
   type FoldScene,
+  foldReadout,
   foldTransforms,
   type Mat,
   worldBasis,
   worldPoints,
 } from "../lib/fold";
 import { DESIGN_CHANGED, type Design, type BoxParams } from "../lib/protocol";
-import { fmtIn } from "../lib/units";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
@@ -315,6 +315,8 @@ function FoldViewer({ scene }: { scene: FoldScene }) {
       controls.dispose();
       ctx.current?.built?.dispose();
       renderer.dispose();
+      // Release the GL context now, not at GC: browsers cap live contexts, and every new scene remounts this.
+      renderer.forceContextLoss();
       renderer.domElement.remove();
       ctx.current = null;
     };
@@ -370,7 +372,7 @@ function FoldViewer({ scene }: { scene: FoldScene }) {
     return () => cancelAnimationFrame(raf);
   }, [playing, scene.steps.length]);
 
-  const readout = useMemo(() => describe(scene), [scene]);
+  const readout = useMemo(() => foldReadout(scene), [scene]);
 
   return (
     <div className="absolute inset-0">
@@ -381,9 +383,16 @@ function FoldViewer({ scene }: { scene: FoldScene }) {
         </div>
       )}
       <div className="absolute top-3 left-3 max-w-[calc(100%-6rem)] rounded-lg border bg-popover/90 px-2.5 py-1.5 text-xs shadow-sm backdrop-blur-sm">
-        {readout.lines.map((l, i) => (
-          <div key={i} className={cn(i === 0 ? "font-medium" : "text-muted-foreground", "tabular-nums")}>
-            {l}
+        {readout.map((l, i) => (
+          <div
+            key={i}
+            title={l.title}
+            className={cn(
+              l.tone === "head" ? "font-medium" : l.tone === "warn" ? "text-warning-foreground" : "text-muted-foreground",
+              "tabular-nums",
+            )}
+          >
+            {l.text}
           </div>
         ))}
       </div>
@@ -467,27 +476,4 @@ function pose(built: Built, scene: FoldScene, t: number): void {
     const m = mats.get(id);
     if (m) setMatrix(g, m);
   }
-}
-
-/** The corner readout: the folded inside size the engine measured, against the request. */
-function describe(scene: FoldScene): { lines: string[] } {
-  const m = scene.measured;
-  const board = `${scene.board} · CAL ${fmtIn(scene.caliper)} in`;
-  if (scene.kind === "partition") {
-    const o = m.set_outside_in;
-    return {
-      lines: [
-        o ? `Set outside ${fmtIn(o.length)} × ${fmtIn(o.width)} × ${fmtIn(o.height)} in` : "Partition set",
-        `${board} · not calibrated`,
-      ],
-    };
-  }
-  const ins = m.inside_in;
-  const show = (v: number | null | undefined) => (v === null || v === undefined ? "?" : fmtIn(v));
-  const lines = [`Folded inside ${show(ins?.length)} × ${show(ins?.width)} × ${show(ins?.depth)} in`];
-  const req = m.requested_in;
-  if (req) lines.push(`Requested ${show(req.length)} × ${show(req.width)} × ${show(req.depth)} in`);
-  if (m.open?.length) lines.push(`Open ${m.open.includes("up") ? "top: depth to the open edge" : "side"}`);
-  lines.push(`${board} · fold model, provisional`);
-  return { lines };
 }

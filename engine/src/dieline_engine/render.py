@@ -684,7 +684,8 @@ def render_folded_png(scene: dict, fold: float = 1.0, title: str | None = None) 
     if not polys:
         raise ValueError("nothing to fold: the part has no faces")
     views = (("from above, front right", (1.0, -1.35, 1.05)), ("from below, front left", (-1.0, -1.35, -1.05)))
-    w, h = PANEL_W * 2, PANEL_H + LEGEND + 34
+    readings = [r["text"] for r in (scene.get("measured") or {}).get("readings", [])]
+    w, h = PANEL_W * 2, PANEL_H + LEGEND + 34 + 20 * len(readings)
     img = Image.new("RGB", (w, h), (255, 255, 255))
     small, normal = _font(13), _font(16)
     for k, (caption, cam) in enumerate(views):
@@ -750,8 +751,9 @@ def render_folded_png(scene: dict, fold: float = 1.0, title: str | None = None) 
     draw = ImageDraw.Draw(img)
     draw.line([(PANEL_W, 30), (PANEL_W, PANEL_H + 20)], fill=(220, 220, 220))
     line1, line2 = _folded_caption(scene, fold, title)
-    draw.text((10, h - LEGEND + 6), _fit(draw, line1, small, w - 20), fill=(60, 60, 60), font=small)
-    draw.text((10, h - LEGEND + 26), _fit(draw, line2, small, w - 20), fill=(60, 60, 60), font=small)
+    top = h - LEGEND - 20 * len(readings)
+    for k, text in enumerate([line1, *readings, line2]):
+        draw.text((10, top + 6 + 20 * k), _fit(draw, text, small, w - 20), fill=(60, 60, 60), font=small)
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
     return buf.getvalue(), {
@@ -868,6 +870,8 @@ def _world(up, front) -> tuple[float, ...]:
 def _short_label(fid: str) -> str:
     if fid == "glue_lug":
         return "GL"
+    if fid.startswith("glue_lug_ext"):
+        return "GX"
     for end, tag in (("top_flap_", "T"), ("bottom_flap_", "B")):
         if fid.startswith(end):
             return f"{tag}{fid[len(end) + 1 :]}"
@@ -895,7 +899,7 @@ def _folded_caption(scene: dict, fold: float, title: str | None) -> tuple[str, s
     opens = f" (open: {', '.join(m['open'])})" if m.get("open") else ""
     line1 = f"{title or 'folded'} at {round(fold * 100)}%   |   fold-model inside {dims} in{opens}{req_s}"
     line2 = (
-        "kraft = outside, light = inside; black = cut edges, blue dashed = creases; labels: P1-P4, GL, T/B flaps; "
+        "kraft = outside, light = inside; black = cut edges, blue dashed = creases; labels: P1-P4, GL, GX (lug extension), T/B flaps; "
         "rigid folds, IL per score, thickness not drawn; provisional"
     )
     return line1, line2

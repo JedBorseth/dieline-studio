@@ -256,6 +256,12 @@ def test_view_design_folded_for_the_agent(tmp_path):
     out = ag._dispatch(t, "view_design", {"view": "folded", "fold": 50}, "c2")
     assert out["_image"][:4] == b"\x89PNG" and out["view"]["fold"] == 0.5
     assert out["folded"]["measured"]["inside_in"]["length"] == pytest.approx(12)
+    # The depth difference comes with its explanation, for the model to report as such.
+    assert out["folded"]["readings"] == [
+        "reads +3/16 deep: the standard's depth allowance under rigid folds, not a build error (its body is "
+        "+5/16 over D score to score, less IL at each of its 2 flap scores)"
+    ]
+    assert out["folded"]["readings"][0] in out["folded"]["notes"]
     assert out["design"]["part"] == "p1"
     with pytest.raises(ValueError, match="fold must be"):
         ag._dispatch(t, "view_design", {"view": "folded", "fold": 150}, "c3")
@@ -263,3 +269,126 @@ def test_view_design_folded_for_the_agent(tmp_path):
         ag._dispatch(t, "view_design", {"view": "folded", "region": [0, 0, 1, 1]}, "c4")
     schema = next(x for x in agent_mod.INSPECT_TOOLS if x["name"] == "view_design")["input_schema"]["properties"]
     assert schema["view"]["enum"] == ["flat", "folded"]
+
+
+# ------------------------------------------------------------------ review follow-ups (GLM, PR #3)
+
+
+@pytest.mark.parametrize(
+    ("style", "board", "explained"),
+    [
+        ("reg-glio-nx", "32 B KR", {"depth": 3 / 16}),
+        ("reg-glio-nx", "32 C KR", {"length": -1 / 16, "width": -1 / 16, "depth": 1 / 8}),
+        ("reg-gli-ext", "48 BC KR", {"length": -1 / 16, "width": -1 / 16, "depth": 3 / 8}),
+        ("hsc-gl", "32 B KR", {"depth": 3 / 32}),
+        ("tube-glued", "32 C KR", {"length": -1 / 16, "width": -1 / 16}),
+    ],
+)
+def test_differences_the_standards_formulas_predict_are_said_to_be_their_allowance(style, board, explained):
+    sc = designs.fold_scene(BoxParams.model_validate({**RSC, "style": style, "board": board}))
+    readings = {r["dimension"]: r for r in sc["measured"]["readings"]}
+    assert set(readings) == set(explained)
+    for k, d in explained.items():
+        r = readings[k]
+        assert r["explained"] and r["difference_in"] == pytest.approx(d)
+        assert "allowance under rigid folds, not a build error" in r["text"] and r["text"] in sc["notes"]
+    assert sc["measured"]["expected_from"].startswith(designs.get_style(style).standard)
+
+
+def test_a_difference_the_formulas_dont_predict_is_flagged():
+    sc = scene()
+    wrong = {"inside_in": {"length": 12, "width": 10, "depth": 8}, "why": {}, "source": "test"}
+    m = fold3d.measure(sc, {"length": 12, "width": 10, "depth": 8}, wrong)
+    (r,) = m["readings"]
+    assert r["dimension"] == "depth" and not r["explained"] and "check the design" in r["text"]
+
+
+def test_glue_landings_are_resolved_by_kind_and_lug_extensions_sit_on_their_flaps():
+    params = BoxParams.model_validate({**RSC, "style": "reg-gli-ext", "board": "48 BC KR"})
+    d = designs.build(params)
+    # Put the flaps (which also carry glue landings) ahead of P1: the lug must still land on P1.
+    fm = d.faces
+    fm.faces = dict(sorted(fm.faces.items(), key=lambda kv: kv[1].kind != "flap"))
+    sc = fold3d.fold_scene(params, d)
+    cal = sc["caliper"]
+    m = fold3d.transforms(sc, 1.0)
+    faces = {f["id"]: f for f in sc["faces"]}
+    hinges = {h["child"]: h for h in sc["hinges"]}
+
+    def slab(fid, n):
+        v = [fold3d.dot(fold3d.apply(m[fid], (x, y, z)), n) for x, y in faces[fid]["outline"] for z in (0.0, -cal)]
+        return min(v), max(v)
+
+    n1 = fold3d.apply_dir(m["P1"], (0.0, 0.0, 1.0))
+    assert slab("glue_lug", n1)[0] == pytest.approx(slab("P1", n1)[1])  # on P1's inside
+    for end in ("top", "bottom"):
+        ext, flap = f"glue_lug_ext_{end}", f"{end}_flap_P1"
+        assert hinges[ext]["shown_angle"] == hinges[flap]["shown_angle"]
+        n = fold3d.apply_dir(m[flap], (0.0, 0.0, 1.0))
+        assert slab(ext, n)[0] == pytest.approx(slab(flap, n)[1])  # stacked on the flap's inside, not in it
+
+
+def test_the_face_map_serializes_its_sequence():
+    fm, _ = _two_face_map("crease", 90, sequence=["wall"])
+    assert fm.to_dict()["sequence"] == ["wall"]
+    assert designs.build(BoxParams.model_validate(RSC)).faces.to_dict()["sequence"] is None
+
+
+def test_a_concave_face_folds_from_the_side_it_really_lies_on():
+    # A hook-shaped wall: by its hinge it's above (+y), but its vertex average is far below.
+    base = Face(
+        "base", "base", "base", 2, 4, (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), polygon=[(0, 0), (2, 0), (2, 4), (0, 4)]
+    )
+    hook = [(0, 4), (2, 4), (2, 5), (6, 5), (6, -10), (7, -10), (7, 6), (0, 6)]
+    assert sum(p[1] for p in hook) / len(hook) < 4
+    wall = Face("wall", "panel", "panel", 7, 16, (0.0, 4.0), (1.0, 0.0), (0.0, 1.0), polygon=hook)
+    wall.parent, wall.hinge = "base", "h1"
+    hinge = Hinge("h1", "base", "wall", (0.0, 4.0), (2.0, 4.0), 1 / 16, 1 / 16)
+    d = Dieline("t", "in")
+    d.faces = FaceMap({"base": base, "wall": wall}, {"h1": hinge})
+    sc = fold3d.fold_scene(BoxParams.model_validate(RSC), d)
+    tip = fold3d.apply(fold3d.transforms(sc, 1.0)["wall"], (1.0, 5.5, 0.0))
+    assert tip[2] > 0  # toward the inside, as a crease folds
+    assert not any("doesn't lie clearly" in n for n in sc["notes"])
+
+
+def test_a_sequence_folding_inner_and_outer_flaps_together_still_layers_them():
+    params = BoxParams.model_validate(RSC)
+    d = designs.build(params)
+    d.faces.sequence = [["P2", "P3", "P4", "glue_lug"], [f"top_flap_P{i}" for i in range(1, 5)]]
+    sc = fold3d.fold_scene(params, d)
+    h = {x["child"]: x for x in sc["hinges"]}
+    assert h["top_flap_P1"]["layer"] == 0 and h["top_flap_P1"]["shown_angle"] == 90
+    assert h["top_flap_P2"]["layer"] == 1 and h["top_flap_P2"]["shown_angle"] < 90
+
+
+def test_loop_ends_within_tolerance_join_across_a_grid_edge():
+    from dieline_engine.geometry import Line, LineType
+
+    t = fold3d.TOL
+    a = (1.0, 0.99 * t)  # these two ends are 0.02 TOL apart but in different grid cells
+    b = (1.0, 1.01 * t)
+    segs = [
+        Line((0.0, 0.0), a, LineType.CUT),
+        Line(b, (1.0, 1.0), LineType.CUT),
+        Line((1.0, 1.0), (0.0, 1.0), LineType.CUT),
+        Line((0.0, 1.0), (0.0, 0.0), LineType.CUT),
+    ]
+    (loop,) = fold3d.closed_loops(segs)
+    assert len(loop) == 4
+
+
+def test_an_outline_that_doesnt_close_falls_back_with_a_note():
+    from dieline_engine.geometry import LineType, Operation
+
+    d = Dieline("t", "in")
+    op = d.add_op(Operation("outline", "outline", closed=True))
+    d.add_line((0, 0), (4, 0), LineType.CUT, op)
+    d.add_line((4, 0), (4, 2), LineType.CUT, op)  # open: no way back
+    f = Face(
+        "piece", "piece", "piece", 4, 2, (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), polygon=[(0, 0), (4, 0), (4, 2), (0, 2)]
+    )
+    d.faces = FaceMap({"piece": f}, {})
+    sc = fold3d.fold_scene(BoxParams.model_validate(RSC), d)
+    assert any("couldn't trace piece's exact outline" in n for n in sc["notes"])
+    assert len(sc["faces"][0]["outline"]) == 4

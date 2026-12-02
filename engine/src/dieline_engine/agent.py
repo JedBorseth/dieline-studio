@@ -123,7 +123,10 @@ unusual (a modified standard, a builder part, cut-outs) to confirm the shape \
 matches the request: which panels are where, flaps closing, holes on the \
 faces meant. When you report it, say it's the fold model's reading (rigid \
 folds, provisional), give its measured inside size next to the requested \
-one, and never treat it as a fit or collision check.
+one, and never treat it as a fit or collision check. Its measured.readings \
+explain each difference from the request: one marked explained is the \
+standard's own allowance under rigid folds (say so in those words, not as \
+an error); one not explained is worth raising with the user.
 
 ## Designs and parts
 A design can hold several parts (a base and its lid, a box and an insert). \
@@ -549,7 +552,8 @@ INSPECT_TOOLS: list[dict[str, Any]] = [
             "fold model (two isometric views, outside kraft, inside light, holes cut through, faces labelled; "
             "a partition piece shows its whole assembled set) with the folded inside size it measured: use it "
             "to confirm the shape you built is the box that was asked for. fold: how far folded, 0-100 "
-            "(default 100; the body folds first, then each end's inner and outer flaps)."
+            "(default 100), in the part's folding order: its own sequence when it has one (a builder part), "
+            "otherwise the body first, then each end's inner and outer flaps."
         ),
         "input_schema": {
             "type": "object",
@@ -1409,6 +1413,8 @@ class Agent:
         folded = {
             "kind": scene["kind"],
             "measured": scene["measured"],
+            # Each difference from the request, said plainly (explained: the standard's own allowance).
+            "readings": [r["text"] for r in scene["measured"].get("readings", [])],
             "fold_steps": len(scene["steps"]),
             "notes": scene["notes"]
             + ["fold model: rigid folds about IL from each score; a picture to confirm the shape, not a fit check"],

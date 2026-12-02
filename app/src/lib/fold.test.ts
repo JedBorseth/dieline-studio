@@ -6,6 +6,7 @@ import {
   apply,
   applyDir,
   dot,
+  foldReadout,
   type FoldScene,
   foldTransforms,
   IDENTITY,
@@ -75,4 +76,24 @@ test("the world basis puts the box's up on +y and its front toward the viewer", 
   const ys = pts.map((p) => p[1]);
   // Standing up: the folded box is about its depth plus two flaps tall... and flat it's the blank.
   assert.ok(Math.max(...ys) - Math.min(...ys) > 8);
+});
+
+test("the readout says a difference the standard's formulas predict is its allowance", () => {
+  const lines = foldReadout(RSC);
+  assert.equal(lines[0].text, "Folded inside 12 × 10 × 8 3/16 in");
+  assert.equal(lines[0].tone, "head");
+  const depth = lines.find((l) => l.text.startsWith("Reads +3/16 deep"));
+  assert.ok(depth, JSON.stringify(lines));
+  assert.equal(depth.tone, "muted");
+  assert.match(depth.text, /the standard's depth allowance under rigid folds, not a build error$/);
+  assert.match(depth.title ?? "", /its body is \+5\/16 over D/);
+  // A difference nothing explains is a warning.
+  const odd: FoldScene = {
+    ...RSC,
+    measured: {
+      ...RSC.measured,
+      readings: [{ dimension: "depth", difference_in: 0.5, explained: false, summary: "reads +1/2 deep, but…", text: "reads +1/2 deep, but…" }],
+    },
+  };
+  assert.equal(foldReadout(odd).find((l) => l.text.startsWith("Reads +1/2"))?.tone, "warn");
 });

@@ -45,6 +45,7 @@ clearance), in the box frame (x along the long axis, y the short, z up).
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any
 
@@ -56,6 +57,7 @@ Mat = tuple[float, ...]  # 4x4, row-major
 
 SCENE_VERSION = 1
 TOL = 1e-5
+log = logging.getLogger(__name__)
 LIFT_KINDS = ("hole", "artwork")  # interior cut loops shown as holes
 
 IDENTITY: Mat = (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
@@ -165,22 +167,41 @@ def _points(s: Segment) -> list[Point]:
     return _arc_points(s) if isinstance(s, Arc) else [s.start, s.end]
 
 
-def _key(p: Point) -> tuple[int, int]:
-    return (round(p[0] / TOL), round(p[1] / TOL))
+def _cell(p: Point) -> tuple[int, int]:
+    return (math.floor(p[0] / TOL), math.floor(p[1] / TOL))
 
 
 def closed_loops(segs: list[Segment]) -> list[list[Point]]:
-    """Chain segments end to end; keep the chains that close. Arcs are tessellated."""
+    """Chain segments end to end; keep the chains that close. Arcs are tessellated.
+
+    Ends join when they're within TOL of each other, nearest first: endpoints are binned
+    on a TOL grid and each lookup searches the eight neighbouring cells too, so two ends
+    that straddle a cell edge still meet."""
     pieces = [_points(s) for s in segs]  # a full circle comes back closed
     loops: list[list[Point]] = []
-    ends: dict[tuple[int, int], list[int]] = {}
+    cells: dict[tuple[int, int], list[tuple[int, int]]] = {}  # cell -> (piece, end 0 | -1)
+    used: set[int] = set()
     for i, pts in enumerate(pieces):
         if math.dist(pts[0], pts[-1]) <= TOL and len(pts) > 2:
             loops.append(pts[:-1])
+            used.add(i)
             continue
-        for p in (pts[0], pts[-1]):
-            ends.setdefault(_key(p), []).append(i)
-    used = {i for i, pts in enumerate(pieces) if math.dist(pts[0], pts[-1]) <= TOL and len(pts) > 2}
+        for end in (0, -1):
+            cells.setdefault(_cell(pts[end]), []).append((i, end))
+
+    def nearest(p: Point) -> tuple[int, int] | None:
+        cx, cy = _cell(p)
+        best, best_d = None, TOL
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for j, end in cells.get((cx + dx, cy + dy), ()):
+                    if j in used:
+                        continue
+                    dd = math.dist(p, pieces[j][end])
+                    if dd <= best_d:
+                        best, best_d = (j, end), dd
+        return best
+
     for i in range(len(pieces)):
         if i in used:
             continue
@@ -188,15 +209,13 @@ def closed_loops(segs: list[Segment]) -> list[list[Point]]:
         chain = list(pieces[i])
         closed = False
         while True:
-            nxt = [j for j in ends.get(_key(chain[-1]), []) if j not in used]
-            if not nxt:
+            hit = nearest(chain[-1])
+            if hit is None:
                 closed = math.dist(chain[0], chain[-1]) <= TOL
                 break
-            j = nxt[0]
+            j, end = hit
             used.add(j)
-            pts = pieces[j]
-            if _key(pts[0]) != _key(chain[-1]):
-                pts = list(reversed(pts))
+            pts = pieces[j] if end == 0 else list(reversed(pieces[j]))
             chain += pts[1:]
             if math.dist(chain[0], chain[-1]) <= TOL:
                 closed = True
@@ -243,6 +262,7 @@ def fold_scene(params: Any, d: Dieline) -> dict[str, Any]:
     outline_ops = {k for k, op in d.ops.items() if op.kind == "outline"}
     faces_out: list[dict[str, Any]] = []
     polys: dict[str, list[Point]] = {}
+    notes: list[str] = []
     single = len(fm.faces) == 1
     for f in fm.faces.values():
         poly = list(f.polygon) if len(f.polygon) >= 3 else f.corners_flat()
@@ -250,6 +270,8 @@ def fold_scene(params: Any, d: Dieline) -> dict[str, Any]:
             loops = closed_loops([s for s in d.segments if s.op in outline_ops and s.type == LineType.CUT])
             if loops:
                 poly = max(loops, key=lambda lp: abs(_area(lp)))
+            else:
+                notes.append(_fallback_note(f.id))
         if _area(poly) < 0:
             poly = list(reversed(poly))
         polys[f.id] = poly
@@ -276,14 +298,19 @@ def fold_scene(params: Any, d: Dieline) -> dict[str, Any]:
     for h in fm.hinges.values():
         if h.parent not in polys or h.child not in polys:
             continue
-        hinges_out.append(_hinge(h, polys[h.child], board, inside_up))
+        hg, sure = _hinge(h, polys[h.child], board, inside_up)
+        if not sure:
+            notes.append(
+                f"{h.child}: its outline doesn't lie clearly on one side of its hinge, so the side it folds "
+                "from was taken from its area; check the folded picture"
+            )
+        hinges_out.append(hg)
     steps = _steps(fm, hinges_out)
     _shown_angles(fm, hinges_out, steps, polys, cal)
 
     roots = [f["id"] for f in faces_out if not f["parent"] or f["parent"] not in polys]
     root = roots[0] if roots else faces_out[0]["id"]
     up, front = _orientation(fm.faces[root], inside_up)
-    notes = []
     if abs(board.og - (cal - board.il)) > 1e-6 and hinges_out:
         notes.append(
             f"rigid folds: the outside corner shows CAL - IL = {cal - board.il:.4g} in out from each score, "
@@ -312,11 +339,21 @@ def fold_scene(params: Any, d: Dieline) -> dict[str, Any]:
         "notes": notes,
     }
     if partition:
-        scene["assembly"] = _assembly(params)
-        scene["measured"] = _set_measure(params)
+        from .partitions import plan_set  # noqa: PLC0415
+
+        plan = plan_set(params.set)
+        scene["assembly"] = _assembly(params, plan, notes)
+        scene["measured"] = _set_measure(plan)
     else:
-        scene["measured"] = measure(scene, d.meta.get("inside_in"))
+        expected = expected_reading(params, board)
+        scene["measured"] = measure(scene, d.meta.get("inside_in"), expected)
+        notes += [e["text"] for e in scene["measured"].get("readings", [])]
     return scene
+
+
+def _fallback_note(what: str) -> str:
+    log.warning("fold scene: couldn't trace %s's outline; showing its rectangle", what)
+    return f"couldn't trace {what}'s exact outline (its cut doesn't close), so it's shown as its rectangle"
 
 
 def _attach_holes(d: Dieline, faces_out: list[dict], polys: dict[str, list[Point]], outline_ops: set[str]) -> None:
@@ -343,15 +380,13 @@ def _attach_holes(d: Dieline, faces_out: list[dict], polys: dict[str, list[Point
                 break
 
 
-def _hinge(h: Any, child_poly: list[Point], board: Board, inside_up: bool) -> dict[str, Any]:
+def _hinge(h: Any, child_poly: list[Point], board: Board, inside_up: bool) -> tuple[dict[str, Any], bool]:
     (x0, y0), (x1, y1) = h.start, h.end
     L = math.hypot(x1 - x0, y1 - y0) or 1.0
     ux, uy = (x1 - x0) / L, (y1 - y0) / L
-    # The child's side of the axis, from its own outline (robust to either axis direction).
-    cx = sum(p[0] for p in child_poly) / len(child_poly)
-    cy = sum(p[1] for p in child_poly) / len(child_poly)
     nx, ny = -uy, ux
-    if (cx - x0) * nx + (cy - y0) * ny < 0:
+    side, sure = _child_side(child_poly, (x0, y0), (ux, uy), L)
+    if side < 0:
         nx, ny = -nx, -ny
     reverse = getattr(h, "fold_sign", "crease") == "reverse_crease"
     toward_up = inside_up != reverse  # the fold moves the child toward flat +z
@@ -375,7 +410,50 @@ def _hinge(h: Any, child_poly: list[Point], board: Board, inside_up: bool) -> di
         "il": h.il,
         "og": h.og,
         "layer": 0,
-    }
+    }, sure
+
+
+def _child_side(poly: list[Point], a: Point, u: tuple[float, float], length: float) -> tuple[int, bool]:
+    """Which side of the hinge line the child face lies on (+1: to the left of u), and whether
+    that's certain. Points just off the hinge, along its length, are tested for being inside the
+    child's outline, so a concave face (or one reaching past the hinge's ends) folds the right way.
+    If no probe lands inside either side (the hinge isn't on the outline), the outline's area
+    centroid decides."""
+    nx, ny = -u[1], u[0]
+    eps = max(1e-4, 1e-3 * length)
+    votes = 0
+    for t in (0.5, 0.3, 0.7, 0.15, 0.85):
+        px, py = a[0] + u[0] * length * t, a[1] + u[1] * length * t
+        left = _inside((px + nx * eps, py + ny * eps), poly)
+        right = _inside((px - nx * eps, py - ny * eps), poly)
+        if left != right:
+            votes += 1 if left else -1
+    if votes:
+        return (1 if votes > 0 else -1), True
+    cx, cy = _centroid(poly)
+    return (1 if (cx - a[0]) * nx + (cy - a[1]) * ny >= 0 else -1), False
+
+
+def _centroid(poly: list[Point]) -> Point:
+    """The outline's area centroid (the vertex average if it has no area)."""
+    a = _area(poly)
+    if abs(a) < 1e-12:
+        return (sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly))
+    cx = cy = 0.0
+    for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
+        c = x0 * y1 - x1 * y0
+        cx += (x0 + x1) * c
+        cy += (y0 + y1) * c
+    return (cx / (6 * a), cy / (6 * a))
+
+
+def _is_outer(faces: dict, f: Any) -> bool:
+    """A flap that closes over the others: the closure's outer flaps, or (full overlap, CSSC,
+    where outer isn't defined) the side panels' flaps."""
+    if f.outer is not None:
+        return bool(f.outer)
+    panel = faces.get(f.panel or "")
+    return panel is not None and panel.role == "side"
 
 
 def _steps(fm: Any, hinges: list[dict[str, Any]]) -> list[list[str]]:
@@ -401,11 +479,7 @@ def _steps(fm: Any, hinges: list[dict[str, Any]]) -> list[list[str]]:
     for h in hinges:
         f = faces[h["child"]]
         if f.kind == "flap" and f.end:
-            outer = f.outer
-            if outer is None:  # full overlap, CSSC: the side panels' flaps close last
-                panel = faces.get(f.panel or "")
-                outer = panel is not None and panel.role == "side"
-            ends.setdefault(f.end, [[], []])[1 if outer else 0].append(h["id"])
+            ends.setdefault(f.end, [[], []])[1 if _is_outer(faces, f) else 0].append(h["id"])
         elif f.kind == "lug_ext":
             exts.append(h)
         else:
@@ -442,53 +516,83 @@ def _shown_angles(fm: Any, hinges: list[dict], steps: list[list[str]], polys: di
     by_id = {h["id"]: h for h in hinges}
     seen_layers: dict[str, int] = {}
     for group in steps:
-        ends = {faces[by_id[i]["child"]].end for i in group if faces[by_id[i]["child"]].kind == "flap"}
-        for end in ends:
-            if end is None:
-                continue
-            layer = seen_layers.get(end, -1) + 1
-            seen_layers[end] = layer
-            for i in group:
-                h = by_id[i]
-                f = faces[h["child"]]
-                if f.kind != "flap" or f.end != end or layer == 0:
+        # Per face: within one step, an end's inner flaps take one layer and its outer flaps the next,
+        # so a sequence that folds them together still doesn't draw two flaps in one plane.
+        tiers: dict[str, list[list[dict]]] = {}
+        for i in group:
+            h = by_id[i]
+            f = faces[h["child"]]
+            if f.kind == "flap" and f.end:
+                tiers.setdefault(f.end, [[], []])[1 if _is_outer(faces, f) else 0].append(h)
+        for end, (inner, outer) in tiers.items():
+            for tier in (inner, outer):
+                if not tier:
                     continue
-                reach = _reach(h, polys[h["child"]])
-                tilt = math.degrees(math.atan2(layer * cal, max(reach, cal)))
-                h["layer"] = layer
-                h["shown_angle"] = round(max(0.0, h["target_angle"] - tilt), 4)
+                layer = seen_layers.get(end, -1) + 1
+                seen_layers[end] = layer
+                for h in tier:
+                    h["layer"] = layer
+                    if layer:
+                        reach = _reach(h, polys[h["child"]])
+                        tilt = math.degrees(math.atan2(layer * cal, max(reach, cal)))
+                        h["shown_angle"] = round(max(0.0, h["target_angle"] - tilt), 4)
 
 
 def _glue_lifts(
     fm: Any, hinges: list[dict], steps: list[list[str]], faces: list[dict], inside_up: bool, cal: float
 ) -> None:
-    """A glue lug folds into the plane of the face it's glued to (rigid folds can't make room
-    for it): shown, it's lifted onto that face's inside or outside surface, per its glue landing."""
-    landing = {}
+    """Glued faces fold into the plane of the face they're glued to (rigid folds can't make room
+    for them): shown, each is lifted onto that face's inside or outside surface, per its glue
+    landing. A glue lug lands on the body panel with the landing (P1); a lug extension on the
+    flap with a landing on its own hinge line (P1's flap at that end), whose shown angle it takes
+    so the two stay parallel."""
+    landing: dict[str, str] = {}
     for f in fm.faces.values():
         for k in f.keepouts:
             if k.kind == "glue_landing":
                 landing[f.id] = k.side
     if not landing:
         return
+    by_child = {h["child"]: h for h in hinges}
+    outlines = {f["id"]: f["outline"] for f in faces}
     probe = {"faces": faces, "hinges": hinges, "steps": steps}
-    mats = transforms(probe, 1.0, shown=False)
     sgn = 1.0 if inside_up else -1.0
-    for h in hinges:
-        if fm.faces[h["child"]].kind != "lug":
-            continue
-        target, side = next(iter(landing.items()))
+
+    def on_line(a: dict, b: dict) -> bool:
+        return all(abs(p[1] - a["start"][1]) < 1e-6 for p in (b["start"], b["end"])) and all(
+            abs(p[1] - b["start"][1]) < 1e-6 for p in (a["start"], a["end"])
+        )
+
+    def lift(h: dict, target: str) -> None:
+        mats = transforms(probe, 1.0, shown=True)  # the shown pose, with every lift set so far
         mt, ml = mats[target], mats[h["child"]]
         n = apply_dir(mt, (0.0, 0.0, sgn))  # the landing face's inside normal
-        out_pt = next(f for f in faces if f["id"] == target)["outline"][0]
-        a = sorted(dot(apply(mt, (out_pt[0], out_pt[1], z)), n) for z in (0.0, -cal))
-        lug = next(f for f in faces if f["id"] == h["child"])["outline"]
-        b = sorted(dot(apply(ml, (q[0], q[1], z)), n) for q in lug for z in (0.0, -cal))
-        if abs(abs(dot(apply_dir(ml, (0.0, 0.0, 1.0)), n)) - 1) > 1e-6:
-            continue  # not parallel when folded: nothing to lift
-        shift = a[1] - b[0] if side == "inside" else a[0] - b[-1]
-        along = dot(apply_dir(ml, (0.0, 0.0, 1.0)), n)  # the lug's own z, in n
-        h["shown_lift"] = round(shift * along, 6)
+        own = apply_dir(ml, (0.0, 0.0, 1.0))
+        if abs(abs(dot(own, n)) - 1) > 1e-6:
+            return  # not parallel when folded: nothing to lift
+        p0 = outlines[target][0]
+        a = sorted(dot(apply(mt, (p0[0], p0[1], z)), n) for z in (0.0, -cal))
+        b = sorted(dot(apply(ml, (q[0], q[1], z)), n) for q in outlines[h["child"]] for z in (0.0, -cal))
+        shift = a[1] - b[0] if landing[target] == "inside" else a[0] - b[-1]
+        h["shown_lift"] = round(shift * dot(own, n), 6)
+
+    kinds = {fid: f.kind for fid, f in fm.faces.items()}
+    for h in hinges:  # lugs first: an extension hangs from its lug, so it moves with the lug's lift
+        if kinds.get(h["child"]) == "lug":
+            body = [t for t in landing if kinds.get(t) == "body"]
+            if body:
+                lift(h, body[0])
+    for h in hinges:
+        if kinds.get(h["child"]) != "lug_ext":
+            continue
+        flap = next(
+            (by_child[t] for t in landing if kinds.get(t) == "flap" and t in by_child and on_line(by_child[t], h)),
+            None,
+        )
+        if flap is None:
+            continue
+        h["shown_angle"], h["layer"] = flap["shown_angle"], flap["layer"]
+        lift(h, flap["child"])
 
 
 def _reach(h: dict, poly: list[Point]) -> float:
@@ -512,7 +616,51 @@ def _orientation(root: Any, inside_up: bool) -> tuple[Vec3, Vec3]:
 # ------------------------------------------------------------------ the measurement
 
 
-def measure(scene: dict[str, Any], requested: Any = None) -> dict[str, Any]:
+def expected_reading(params: Any, board: Board) -> dict[str, Any] | None:
+    """What the fold model should read for a standard, from the standard's own formulas (its
+    blank, rebuilt by the style) under the IL rule: each ring panel's inside span is its score-to-
+    score width less IL at both scores; the depth is the body's score-to-score height less IL at
+    each flap score (an open end has none). None for a part that isn't a standard."""
+    from .styles import STYLES  # noqa: PLC0415
+
+    style = STYLES.get(getattr(params, "style", None) or "")
+    if style is None or not hasattr(params, "dims_in"):
+        return None
+    opts = style.resolve_options(params.options)
+    dims = params.dims_in()
+    blank, _ = style.build(
+        dims.length, dims.width, dims.depth, board, **{k: v for k, v in opts.items() if k not in ("use", "flute")}
+    )
+    spans = sorted((blank.panels[1] - 2 * board.il, blank.panels[2] - 2 * board.il), reverse=True)
+    folds = int(bool(blank.top)) + int(bool(blank.bottom))
+    ring = (
+        "each panel is raw + CAL score to score, and a rigid fold takes IL at both its scores: CAL - 2 x IL = "
+        f"{_signed(board.cal - 2 * board.il)}"
+    )
+    depth_why = f"its body is {_signed(blank.body - dims.depth)} over D score to score" + (
+        f", less IL at each of its {folds} flap scores" if folds > 1 else ", less IL at its flap score" if folds else ""
+    )
+    return {
+        "inside_in": {
+            "length": round(spans[0], 6),
+            "width": round(spans[1], 6),
+            "depth": round(blank.body - folds * board.il, 6),
+        },
+        "why": {"length": ring, "width": ring, "depth": depth_why},
+        "source": f"{style.standard} formulas, {board.id} (CAL {board.cal:g}, IL {board.il:g})",
+    }
+
+
+def _signed(x: float) -> str:
+    from .checks import fmt_in  # noqa: PLC0415
+
+    return ("+" if x > 1e-9 else "") + fmt_in(round(x, 6))
+
+
+WORDS = {"length": "long", "width": "wide", "depth": "deep"}
+
+
+def measure(scene: dict[str, Any], requested: Any = None, expected: dict[str, Any] | None = None) -> dict[str, Any]:
     """The folded part's inside size, measured from the fold model at the target angles:
     between the inside surfaces of opposite faces along the box's three axes. A side with
     no face across it (an open top) is measured to the furthest inside point there."""
@@ -566,28 +714,59 @@ def measure(scene: dict[str, Any], requested: Any = None) -> dict[str, Any]:
             for k, v in req.items()
             if isinstance(v, (int, float)) and out["inside_in"].get(k) is not None
         }
+        if expected:
+            out["expected_in"] = expected["inside_in"]
+            out["expected_from"] = expected["source"]
+            out["readings"] = _readings(out["difference_in"], req, expected)
+    return out
+
+
+def _readings(diff: dict[str, float], req: dict[str, Any], expected: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each difference from the request, said plainly: the standard's own allowance under rigid
+    folds (what the formulas predict), or, when the fold model reads something else, a difference
+    to check."""
+    out = []
+    for k, d in diff.items():
+        want = expected["inside_in"].get(k)
+        if want is None or not isinstance(req.get(k), (int, float)):
+            continue
+        predicted = want - req[k]
+        if abs(d) <= 1e-4 and abs(predicted) <= 1e-4:
+            continue
+        if abs(d - predicted) <= 1e-4:
+            summary = (
+                f"reads {_signed(d)} {WORDS[k]}: the standard's {k} allowance under rigid folds, not a build error"
+            )
+            text, explained = f"{summary} ({expected['why'][k]})", True
+        else:
+            summary = (
+                f"reads {_signed(d)} {WORDS[k]}, but the standard's formulas under rigid folds predict "
+                f"{_signed(predicted)}: check the design"
+            )
+            text, explained = summary, False
+        out.append(
+            {"dimension": k, "difference_in": round(d, 6), "explained": explained, "summary": summary, "text": text}
+        )
     return out
 
 
 # ------------------------------------------------------------------ partitions
 
 
-def _assembly(params: Any) -> dict[str, Any]:
+def _assembly(params: Any, plan: Any, notes: list[str]) -> dict[str, Any]:
     """Every piece of the set at its place in the box, crossed at the slots (box frame: x long, y short, z up)."""
-    from .partitions import plan_set  # noqa: PLC0415
     from .styles import partitions as drawing  # noqa: PLC0415
 
-    plan = plan_set(params.set)
     spec = plan.spec
     pieces = []
     for p in plan.pieces:
         d = drawing.draw(p.role, p)
         loops = closed_loops([s for s in d.segments if s.type == LineType.CUT])
-        outline = (
-            max(loops, key=lambda lp: abs(_area(lp)))
-            if loops
-            else [(0, 0), (p.length, 0), (p.length, p.height), (0, p.height)]
-        )
+        if loops:
+            outline = max(loops, key=lambda lp: abs(_area(lp)))
+        else:
+            outline = [(0, 0), (p.length, 0), (p.length, p.height), (0, p.height)]
+            notes.append(_fallback_note(f"the {p.role} piece"))
         if _area(outline) < 0:
             outline = list(reversed(outline))
         mats = []
@@ -622,10 +801,7 @@ def _assembly(params: Any) -> dict[str, Any]:
     }
 
 
-def _set_measure(params: Any) -> dict[str, Any]:
-    from .partitions import plan_set  # noqa: PLC0415
-
-    plan = plan_set(params.set)
+def _set_measure(plan: Any) -> dict[str, Any]:
     lo, so, ho = plan.outside
     return {
         "set_outside_in": {"length": round(lo, 6), "width": round(so, 6), "height": round(ho, 6)},

@@ -303,6 +303,10 @@ class FaceMap:
             "flap), +x to the right. Distances are in the face frame, from its bottom-left corner.",
             "faces": [f.to_dict() for f in self.faces.values()],
             "hinges": [h.to_dict() for h in self.hinges.values()],
+            # The folding order when the source gives one (the panel builder); None: the default.
+            "sequence": [list(x) if isinstance(x, (list, tuple)) else x for x in self.sequence]
+            if self.sequence
+            else None,
             "selectors": {k: v for k, v in self.selectors.items()},
             "unavailable_selectors": dict(self.unavailable),
         }
