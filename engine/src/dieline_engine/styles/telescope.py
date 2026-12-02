@@ -2,7 +2,10 @@
 
 - Tel_Body_Side_Sl  Telescope body (open-top tray): base (L + CAL) x (W + 2*CAL),
                     four walls and four corner flaps of depth D + IL, 3/8" slots
-                    centred on the two end-wall scores.
+                    centred on the two end-wall scores, plus two optional
+                    3 1/2" x 1 1/4" full-radius (5/8" R) obround end-wall hand
+                    slots 2 1/2" from the open rim (lines 111-137 of the standard
+                    script; enabled by default via `hand_slots="standard"`).
 - Tel_Lid_Side_SL   Telescope lid (open-bottom cover): top (L + 3*CAL) x (W + 5*CAL),
                     four walls and four corner flaps of depth D + 2*IL, 3/8" slots
                     centred on the two end-wall scores.
@@ -12,11 +15,19 @@ in inches). Neither standard enables 1/16 rounding on its variables. Both are
 flagged uncalibrated until confirmed by an ArtiosCAD rebuild (docs/PLAN.md
 milestone 4).
 
-In R&L's standards, Tel_Lid_Side_SL takes the matching body's inside L and W (plus
-any desired clearance) and builds in the over-the-body wall allowance (+3*CAL on L,
-+5*CAL on W, +2*IL on D). Its assembled clear inside is therefore (L + 2*CAL) x
-(W + 3*CAL) x (D + IL), matching Tel_Body_Side_Sl's assembled outside
-(L + 2*CAL) x (W + 3*CAL) x (D + CAL).
+Assembled envelope accounting (both body and lid corner flaps fold inside the
+width-bounding side walls, wall_front and wall_back):
+- Length axis (between end walls, no corner flaps on those walls):
+  - Body outside length = (L + CAL) + CAL = L + 2*CAL.
+  - Lid clear inside length = (L_lid + 3*CAL) - CAL = L_lid + 2*CAL.
+- Width axis (between side walls, with two corner flaps folded inside):
+  - Body outside width = (W + 2*CAL) + CAL = W + 3*CAL.
+  - Lid geometric inside between side walls = (W_lid + 5*CAL) - CAL = W_lid + 4*CAL;
+    minus the lid's own two inside corner flaps (2*CAL) gives flap-consistent
+    clear inside width = W_lid + 2*CAL.
+- Depth axis (one 90-deg fold at base/top):
+  - Body outside height = (D + IL) + OG ~= D + CAL.
+  - Lid clear inside depth = (D_lid + 2*IL) - IL = D_lid + IL.
 """
 
 from __future__ import annotations
@@ -29,6 +40,16 @@ from ..geometry import Dieline, LineType, Operation, Point
 from .slotted import SLOT
 
 HALF_SLOT = SLOT / 2
+# Tel_Body_Side_Sl.txt lines 111-137: two rounded 3 1/2" x 1 1/4" slots (5/8" corner blends),
+# centred on the two end walls, offset 2 1/2" inward from the open rim.
+HAND_SLOT_LENGTH = 3.5
+HAND_SLOT_HEIGHT = 1.25
+HAND_SLOT_RADIUS = 0.625
+HAND_SLOT_OFFSET = 2.5
+HAND_SLOTS = {
+    "standard": "Standard (3 1/2 × 1 1/4 in end-wall slots)",
+    "none": "None (solid end walls)",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +59,7 @@ class TelescopeBlank:
     wall_depth: float  # wall and corner-flap depth
     is_lid: bool = False
     slot: float = SLOT
+    hand_slots: bool = False
 
 
 def _validate(blank: TelescopeBlank) -> None:
@@ -49,10 +71,28 @@ def _validate(blank: TelescopeBlank) -> None:
         raise ValueError(
             f'wall depth is narrower than half the {blank.slot:g}" slot; the box is too small for this style'
         )
+    if blank.hand_slots:
+        min_depth = HAND_SLOT_OFFSET + HAND_SLOT_HEIGHT
+        if blank.wall_depth <= min_depth + 1e-6 or blank.center_width <= HAND_SLOT_LENGTH + 1e-6:
+            raise ValueError(
+                'end walls are too small for Tel_Body_Side_Sl\'s standard 3 1/2" x 1 1/4" hand slots '
+                f"(needs wall depth > {min_depth:g}\" and width > {HAND_SLOT_LENGTH:g}\"); set hand_slots to 'none'"
+            )
+
+
+def _add_obround_slot(d: Dieline, op_id: str, cx: float, cy: float) -> None:
+    """One vertical-axis obround cut-out (1 1/4" along x, 3 1/2" along y, 5/8" full-radius ends)."""
+    op = d.add_op(Operation(op_id, "hole", closed=True))
+    r = HAND_SLOT_RADIUS
+    half_s = (HAND_SLOT_LENGTH - HAND_SLOT_HEIGHT) / 2  # 1.125"
+    d.add_line((cx + r, cy - half_s), (cx + r, cy + half_s), LineType.CUT, op)
+    d.add_arc((cx + r, cy + half_s), (cx - r, cy + half_s), (cx, cy + half_s), False, LineType.CUT, op=op)
+    d.add_line((cx - r, cy + half_s), (cx - r, cy - half_s), LineType.CUT, op)
+    d.add_arc((cx - r, cy - half_s), (cx + r, cy - half_s), (cx, cy - half_s), False, LineType.CUT, op=op)
 
 
 def draw(name: str, blank: TelescopeBlank) -> Dieline:
-    """Outline and eight crease hinges for a side-slotted telescoping tray or lid."""
+    """Outline, eight crease hinges, and optional end-wall hand slots for a side-slotted tray or lid."""
     _validate(blank)
     wd = blank.wall_depth
     bl = blank.center_length
@@ -101,17 +141,28 @@ def draw(name: str, blank: TelescopeBlank) -> Dieline:
     hinge("hinge_corner_left_front", (x1 - h, y1), (x0, y1))
     hinge("hinge_corner_right_back", (x2 + h, y2), (x3, y2))
     hinge("hinge_corner_right_front", (x3, y1), (x2 + h, y1))
+
+    if blank.hand_slots:
+        cy = (y1 + y2) / 2
+        offset_c = HAND_SLOT_OFFSET + HAND_SLOT_RADIUS
+        _add_obround_slot(d, "hand_slot_wall_left", x0 + offset_c, cy)
+        _add_obround_slot(d, "hand_slot_wall_right", x3 - offset_c, cy)
     return d
 
 
 def blank_meta(blank: TelescopeBlank, d: Dieline) -> dict[str, object]:
     w, h = d.size()
-    return {
+    meta: dict[str, object] = {
         "center_panel_in": {"length": round(blank.center_length, 6), "width": round(blank.center_width, 6)},
         "wall_depth_in": round(blank.wall_depth, 6),
         "slot_in": blank.slot,
         "blank_in": {"width": round(w, 6), "height": round(h, 6)},
     }
+    if blank.hand_slots:
+        meta["hand_slots"] = True
+        meta["standard_die_cut_features"] = 2
+        meta["die_cut_features"] = 2
+    return meta
 
 
 def _box_side_edges(f: Face, names: dict[str, tuple[str, str]]) -> None:
@@ -296,12 +347,21 @@ def tel_body_side_sl(
     width: float,
     depth: float,
     b: Board,
+    hand_slots: str = "standard",
 ) -> tuple[TelescopeBlank, dict[str, object]]:
     """Tel_Body_Side_Sl: side-slotted telescope body (tray).
 
     Base panel: (L + CAL) x (W + 2*CAL). Walls and corner flaps: D + IL.
+    `hand_slots="standard"` replicates the two 3 1/2" x 1 1/4" full-radius (5/8" R)
+    obround end-wall slots 2 1/2" from the open rim in the standard script.
     """
-    blank = TelescopeBlank(length + b.cal, width + 2 * b.cal, depth + b.il, is_lid=False)
+    blank = TelescopeBlank(
+        length + b.cal,
+        width + 2 * b.cal,
+        depth + b.il,
+        is_lid=False,
+        hand_slots=(hand_slots == "standard"),
+    )
     return blank, {
         "assembled_outside_in": {
             "length": round(length + 2 * b.cal, 6),
@@ -320,13 +380,14 @@ def tel_lid_side_sl(
     """Tel_Lid_Side_SL: side-slotted telescope lid.
 
     Top panel: (L + 3*CAL) x (W + 5*CAL). Walls and corner flaps: D + 2*IL.
-    Built-in over-body allowance: assembled clear inside is (L + 2*CAL) x (W + 3*CAL) x (D + IL).
+    Flap-consistent clear inside (accounting for the lid's own two corner flaps
+    folded inside the side walls): (L + 2*CAL) x (W + 2*CAL) x (D + IL).
     """
     blank = TelescopeBlank(length + 3 * b.cal, width + 5 * b.cal, depth + 2 * b.il, is_lid=True)
     return blank, {
         "lid_inside_in": {
             "length": round(length + 2 * b.cal, 6),
-            "width": round(width + 3 * b.cal, 6),
+            "width": round(width + 2 * b.cal, 6),
             "depth": round(depth + b.il, 6),
         },
     }

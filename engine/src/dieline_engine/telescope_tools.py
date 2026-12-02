@@ -52,7 +52,7 @@ TOOLS: list[dict[str, Any]] = [
                 "clearance": {
                     **_LEN,
                     "description": "Slip-fit clearance per plan axis between body outside and lid inside "
-                    "(default 1/8 in; 0 matches the raw R&L standards with no extra clearance)",
+                    "(default 1/8 in; 0 gives zero nominal clearance line-to-line)",
                 },
                 "variant": {
                     "type": "string",
@@ -64,6 +64,12 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": ["vertical", "horizontal"],
                     "description": "Flute direction on the assembled box (default vertical)",
+                },
+                "hand_slots": {
+                    "type": "string",
+                    "enum": ["standard", "none"],
+                    "description": 'side_slotted variant only: include Tel_Body_Side_Sl\'s two 3 1/2" x 1 1/4" '
+                    "obround end-wall hand slots (default 'standard' when the body end walls fit, else 'none')",
                 },
                 "order": {
                     "type": "string",
@@ -100,7 +106,7 @@ cover and tray). It defaults to R&L's side-slotted design-style pair \
 HSC tray. Give the BODY's inside L x W x D; omit lid_depth for a full \
 telescope, or pass lid_depth (e.g. 2" or 3") for a partial lid. The engine \
 sizes the lid from the body's outside envelope plus clearance (default 1/8 in; \
-pass 0 for the raw unadjusted R&L standards), creates a telescoping group and \
+pass 0 for zero nominal clearance), creates a telescoping group and \
 fit link, and runs the fit check automatically. After creating a telescope \
 pair, read back the body inside/outside, lid inside/depth, clearance, both \
 blank sizes, any fit warnings, and that the standards are not yet calibrated \
@@ -172,6 +178,7 @@ def dispatch(ag: Any, s: Any, name: str, args: dict[str, Any], call_id: str | No
         clearance=clearance,
         variant=args.get("variant", "side_slotted"),
         flute=args.get("flute", "vertical"),
+        hand_slots=_opt_str(args, "hand_slots"),
         order=_opt_str(args, "order"),
         closure=_opt_str(args, "closure"),
     )

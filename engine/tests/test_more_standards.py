@@ -15,7 +15,7 @@ from dieline_engine.boards import get_board
 from dieline_engine.checks import overall, run_checks
 from dieline_engine.designs import BoxParams
 from dieline_engine.designstore import DesignStore, new_design
-from dieline_engine.geometry import LineType
+from dieline_engine.geometry import Arc, LineType
 from dieline_engine.settings import SettingsStore
 from dieline_engine.styles import STYLES, Dims, get_style
 
@@ -90,7 +90,7 @@ def test_reg_taped_flap_styles_and_faces(top, bottom):
     assert set(d.meta["rounded_in"]) == {"CD", "TF1", "TF2", "BF1", "BF2"}
 
 
-def test_reg_taped_features_and_tear_strip_have_no_glue_warnings():
+def test_reg_taped_features_and_tear_strip_warns_on_taped_joint():
     params = BoxParams(
         style="reg-taped",
         length=14,
@@ -118,8 +118,9 @@ def test_reg_taped_features_and_tear_strip_have_no_glue_warnings():
     )
     res = designs.create_box(params)
     assert res["overall"] != "fail"
-    ids = {c["id"] for c in res["checks"]}
-    assert not any(cid.endswith("_joint") for cid in ids)
+    joint = [c for c in res["checks"] if c["id"].endswith("_joint")]
+    assert len(joint) == 1 and joint[0]["status"] == "warn"
+    assert "taped P1/P4 butt joint" in joint[0]["message"]
 
 
 def test_reg_taped_checks_length_ge_width_and_rejects_closure():
@@ -132,8 +133,10 @@ def test_reg_taped_checks_length_ge_width_and_rejects_closure():
 # ------------------------------------------------------------------ RSC-GS-NX
 
 
-def test_rsc_gs_nx_reproduces_real_rl_dxf_and_has_no_rounding():
-    # Real R&L RSC-GS-NX sample-table DXF reference: 17 1/2 x 13 1/4 x 16 1/4, 32 B KR, S-E-S-E, inside.
+def test_rsc_gs_nx_shared_reference_and_distinguishing_behaviour():
+    # Sample-table DXF reference (17 1/2 x 13 1/4 x 16 1/4, 32 B KR, S-E-S-E, inside):
+    # shared with test_engine.py's REG-GLIO-NX test because both standards produce identical
+    # dimensions for regular flaps + inside closure on whole-sixteenth sizes.
     d = get_style("rsc-gs-nx").make(Dims(17.5, 13.25, 16.25), get_board("32 B KR"), {"order": "sese"})
     assert d.meta["standard"] == "RSC-GS-NX"
     assert d.meta["calibrated"] is False
@@ -144,12 +147,35 @@ def test_rsc_gs_nx_reproduces_real_rl_dxf_and_has_no_rounding():
     assert "rounding" not in checks
     assert checks["closed_outline"].status == "pass"
     assert checks["calibration"].status == "warn"
-    # Outside joint adjusts P1 (-IL) and P4 (+IL).
-    out = get_style("rsc-gs-nx").make(Dims(14, 8, 6), get_board("32 B KR"), {"closure": "outside"})
-    assert out.meta["panels_in"] == [8.0 - 0.0625, 14.125, 8.125, 14.125 + 0.0625]
-    # RSC-GS-NX has no flap-style options.
-    with pytest.raises(ValueError, match="no option"):
-        get_style("rsc-gs-nx").make(Dims(14, 8, 6), get_board("32 B KR"), {"top_flaps": "full_overlap"})
+
+    # Distinguishing behaviour 1: RSC-GS-NX has NO 1/16 rounding on depth or flaps, unlike REG-GLIO-NX.
+    # D = 6 1/32 on 32 B KR -> CD = 6 11/32 (between sixteenths).
+    b = get_board("32 B KR")
+    reg = get_style("reg-glio-nx").make(Dims(14, 8, 6.03125), b, {})
+    gs = get_style("rsc-gs-nx").make(Dims(14, 8, 6.03125), b, {})
+    assert {r.id: r.status for r in run_checks(reg)}["rounding"] == "warn"
+    assert "rounding" not in {r.id: r.status for r in run_checks(gs)}
+    assert gs.meta["body_height_in"] == 6.03125 + 5 * b.cal - 4 * b.il - 0.0625
+
+    # Distinguishing behaviour 2: regular flaps only (rejects flap-style and lap options).
+    for opt in ("top_flaps", "bottom_flaps", "top_lap", "bottom_lap"):
+        with pytest.raises(ValueError, match="no option"):
+            get_style("rsc-gs-nx").make(Dims(14, 8, 6), b, {opt: "full_overlap" if "flaps" in opt else 0.5})
+
+    # Distinguishing behaviour 3: CL=1 (inside) vs CL=2 (outside) closure mapping across orders and boards.
+    for board_id in ("32 B KR", "32 C KR", "48 BC KR"):
+        bd = get_board(board_id)
+        for order in ("eses", "sese"):
+            raw = [8.0, 14.0, 8.0, 14.0] if order == "eses" else [14.0, 8.0, 14.0, 8.0]
+            ins = get_style("rsc-gs-nx").make(Dims(14, 8, 6), bd, {"order": order, "closure": "inside"})
+            out = get_style("rsc-gs-nx").make(Dims(14, 8, 6), bd, {"order": order, "closure": "outside"})
+            assert ins.meta["panels_in"] == [raw[0] + bd.cal - 0.125, raw[1] + bd.cal, raw[2] + bd.cal, raw[3] + bd.cal]
+            assert out.meta["panels_in"] == [
+                raw[0] + bd.cal - bd.il - 0.125,
+                raw[1] + bd.cal,
+                raw[2] + bd.cal,
+                raw[3] + bd.cal + bd.il,
+            ]
 
 
 # ------------------------------------------------------------------ Reg_Gli_Ext_2pc
@@ -221,6 +247,15 @@ def test_reg_gli_ext_2pc_defaults_to_quantity_2_everywhere(tmp_path):
         "c2",
     )
     assert out2["parts"][0]["quantity"] == 4
+    assert not any(c["id"] == "part_p1_quantity" for c in out2.get("design_checks", []))
+    # Dropping quantity to 1 via update_part warns that it is only half a box.
+    half = ag._dispatch(t, "update_part", {"quantity": 1}, "c3")
+    q_chk = next(c for c in half["design_checks"] if c["id"] == "part_p1_quantity")
+    assert q_chk["status"] == "warn" and "half a box" in q_chk["message"]
+    # Odd quantity > 1 also warns.
+    odd = ag._dispatch(t, "update_part", {"quantity": 3}, "c4")
+    q_odd = next(c for c in odd["design_checks"] if c["id"] == "part_p1_quantity")
+    assert q_odd["status"] == "warn" and "odd quantity 3" in q_odd["message"]
 
 
 def test_reg_gli_ext_2pc_features_and_tear_strip():
@@ -259,30 +294,67 @@ def test_reg_gli_ext_2pc_features_and_tear_strip():
 # ------------------------------------------------------------------ Tel_Body_Side_Sl & Tel_Lid_Side_SL
 
 
-def test_tel_body_and_lid_formulas_and_checks():
+def test_tel_body_and_lid_formulas_hand_slots_and_checks():
     b = get_board("32 C KR")  # CAL 3/16 = 0.1875, IL 1/8 = 0.125
     body = get_style("tel-body-side-sl").make(Dims(14, 8, 6), b, {})
+    body_solid = get_style("tel-body-side-sl").make(Dims(14, 8, 6), b, {"hand_slots": "none"})
     lid = get_style("tel-lid-side-sl").make(Dims(14, 8, 6), b, {})
 
-    # Tel_Body_Side_Sl: base (L + CAL) x (W + 2*CAL), walls D + IL.
+    # Tel_Body_Side_Sl: base (L + CAL) x (W + 2*CAL), walls D + IL, default hand_slots="standard".
     assert body.meta["standard"] == "Tel_Body_Side_Sl"
     assert body.meta["calibrated"] is False
     assert body.meta["center_panel_in"] == {"length": 14.1875, "width": 8.375}
     assert body.meta["wall_depth_in"] == 6.125
+    assert body.meta["hand_slots"] is True
+    assert body.meta["die_cut_features"] == 2
     assert body.size() == (14.1875 + 2 * 6.125, 8.375 + 2 * 6.125)
     assert len(body.of_type(LineType.CREASE)) == 8
-    assert len(body.of_type(LineType.CUT)) == 20
+    # 20 outline cuts + 2 obround hand slots (2 lines + 2 arcs each = 8 segments).
+    assert len(body.of_type(LineType.CUT)) == 28
+    assert {"hand_slot_wall_left", "hand_slot_wall_right"} <= set(body.ops)
+    # Verify hand-slot placement matches Tel_Body_Side_Sl.txt (3.5" x 1.25", r=5/8", 2.5" from open rim).
+    base_y0 = 6.125
+    base_yc = base_y0 + 8.375 / 2
+    for op_name, open_x, sign in (
+        ("hand_slot_wall_left", 0.0, 1.0),
+        ("hand_slot_wall_right", 14.1875 + 2 * 6.125, -1.0),
+    ):
+        segs = [s for s in body.segments if s.op == op_name]
+        arcs = [s for s in segs if isinstance(s, Arc)]
+        assert len(arcs) == 2
+        assert all(pytest.approx(0.625) == a.radius for a in arcs)
+        xs = [p[0] for s in segs for p in (s.start, s.end)]
+        ys = [p[1] for s in segs for p in (s.start, s.end)]
+        # Arc endpoints are at the straight-segment tangents; true y-extent adds 0.625 radius each end.
+        assert min(ys) == pytest.approx(base_yc - 1.75 + 0.625)
+        assert max(ys) == pytest.approx(base_yc + 1.75 - 0.625)
+        if sign > 0:
+            assert min(xs) == pytest.approx(open_x + 2.5)
+            assert max(xs) == pytest.approx(open_x + 3.75)
+        else:
+            assert max(xs) == pytest.approx(open_x - 2.5)
+            assert min(xs) == pytest.approx(open_x - 3.75)
+    designs.check_outputs(body, {"cf2": designs.write_cf2(body), "dxf": designs.write_dxf(body)})
+    # Solid end walls option omits the two hand slots.
+    assert len(body_solid.of_type(LineType.CUT)) == 20
+    assert "hand_slots" not in body_solid.meta
+    # Shallow tray refuses default hand_slots="standard" and works with hand_slots="none".
+    with pytest.raises(ValueError, match="hand_slots"):
+        get_style("tel-body-side-sl").make(Dims(14, 8, 3), b, {})
+    shallow = get_style("tel-body-side-sl").make(Dims(14, 8, 3), b, {"hand_slots": "none"})
+    assert len(shallow.of_type(LineType.CUT)) == 20
 
-    # Tel_Lid_Side_SL: top (L + 3*CAL) x (W + 5*CAL), walls D + 2*IL.
+    # Tel_Lid_Side_SL: top (L + 3*CAL) x (W + 5*CAL), walls D + 2*IL, flap-consistent inside (L+2CAL)x(W+2CAL).
     assert lid.meta["standard"] == "Tel_Lid_Side_SL"
     assert lid.meta["calibrated"] is False
     assert lid.meta["center_panel_in"] == {"length": 14 + 3 * 0.1875, "width": 8 + 5 * 0.1875}
     assert lid.meta["wall_depth_in"] == 6 + 2 * 0.125
+    assert lid.meta["lid_inside_in"] == {"length": 14 + 2 * 0.1875, "width": 8 + 2 * 0.1875, "depth": 6 + 0.125}
     assert lid.size() == (14.5625 + 2 * 6.25, 8.9375 + 2 * 6.25)
     assert len(lid.of_type(LineType.CREASE)) == 8
     assert len(lid.of_type(LineType.CUT)) == 20
 
-    for d in (body, lid):
+    for d in (body, body_solid, lid):
         checks = {r.id: r for r in run_checks(d)}
         assert checks["closed_outline"].status == "pass"
         assert checks["crossings"].status == "pass"
@@ -315,7 +387,7 @@ def test_telescope_faces_selectors_and_features():
     assert body.faces.resolve("side_panels") == ["wall_front", "wall_back"]
     assert len(body.faces.resolve("corner_flaps")) == 4
 
-    # Handholes on end_panels + vent on base using box-side edges + artwork on lid top.
+    # Custom handholes on end_panels (with hand_slots="none") + vent on base using box-side edges + artwork on lid top.
     body_feat = designs.create_box(
         BoxParams(
             style="tel-body-side-sl",
@@ -323,6 +395,7 @@ def test_telescope_faces_selectors_and_features():
             width=8,
             depth=6,
             board="32 B KR",
+            options={"hand_slots": "none"},
             features=[
                 {
                     "kind": "handhole",
@@ -430,9 +503,90 @@ def test_create_telescope_full_and_partial_fit_checks(tmp_path):
     assert out_p["read_back"]["full_telescope"] is False
 
 
+def test_create_telescope_flap_consistent_32c_and_raw_interference(tmp_path):
+    """Regression for review finding 1: 14 x 8 x 6 on 32 C KR (CAL 3/16) with 1/8" default clearance.
+
+    Body outside = (14 + 2*3/16, 8 + 3*3/16) = (14 3/8, 8 9/16).
+    Lid clear inside (accounting for lid's own two corner flaps inside wall_front/wall_back) =
+    (L_lid + 2*CAL, W_lid + 2*CAL). Solving for 1/8" clearance gives L_lid = 14 1/8, W_lid = 8 5/16,
+    lid top panel = (14 11/16, 9 1/4), lid clear inside = (14 1/2, 8 11/16) -> true 1/8" clearance
+    on both axes.
+    """
+    ag, _, t = _agent(tmp_path)
+    out = ag._dispatch(
+        t,
+        "create_telescope",
+        {"length": 14, "width": 8, "depth": 6, "units": "in", "board": "32 C KR"},
+        "c32",
+    )
+    lid_part = next(p for p in out["pair"] if p["role"] == "lid")
+    body_part = next(p for p in out["pair"] if p["role"] == "base")
+    assert body_part["params"]["options"]["hand_slots"] == "standard"
+    assert lid_part["params"]["length"] == 14.125
+    assert lid_part["params"]["width"] == 8.3125  # W + CAL (3/16) + clearance (1/8)
+    assert lid_part["summary"]["center_panel_in"] == {"length": 14.6875, "width": 9.25}
+    # Geometric inside between lid side walls (9 1/4 - 3/16 = 9 1/16) minus 2 corner flaps (3/8) = 8 11/16;
+    # minus body outside (8 9/16) = exact 1/8" clearance!
+    assert lid_part["summary"]["lid_inside_in"] == {"length": 14.5, "width": 8.6875, "depth": 6.125}
+    fit_c = next(c for c in out["design_checks"] if c["id"] == out["links"][0]["id"])
+    assert fit_c["status"] == "pass"
+    assert "1/8 in clearance along the length, 1/8 in clearance across" in fit_c["message"]
+
+    # Square telescope box (10 x 10 x 6 on 32 C KR): W_lid exceeds L_lid by CAL (3/16), still passes cleanly.
+    sq = ag._dispatch(
+        t,
+        "create_telescope",
+        {"length": 10, "width": 10, "depth": 6, "units": "in", "board": "32 C KR"},
+        "sq1",
+    )
+    assert sq["design_overall"] != "fail"
+    fit_sq = next(c for c in sq["design_checks"] if c["id"] == sq["links"][0]["id"])
+    assert (
+        fit_sq["status"] == "pass" and "1/8 in clearance along the length, 1/8 in clearance across" in fit_sq["message"]
+    )
+
+    # Pairing raw Tel_Body_Side_Sl(14,8,6) + Tel_Lid_Side_SL(14,8,6) on 32 C KR reveals the -3/16" width bind.
+    ag._dispatch(
+        t,
+        "create_box",
+        {
+            "style": "tel-body-side-sl",
+            "length": 14,
+            "width": 8,
+            "depth": 6,
+            "units": "in",
+            "board": "32 C KR",
+            "label": "body",
+        },
+        "raw1",
+    )
+    ag._dispatch(
+        t,
+        "create_box",
+        {
+            "style": "tel-lid-side-sl",
+            "length": 14,
+            "width": 8,
+            "depth": 6,
+            "units": "in",
+            "board": "32 C KR",
+            "action": "add",
+            "label": "lid",
+        },
+        "raw2",
+    )
+    linked = ag._dispatch(t, "link_fit", {"container": "lid", "contained": "body"}, "raw3")
+    fit_raw = next(c for c in linked["design_checks"] if c["id"] == linked["links"][0]["id"])
+    assert (
+        fit_raw["status"] == "warn"
+        and "3/16 in too big" in fit_raw["message"]
+        and "doesn't go in" in fit_raw["message"]
+    )
+
+
 def test_create_telescope_clearance_bounds_overhang_and_mixed_boards(tmp_path):
     ag, _, t = _agent(tmp_path)
-    # clearance = 0 matches raw R&L Tel_Lid_Side_SL(L, W, D) and warns tight (0 in clearance).
+    # clearance = 0 gives exact 0" flap-consistent clearance (L_lid = L, W_lid = W + CAL) and warns tight.
     zero = ag._dispatch(
         t,
         "create_telescope",
@@ -440,9 +594,19 @@ def test_create_telescope_clearance_bounds_overhang_and_mixed_boards(tmp_path):
         "t0",
     )
     lid_part = next(p for p in zero["pair"] if p["role"] == "lid")
-    assert lid_part["params"]["length"] == 14 and lid_part["params"]["width"] == 8
+    assert lid_part["params"]["length"] == 14 and lid_part["params"]["width"] == 8.125
     fit0 = next(c for c in zero["design_checks"] if c["id"] == zero["links"][0]["id"])
     assert fit0["status"] == "warn" and "tight (0 in clearance)" in fit0["message"]
+
+    # Shallow body (depth 3") automatically sets hand_slots='none' so it builds cleanly.
+    shallow = ag._dispatch(
+        t,
+        "create_telescope",
+        {"length": 14, "width": 8, "depth": 3, "units": "in", "board": "32 B KR"},
+        "t_sh",
+    )
+    body_sh = next(p for p in shallow["pair"] if p["role"] == "base")
+    assert body_sh["params"]["options"]["hand_slots"] == "none"
 
     # Over-loose clearance (3/4") warns loose.
     loose = ag._dispatch(

@@ -331,8 +331,12 @@ def check_standard(d: Dieline) -> list[CheckResult]:
     out: list[CheckResult] = []
     dims = meta["inside_in"]  # type: ignore[index]
     length, width = float(dims["length"]), float(dims["width"])  # type: ignore[index]
+    cal_val = float(meta["cal_in"])  # type: ignore[arg-type]
     if length >= width:
         out.append(CheckResult("length_width", "pass", "length >= width"))
+    elif meta.get("style") == "tel-lid-side-sl" and width - length <= 2 * cal_val + 1e-6:
+        # On a square or near-square telescope box, W_lid exceeds L_lid by ~CAL to clear the body's corner flaps.
+        out.append(CheckResult("length_width", "pass", "length >= width (within corner-flap allowance)"))
     else:
         out.append(
             CheckResult("length_width", "fail", f"Length must be >= Width ({meta['standard']} check); swap L and W")

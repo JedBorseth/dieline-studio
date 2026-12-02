@@ -373,6 +373,14 @@ def check_features(d: Dieline) -> list[CheckResult]:
                 b,
                 region,
             )
+        elif "glue_lug" not in fm.faces and {"P1", "P4"} <= set(c.faces):
+            add(
+                f"feature_{b.id}_joint",
+                "warn",
+                f"{b.name} crosses the taped P1/P4 butt joint; manufacturer's tape will bridge the strip there",
+                b,
+                region,
+            )
         if c.extra["rails"] == "perf" and len(board_flute) == 2:
             add(
                 f"feature_{b.id}_doublewall",

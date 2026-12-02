@@ -312,17 +312,30 @@ STYLES: dict[str, Style] = {
             "Telescope body, side-slotted (Tel_Body_Side_Sl)",
             "Tel_Body_Side_Sl",
             "R&L's side-slotted telescoping tray (base): open-top tray with base (L+CAL) x (W+2*CAL), four walls and "
-            'four corner flaps of depth D+IL, and 3/8" side slots. Pair with tel-lid-side-sl (or create_telescope).',
+            'four corner flaps of depth D+IL, 3/8" side slots, and Tel_Body_Side_Sl\'s two 3 1/2" x 1 1/4" obround '
+            "end-wall hand slots (set hand_slots='none' for solid end walls or shallow trays). Pair with "
+            "tel-lid-side-sl (or create_telescope).",
             telescope.tel_body_side_sl,
-            [FLUTE],
+            [
+                StyleOption(
+                    "hand_slots",
+                    "End-wall hand slots",
+                    'Standard (default) replicates Tel_Body_Side_Sl\'s two 3 1/2" x 1 1/4" full-radius (5/8" R) '
+                    'obround slots centred on wall_left and wall_right, 2 1/2" from the open rim. Choose "none" for '
+                    'solid end walls (required when wall depth <= 3 3/4" or width <= 3 1/2").',
+                    "standard",
+                    telescope.HAND_SLOTS,
+                ),
+                FLUTE,
+            ],
         ),
         Style(
             "tel-lid-side-sl",
             "Telescope lid, side-slotted (Tel_Lid_Side_SL)",
             "Tel_Lid_Side_SL",
             "R&L's side-slotted telescoping lid: open-bottom cover with top (L+3*CAL) x (W+5*CAL), four walls and "
-            "four corner flaps of depth D+2*IL, and 3/8\" side slots. L and W take the body's inside dimensions plus "
-            "any extra clearance (the over-body wall allowance is built in). Pair with tel-body-side-sl.",
+            'four corner flaps of depth D+2*IL, and 3/8" side slots. Flap-consistent clear inside is '
+            "(L+2*CAL) x (W+2*CAL) x (D+IL). Pair with tel-body-side-sl (or create_telescope).",
             telescope.tel_lid_side_sl,
             [FLUTE],
         ),

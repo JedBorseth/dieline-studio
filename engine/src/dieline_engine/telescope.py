@@ -39,11 +39,14 @@ def lid_dims_for_body(
     Guarantees `lid_inside = body_outside + clearance_in` on both plan axes, matching
     `fit.inside` and `fit.outside`:
     - side_slotted (`tel-body-side-sl` + `tel-lid-side-sl`):
-      body outside is `(L + 2*CAL_b, W + 3*CAL_b, D + CAL_b)`;
-      lid inside is `(L_lid + 2*CAL_l, W_lid + 3*CAL_l, D_lid + IL_l)`.
+      body outside is `(L + 2*CAL_b, W + 3*CAL_b, D + CAL_b)` (base `(L+CAL) x (W+2*CAL)` + 1*CAL
+      for opposite walls);
+      lid flap-consistent clear inside is `(L_lid + 2*CAL_l, W_lid + 2*CAL_l, D_lid + IL_l)`
+      (length has no corner flaps on end walls: `(L_lid+3*CAL)-CAL = L_lid+2*CAL`; width has two
+      corner flaps folded inside wall_front/wall_back: `(W_lid+5*CAL)-CAL-2*CAL = W_lid+2*CAL`).
       Solving gives `L_lid = L + 2*(CAL_b - CAL_l) + clearance`,
-      `W_lid = W + 3*(CAL_b - CAL_l) + clearance` (simply `L + clearance`, `W + clearance`
-      when both parts use the same board; `clearance = 0` matches the raw R&L standards).
+      `W_lid = W + 3*CAL_b - 2*CAL_l + clearance` (on matching boards: `L + clearance`,
+      `W + CAL + clearance`).
     - hsc (`hsc-gl` tray + `hsc-gl` lid):
       body outside is `(L + 2*CAL_b, W + 2*CAL_b, D + CAL_b)`;
       lid inside is `(L_lid, W_lid, D_lid)`.
@@ -58,7 +61,7 @@ def lid_dims_for_body(
         body_out_l = body_length_in + 2 * body_board.cal
         body_out_w = body_width_in + 3 * body_board.cal
         lid_l = body_out_l + clearance_in - 2 * lid_board.cal
-        lid_w = body_out_w + clearance_in - 3 * lid_board.cal
+        lid_w = body_out_w + clearance_in - 2 * lid_board.cal
     elif variant == "hsc":
         lid_l = body_length_in + 2 * body_board.cal + clearance_in
         lid_w = body_width_in + 2 * body_board.cal + clearance_in
@@ -81,6 +84,7 @@ def pair_params(
     clearance: float | None = None,
     variant: str = "side_slotted",
     flute: str = "vertical",
+    hand_slots: str | None = None,
     order: str | None = None,
     closure: str | None = None,
 ) -> tuple[BoxParams, BoxParams, dict[str, Any]]:
@@ -107,14 +111,26 @@ def pair_params(
     )
     inv = MM_PER_INCH if units == "mm" else 1.0
     if variant == "side_slotted":
+        from .styles.telescope import HAND_SLOT_HEIGHT, HAND_SLOT_LENGTH, HAND_SLOT_OFFSET  # noqa: PLC0415
+
         if order is not None or closure is not None:
             raise ValueError("order and closure only apply to variant 'hsc'")
         body_style, lid_style = "tel-body-side-sl", "tel-lid-side-sl"
-        body_opts: dict[str, Any] = {"flute": flute}
+        if hand_slots is None:
+            fits_slots = (
+                d_in + b_body.il > HAND_SLOT_OFFSET + HAND_SLOT_HEIGHT + 1e-6
+                and w_in + 2 * b_body.cal > HAND_SLOT_LENGTH + 1e-6
+            )
+            slots_val = "standard" if fits_slots else "none"
+        else:
+            slots_val = hand_slots
+        body_opts: dict[str, Any] = {"hand_slots": slots_val, "flute": flute}
         lid_opts: dict[str, Any] = {"flute": flute}
         body_out = (l_in + 2 * b_body.cal, w_in + 3 * b_body.cal, d_in + b_body.cal)
-        lid_in = (lid_l_in + 2 * b_lid.cal, lid_w_in + 3 * b_lid.cal, lid_d_in_resolved + b_lid.il)
+        lid_in = (lid_l_in + 2 * b_lid.cal, lid_w_in + 2 * b_lid.cal, lid_d_in_resolved + b_lid.il)
     else:
+        if hand_slots is not None:
+            raise ValueError("hand_slots only applies to variant 'side_slotted'")
         body_style, lid_style = "hsc-gl", "hsc-gl"
         common = {"flute": flute}
         if order is not None:
@@ -154,6 +170,7 @@ def pair_params(
         "body_board": b_body.id,
         "lid_board": b_lid.id,
         "flute": flute,
+        **({"hand_slots": body_opts["hand_slots"]} if variant == "side_slotted" else {}),
         "calibration": "formulas copied from R&L's standards (not yet verified by an ArtiosCAD rebuild); "
         "slip-fit clearance is provisional",
     }

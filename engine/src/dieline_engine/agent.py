@@ -193,7 +193,7 @@ OPTIONS_SCHEMA = {
     "full_overlap|gap_lap|cssc), top_lap/bottom_lap (inches), flute. reg-gli-ext / reg-taped / "
     "reg-gli-ext-2pc: order, top_flaps, bottom_flaps, top_lap, bottom_lap, flute. rsc-gs-nx: order, "
     "closure, flute. hsc-gl: order, closure, use (tray|lid), flute. tube-glued: order, flute. "
-    "tel-body-side-sl / tel-lid-side-sl: flute.",
+    "tel-body-side-sl: hand_slots (standard|none), flute. tel-lid-side-sl: flute.",
 }
 PART_ARG = {"type": "string", "description": "Part id (p1, p2, ...) or label; needed when the design has several parts"}
 
