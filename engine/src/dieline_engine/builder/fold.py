@@ -295,8 +295,6 @@ class FoldModel:
             if wall is None:
                 continue
             found = []
-            W = self.frames[wall]
-            # The wall's inside surface faces the cavity side of this end.
             for other, off in self.stacked(wall, p0, d, {node.name}):
                 if abs(off) <= 1e-6:
                     inner = self.rank.get(other, 0) < self.rank.get(wall, 0)
@@ -304,7 +302,6 @@ class FoldModel:
                     inner = off > 0
                 if (mode == "inside" and inner) or (mode == "outside" and not inner):
                     found.append(other)
-            del W
             if found:
                 out[ename] = found
         return out
@@ -320,7 +317,7 @@ class FoldModel:
         pts: list[V3] = []
         for name, F in self.frames.items():
             for q in self.poly3(name):
-                pts += [q, v_sub(q, v_mul(F.n, self.skin))]
+                pts += [q, v_sub(q, v_mul(F.n, self.cal))]
         return tuple(max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3))  # type: ignore[return-value]
 
     def height_inside(self) -> float | None:

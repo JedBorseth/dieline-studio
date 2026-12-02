@@ -25,7 +25,7 @@ import httpx
 import openai
 from pydantic import ValidationError
 
-from . import artwork_tools, designs, exports, files, models, partition_tools, render, web
+from . import artwork_tools, builder_tools, designs, exports, files, models, partition_tools, render, web
 from .designs import BoxParams
 from .designstore import (
     DesignChanged,
@@ -85,10 +85,11 @@ isn't given; don't silently swap boards.
 (RSC family: regular, full overlap, CSSC, gap/lap flaps; joint inside or \
 outside), reg-gli-ext (the same with an extended, square-ended glue lug), \
 hsc-gl (half slotted: one flap row and one open edge; its use option says \
-whether it's a tray, flaps at the bottom, or a lid), tube-glued (sleeve). If the \
-user asks for a construction no style covers (mailers, trays with locks, \
-inserts, die-cut specials), say so plainly and suggest building \
-it in ArtiosCAD; don't approximate it with another style.
+whether it's a tray, flaps at the bottom, or a lid), tube-glued (sleeve). Pads, \
+inserts, wraps, folders and simple trays that no style covers come from the \
+panel builder (build_part, below). If the user asks for a construction neither \
+covers (mailers, trays with locks or rollovers, tucks), say so plainly and \
+suggest building it in ArtiosCAD; don't approximate it with another style.
 - Design numbers look like RL26-0771 (R&L) or FD26-0123 (Fusion Dies). Use the \
 design number as the export file name when the user gives one.
 
@@ -179,6 +180,7 @@ warning checks in a sentence or two. Export only when the user asks.\
 """
     + partition_tools.PROMPT
     + artwork_tools.PROMPT
+    + builder_tools.PROMPT
 )
 
 
@@ -684,7 +686,7 @@ def tools_for(cfg: Settings, private: bool = False) -> list[dict[str, Any]]:
 
     Private reference results can end up in URLs or search queries, so
     both web tools are disabled after a reference call."""
-    out = [*_tools(), *partition_tools.TOOLS, *artwork_tools.TOOLS, *INSPECT_TOOLS, *FILE_TOOLS]
+    out = [*_tools(), *partition_tools.TOOLS, *artwork_tools.TOOLS, *builder_tools.TOOLS, *INSPECT_TOOLS, *FILE_TOOLS]
     if cfg.search_provider != "off" and not private:
         out += WEB_TOOLS
     return out
@@ -800,6 +802,8 @@ def _brief(params: Any) -> str:
                 "cells": f"{len(params.set.long_cells)} x {len(params.set.short_cells)}",
             }
         )
+    if getattr(params, "style", None) == "builder" and params.preset:
+        return json.dumps({"style": "builder", "preset": params.preset, "board": params.board})
     from .artwork import for_agent  # noqa: PLC0415
 
     return json.dumps(for_agent(params.model_dump()))
@@ -1454,6 +1458,8 @@ class Agent:
             return partition_tools.dispatch(self, s, name, args, call_id)
         if name in artwork_tools.NAMES:
             return artwork_tools.dispatch(self, s, name, args, call_id)
+        if name in builder_tools.NAMES:
+            return builder_tools.dispatch(self, s, name, args, call_id)
         if name in ("create_box", "update_part", "remove_part", "set_features"):
             replay = self.store.replay(s.id, self._request_id(s, call_id) or "")
             if replay is not None:  # a retry of a call already applied: its result, nothing done twice
@@ -1495,6 +1501,22 @@ class Agent:
         if name == "update_part":
             cur = self._read(s)
             part = cur.part(_part_arg(args))
+            if getattr(part.params, "style", None) == "builder":
+                extra = sorted(set(args) - {"part", "label", "quantity", "dry_run"})
+                if extra:
+                    raise ValueError(
+                        f"{part.label} is a builder part: change its structure with build_part (action "
+                        f"replace_part, part {part.id}); update_part can only relabel it or change its quantity "
+                        f"(not {', '.join(extra)})"
+                    )
+                payload = self._mutate(
+                    s,
+                    lambda d: update_part(d, part.id, None, _label_arg(args), _quantity_arg(args, None)),
+                    call_id,
+                    _bool_arg(args, "dry_run"),
+                    part.id,
+                )
+                return self._design_view(payload, part.id)
             if getattr(part.params, "style", None) == "partition-slotted":
                 if set(args) - {"part", "label", "dry_run"}:
                     owner = next((g.id for g in cur.groups if any(m.ref == part.id for m in g.members)), None)

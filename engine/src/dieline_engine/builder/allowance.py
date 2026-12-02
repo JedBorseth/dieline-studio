@@ -89,11 +89,15 @@ def _fold_term(mode: str, fold: str, angle: float, board: Any, end: str) -> Term
     if mode == "inside":
         if fold == "crease":
             return Term("fold_il", board.il * k, end, f"inside size: + IL {fmt_in(board.il)}{scaled}")
-        return Term("reverse_og", -board.og * k, end, f"inside size at a reverse crease: - OG {fmt_in(board.og)}{scaled}")
+        return Term(
+            "reverse_og", -board.og * k, end, f"inside size at a reverse crease: - OG {fmt_in(board.og)}{scaled}"
+        )
     if mode == "outside":
         if fold == "crease":
             return Term("fold_og", -board.og * k, end, f"outside size: - OG {fmt_in(board.og)}{scaled}")
-        return Term("reverse_il", board.il * k, end, f"outside size at a reverse crease: + IL {fmt_in(board.il)}{scaled}")
+        return Term(
+            "reverse_il", board.il * k, end, f"outside size at a reverse crease: + IL {fmt_in(board.il)}{scaled}"
+        )
     return None
 
 

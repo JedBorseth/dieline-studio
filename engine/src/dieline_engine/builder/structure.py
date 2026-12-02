@@ -18,7 +18,7 @@ import re
 from typing import Any
 
 from ..expressions import Env, ExpressionError, env_for, evaluate, evaluate_all
-from .kinds import COMMON, get_kind
+from .kinds import get_kind
 from .model import (
     EDGE_ENDS,
     FOLDS,
@@ -145,7 +145,7 @@ def parse(raw: Any, board: Any, part_units: str = "in") -> Structure:
     base_env = env_for(units, board)
     dims_raw = raw.get("dims") or {}
     if not isinstance(dims_raw, dict):
-        raise BuilderRefused("dims must be an object like {\"L\": 12, \"W\": 8, \"D\": 3}")
+        raise BuilderRefused('dims must be an object like {"L": 12, "W": 8, "D": 3}')
     _keys(dims_raw, DIM_NAMES, "dims")
     pc0 = ParseContext(units, base_env, resolved)
     dims = {}
@@ -348,8 +348,8 @@ def _span(v: Any, name: str, edge_kind: str, pc: ParseContext) -> Span:
             pc.length(v["length"], f"{name}.span.length"),
         )
     raise BuilderRefused(
-        f"{name}.span must be 'full', {{\"centred\": length}} or {{\"from\": end, \"offset\": length, "
-        f"\"length\": length}}, got {v!r}"
+        f'{name}.span must be \'full\', {{"centred": length}} or {{"from": end, "offset": length, '
+        f'"length": length}}, got {v!r}'
     )
 
 
@@ -377,7 +377,7 @@ def _profile(v: Any, name: str, pc: ParseContext) -> Profile:
     if isinstance(v, dict) and len(v) > MAX_PROFILE_PARAMS:
         raise BuilderRefused(f"{name}.profile has more than {MAX_PROFILE_PARAMS} parameters")
     raise BuilderRefused(
-        f"{name}.profile must be 'square', {{\"tapered\": degrees}} (or [left, right]) or {{\"rounded\": radius}}"
+        f'{name}.profile must be \'square\', {{"tapered": degrees}} (or [left, right]) or {{"rounded": radius}}'
     )
 
 
@@ -436,7 +436,9 @@ def default_sequence(nodes: dict[str, Node]) -> list[str]:
         while cur.parent is not None:
             d, cur = d + 1, nodes[cur.parent]
         depth[n.name] = d
-    return [n.name for n in sorted((n for n in nodes.values() if not n.is_root), key=lambda n: (depth[n.name], n.order))]
+    return [
+        n.name for n in sorted((n for n in nodes.values() if not n.is_root), key=lambda n: (depth[n.name], n.order))
+    ]
 
 
 def _sequence(v: Any, nodes: dict[str, Node]) -> tuple[list[str], bool]:

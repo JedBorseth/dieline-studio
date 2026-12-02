@@ -7,6 +7,8 @@ with the container's **assembled inside**:
 - a standard box: inside is its L x W x D; outside is inside + 2 x CAL
 - a partition set: its pieces' lengths and its height
 - a stack: its widest tier, and the tiers' heights plus the layer pads
+- a builder part: the inside and the outside its fold model measures (a pad
+  holds nothing; its outside is its size and one caliper)
 
 Across the two plan axes (longer matched with longer): under 1/16" of
 clearance warns that it's tight, over 1/2" that it's loose, and a negative
@@ -58,6 +60,16 @@ def _is_partition(params: Any) -> bool:
     return getattr(params, "style", None) == "partition-slotted"
 
 
+def _is_builder(params: Any) -> bool:
+    return getattr(params, "style", None) == "builder"
+
+
+def _builder_meta(params: Any) -> dict[str, Any]:
+    from .builder import built  # noqa: PLC0415
+
+    return built(params)[0].meta
+
+
 def set_spec(state: Any, g: Any):
     """The spec every piece of a set shares, or None when its pieces disagree (or are gone)."""
     specs = []
@@ -76,6 +88,18 @@ def inside(state: Any, ref: str) -> Envelope | str:
     if p is not None:
         if _is_partition(p.params):
             return "a partition piece holds nothing"
+        if _is_builder(p.params):
+            cav = _builder_meta(p.params).get("inside_in")
+            if not cav:
+                return f"{p.label} is a builder part with no closed inside (walls on all four sides of its base)"
+            a, b = sorted((cav["length"], cav["width"]), reverse=True)
+            return Envelope(
+                a,
+                b,
+                cav["depth"],
+                f"{p.label} inside {fmt_in(cav['length'])} x {fmt_in(cav['width'])} x {fmt_in(cav['depth'])} in "
+                "(measured by the fold model)",
+            )
         dims = p.params.dims_in()
         a, b = sorted((dims.length, dims.width), reverse=True)
         return Envelope(
@@ -94,6 +118,11 @@ def outside(state: Any, ref: str, _visiting: frozenset[str] = frozenset()) -> En
         if _is_partition(p.params):
             owner = next((g.id for g in state.groups if any(m.ref == p.id for m in g.members)), None)
             return f"{p.label} is one piece of a set; link the whole set{f' ({owner})' if owner else ''}"
+        if _is_builder(p.params):
+            env = _builder_meta(p.params)["outside_in"]
+            x, y, z = env["x"], env["y"], env["z"]
+            a, b = sorted((x, y), reverse=True)
+            return Envelope(a, b, z, f"{p.label} outside {fmt_in(x)} x {fmt_in(y)} x {fmt_in(z)} in (folded)")
         dims = p.params.dims_in()
         cal = get_board(p.params.board).cal
         a, b = sorted((dims.length + 2 * cal, dims.width + 2 * cal), reverse=True)

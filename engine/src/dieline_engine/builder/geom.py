@@ -231,7 +231,7 @@ def pieces(paths: dict[str, list[Seg]]) -> list[Piece]:
     split: list[tuple[str, Seg]] = []
     for name, s in lines:
         cuts = {0.0, s.length()}
-        for other, o in lines:
+        for _other, o in lines:
             if o is s or not _collinear(s, o):
                 continue
             for p in (o.a, o.b):

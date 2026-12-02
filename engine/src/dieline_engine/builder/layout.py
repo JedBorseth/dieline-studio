@@ -163,8 +163,10 @@ def _place_child(n: Node, parent: Placed, insets: list[float], mitres: list[bool
             f"{length:.4g} in score to score (the span runs {s0:.4g} to {s1:.4g} in from its "
             f"{EDGE_ENDS[ends][0]} end)"
         )
-    if parent.node.profile.kind == "rounded" and n.edge in ("free", "left", "right") and (
-        (n.edge == "free" and (s0 < 1e-6 or s1 > length - 1e-6)) or (n.edge != "free" and s1 > length - 1e-6)
+    if (
+        parent.node.profile.kind == "rounded"
+        and n.edge in ("free", "left", "right")
+        and ((n.edge == "free" and (s0 < 1e-6 or s1 > length - 1e-6)) or (n.edge != "free" and s1 > length - 1e-6))
     ):
         raise BuilderRefused(
             f"{n.name} would run into {parent.node.name}'s rounded corner, where its hinge would meet the curve "
@@ -197,7 +199,9 @@ def place(st: Structure, insets: dict[str, list[float]] | None = None, mitres: d
     while todo:
         ready = [n for n in todo if n.parent in out]
         for n in ready:
-            out[n.name] = _place_child(n, out[n.parent], insets.get(n.name, [0.0, 0.0]), mitres.get(n.name, [False, False]))  # type: ignore[index]
+            out[n.name] = _place_child(
+                n, out[n.parent], insets.get(n.name, [0.0, 0.0]), mitres.get(n.name, [False, False])
+            )  # type: ignore[index]
         todo = [n for n in todo if n.name not in out]
     return out
 

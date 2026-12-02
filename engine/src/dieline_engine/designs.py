@@ -351,6 +351,8 @@ def agent_view(design: dict) -> dict:
         "overall": design["overall"],
         "checks": design["checks"],
     }
+    if design.get("read_back"):
+        out["read_back"] = design["read_back"]
     if design.get("features"):
         # Compact: what the read-back needs, no coordinates.
         out["features"] = [

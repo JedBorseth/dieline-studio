@@ -355,7 +355,9 @@ def checks(part: BuiltPart) -> list[CheckResult]:
         )
     b = part.board
     if b.source == "artioscad":
-        out.append(CheckResult("board", "pass", f"{b.id} values from ArtiosCAD (CAL {fmt_in(b.cal)}, IL {fmt_in(b.il)})"))
+        out.append(
+            CheckResult("board", "pass", f"{b.id} values from ArtiosCAD (CAL {fmt_in(b.cal)}, IL {fmt_in(b.il)})")
+        )
     else:
         word = "inferred from real R&L designs" if b.source == "derived" else "nominal"
         out.append(
@@ -422,7 +424,8 @@ def read_back(part: BuiltPart) -> str:
     )
     corners = [c for c in part.flat.corners if c.type != "none" or c.given]
     cs = (
-        "; corners: " + ", ".join(f"{c.a}/{c.b} {c.type}" + (f" {fmt_in(c.width)}" if c.type == "slot" else "") for c in corners)
+        "; corners: "
+        + ", ".join(f"{c.a}/{c.b} {c.type}" + (f" {fmt_in(c.width)}" if c.type == "slot" else "") for c in corners)
         if corners
         else ""
     )
