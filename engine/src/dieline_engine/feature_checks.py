@@ -40,7 +40,11 @@ def _name(b: Built, c: Placed) -> str:
 
 
 def _side_name(f: Face, side: str) -> str:
-    ln = f.lines[side]
+    from .faces import side_line  # noqa: PLC0415
+
+    ln = side_line(f, side)
+    if ln is None:
+        return f"{f.id}'s {side} edge"
     for name, other in f.lines.items():
         if name not in ("top", "bottom", "left", "right") and other.start == ln.start and other.end == ln.end:
             return f"{f.id}'s {name.replace('_', ' ')}"
@@ -359,12 +363,21 @@ def check_features(d: Dieline) -> list[CheckResult]:
                     b,
                     region,
                 )
-        if {"P1", "P4"} <= set(c.faces) and "glue_lug" not in c.faces:  # a body wrap, either way round
+        last_panel = "P4" if "P4" in fm.faces else "P2"
+        if "glue_lug" in fm.faces and {"P1", last_panel} <= set(c.faces) and "glue_lug" not in c.faces:
             add(
                 f"feature_{b.id}_joint",
                 "warn",
                 f"{b.name} stops at the glue joint; the lug will block the tear "
                 "there (glue_joint: cross carries it over the lug)",
+                b,
+                region,
+            )
+        elif "glue_lug" not in fm.faces and {"P1", "P4"} <= set(c.faces):
+            add(
+                f"feature_{b.id}_joint",
+                "warn",
+                f"{b.name} crosses the taped P1/P4 butt joint; manufacturer's tape will bridge the strip there",
                 b,
                 region,
             )

@@ -108,13 +108,22 @@ class DesignState:
 # ------------------------------------------------------------------ changes (pure)
 
 
-def new_design(params: BoxParams, label: str | None = None, quantity: int = 1) -> DesignState:
+def _default_quantity(params: BoxParams) -> int:
+    from .styles import STYLES  # noqa: PLC0415
+
+    st = STYLES.get(getattr(params, "style", ""))
+    return st.default_quantity if st is not None else 1
+
+
+def new_design(params: BoxParams, label: str | None = None, quantity: int | None = None) -> DesignState:
     _check_label(label)
-    return DesignState(uuid.uuid4().hex[:12], 1, (Part("p1", label or _label(params), params, quantity),), next_part=2)
+    qty = _default_quantity(params) if quantity is None else quantity
+    return DesignState(uuid.uuid4().hex[:12], 1, (Part("p1", label or _label(params), params, qty),), next_part=2)
 
 
-def add_part(d: DesignState, params: BoxParams, label: str | None = None, quantity: int = 1) -> DesignState:
+def add_part(d: DesignState, params: BoxParams, label: str | None = None, quantity: int | None = None) -> DesignState:
     _check_label(label, d)
+    qty = _default_quantity(params) if quantity is None else quantity
     pid = f"p{d.next_part}"
     taken = {p.label for p in d.parts}
     name = label or _label(params)
@@ -122,7 +131,7 @@ def add_part(d: DesignState, params: BoxParams, label: str | None = None, quanti
         n = 2
         while name in taken:
             name, n = f"{_label(params)} {n}", n + 1
-    return replace(d, parts=(*d.parts, Part(pid, name, params, quantity)), next_part=d.next_part + 1)
+    return replace(d, parts=(*d.parts, Part(pid, name, params, qty)), next_part=d.next_part + 1)
 
 
 def design_from_parts(parts: list[dict[str, Any]], groups: Any = (), links: Any = ()) -> DesignState:

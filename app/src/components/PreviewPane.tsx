@@ -1314,14 +1314,26 @@ function Summary({ design }: { design: Design }) {
   if (isPartitionSummary(design.summary as unknown)) return <PartitionSummaryRows design={design} />;
   if (isBuilderSummary(design.summary as unknown)) return <BuilderSummaryRows design={design} />;
   const s = design.summary;
-  if (!s.panels_in) return null;
+  if (!s.panels_in && !s.center_panel_in) return null;
   const rows: [string, string][] = [
     ["Inside", `${fmtIn(s.inside_in.length)} × ${fmtIn(s.inside_in.width)} × ${fmtIn(s.inside_in.depth)}`],
     ["Board", `${s.board} · CAL ${fmtIn(s.cal_in)} · IL ${fmtIn(s.il_in)}${BOARD_SOURCE_LABEL[s.board_source] ?? ""}`],
-    ["Panels", s.panels_in.map(fmtIn).join(" · ")],
-    ["Glue lug", fmtIn(s.glue_lug_in)],
-    ["Body", fmtIn(s.body_height_in)],
   ];
+  if (s.panels_in) {
+    rows.push(["Panels", s.panels_in.map(fmtIn).join(" · ")]);
+    if (s.glue_lug_in !== undefined) {
+      rows.push(s.glue_lug_in > 0 ? ["Glue lug", fmtIn(s.glue_lug_in)] : ["Joint", "Taped (no glue lug)"]);
+    }
+    if (s.body_height_in !== undefined) rows.push(["Body", fmtIn(s.body_height_in)]);
+    if (s.pieces_per_box && s.pieces_per_box > 1) rows.push(["Pieces", `${s.pieces_per_box} identical halves per box`]);
+  } else if (s.center_panel_in) {
+    const isLid = s.style === "tel-lid-side-sl";
+    rows.push([
+      isLid ? "Top panel" : "Base panel",
+      `${fmtIn(s.center_panel_in.length)} × ${fmtIn(s.center_panel_in.width)}`,
+    ]);
+    if (s.wall_depth_in !== undefined) rows.push(["Wall depth", fmtIn(s.wall_depth_in)]);
+  }
   // An HSC tray's one flap row is the bottom of the folded box (the drawing has it at the top).
   const tray = s.options?.use === "tray";
   if (s.options?.use !== undefined) rows.push(["Use", tray ? "Tray (flaps down)" : "Lid (flaps up)"]);
@@ -1334,6 +1346,11 @@ function Summary({ design }: { design: Design }) {
       "Rule",
       `cut ${s.rule_length_in.cut.toFixed(1)} in · crease ${s.rule_length_in.crease.toFixed(1)} in`,
     ]);
+  const footnote = s.panels_in
+    ? s.panels_in.length === 2
+      ? "Panels listed 1 → 2 (half-blank, 2 per box); inches."
+      : "Panels listed 1 → 4 (panel 1 at the free edge); inches."
+    : "Side-slotted telescope blank (centre panel, 4 walls, 4 corner flaps); inches.";
   return (
     <Collapsible className="shrink-0 border-t">
       <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 px-3 text-left text-xs outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
@@ -1354,9 +1371,7 @@ function Summary({ design }: { design: Design }) {
               </div>
             ))}
           </dl>
-          <p className="px-3 pb-3 text-[11px] text-muted-foreground">
-            Panels listed 1 → 4 (panel 1 at the free edge); inches.
-          </p>
+          <p className="px-3 pb-3 text-[11px] text-muted-foreground">{footnote}</p>
         </div>
       </CollapsiblePanel>
     </Collapsible>

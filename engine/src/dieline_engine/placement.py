@@ -381,7 +381,12 @@ def _mirror_axis(f_from: Face, f_to: Face, spec: Any) -> Any:
         neg = -d if isinstance(d, (int, float)) else f"-({d})"
         return {**spec, "from": name, "distance": neg}
     side = next(
-        (s for s in ("left", "right") if f_from.lines[s].start == ln.start and f_from.lines[s].end == ln.end), None
+        (
+            s
+            for s in ("left", "right")
+            if s in f_from.lines and f_from.lines[s].start == ln.start and f_from.lines[s].end == ln.end
+        ),
+        None,
     )
     if side is None:
         raise PlacementError(f"{name} on {f_from.id} has no mirror image on {f_to.id}; give mirror: none")

@@ -23,6 +23,14 @@ test("formatToolLabel summarizes completed tool inputs and results", () => {
     "create_box · reg-glio-nx · 14 1/8 × 8 × 6 in · 32 C KR",
   );
   assert.equal(
+    formatToolLabel(
+      "create_telescope",
+      { length: 14, width: 8, depth: 6, lid_depth: 3, units: "in", board: "32 B KR" },
+      undefined,
+    ),
+    "create_telescope · side-slotted · 14 × 8 × 6 in · lid 3 · 32 B KR",
+  );
+  assert.equal(
     formatToolLabel("view_design", { path: "C:\\Users\\Example\\JOB-0123.dxf", region: [0, 0, 4, 8] }, undefined),
     "view_design · JOB-0123.dxf · zoom 0, 0, 4, 8",
   );

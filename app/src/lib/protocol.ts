@@ -281,13 +281,16 @@ export interface DesignSummary {
   options: Record<string, OptionValue>;
   calibrated: boolean;
   lug_extension_in?: number;
-  panels_in: number[];
-  glue_lug_in: number;
-  body_height_in: number;
+  panels_in?: number[];
+  glue_lug_in?: number;
+  body_height_in?: number;
   top_depth_in?: number;
   bottom_depth_in?: number;
-  bottom_flaps_in: number[] | null;
-  top_flaps_in: number[] | null;
+  bottom_flaps_in?: number[] | null;
+  top_flaps_in?: number[] | null;
+  center_panel_in?: { length: number; width: number };
+  wall_depth_in?: number;
+  pieces_per_box?: number;
   slot_in: number;
   blank_in: { width: number; height: number };
   rounded_in?: Record<string, number>;
@@ -348,6 +351,7 @@ export interface StyleInfo {
   standard: string;
   description: string;
   calibrated: boolean;
+  default_quantity?: number;
   options: StyleOptionInfo[];
 }
 

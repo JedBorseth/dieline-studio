@@ -39,6 +39,8 @@
 
 **Progress (2026-12-01):** a 3D fold preview: the preview's 3D view folds the part on screen from its face map (three.js, lazy-loaded), with a fold slider in folding order, board thickness, kraft outside and light inside, holes cut through, partitions' assembled sets, and the folded inside size the fold model measures. The agent can look at the same with `view_design(view: "folded")`. Hinges now carry a fold sign and target angle for the panel builder to fill. Visualisation only; the builder's fold model owns collision checks.
 
+**Progress (2026-12-01):** added the remaining slotted-family R&L ServerLib standards (`Reg_Taped`, `RSC-GS-NX`, `Reg_Gli_Ext_2pc` as a quantity-2 half-blank, `Tel_Body_Side_Sl` and `Tel_Lid_Side_SL`) with face maps, checks and catalog/form support, plus the `create_telescope` pair convenience (sizing lid inside = body outside + clearance in a `telescoping` group with a fit link and fit check). All remain flagged "not calibrated" until confirmed by ArtiosCAD rebuilds.
+
 **Progress (2026-12-02):** design-system phase 5 steps 1 and 2 are built: the panel builder core (structure parsing and refusals, a kind registry, the allowance policy with its independent fold-model check, corners, the hinge tree, layer stacks and the assembly sweep), pads and layer pads, and wraps, with `build_part` and presets. The `5pw` preset reproduces the shop's 5PW formulas; where they differ from the generic wrap rules is recorded in DESIGN-SYSTEM.md, "Builder as built". Trays (rollovers, dust flaps, lock tabs) are next.
 
 ## Open questions

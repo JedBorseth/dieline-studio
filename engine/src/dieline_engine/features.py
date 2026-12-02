@@ -969,10 +969,11 @@ def route(ctx: Ctx, spec: dict[str, Any], what: str, offset: float = 0.0, glue_j
         raise FeatureError(f"{what}: {exc}") from None
     f0 = fm.faces[faces[0]]  # the requested first face defines the reference, even when a lug is prepended
     if glue_joint == "cross" and "glue_lug" not in faces and "glue_lug" in fm.faces:
-        # A P1-to-P4 wrap carries on over the lug, beyond P4, whichever way the route runs.
-        if faces[0] == "P1" and faces[-1] == "P4":
+        # A P1-to-last-panel wrap carries on over the lug, whichever way the route runs.
+        last_panel = "P4" if "P4" in fm.faces else "P2"
+        if faces[0] == "P1" and faces[-1] == last_panel:
             faces = faces + ["glue_lug"]
-        elif faces[0] == "P4" and faces[-1] == "P1":
+        elif faces[0] == last_panel and faces[-1] == "P1":
             faces = ["glue_lug"] + faces
     axis = "y" if spec["direction"] == "horizontal" else "x"
     c, s, name = pl._ref(f0, spec["at"]["from"], axis, "assembled", what)
@@ -1315,16 +1316,17 @@ def _draft_notch(b: Built, ctx: Ctx) -> None:
 
 
 def _edge_side(f: Face, name: str, what: str) -> str:
-    if name in ("top", "bottom", "left", "right"):
+    from .faces import side_line  # noqa: PLC0415
+
+    if name in ("top", "bottom", "left", "right") and name in f.lines:
         return name
     ln = f.lines.get(name)
     if ln is None:
-        raise FeatureError(
-            f"{what}: {f.id} has no edge {name!r}; edges: top, bottom, left, right, "
-            + ", ".join(n for n in f.lines if n not in ("top", "bottom", "left", "right", "centre_x", "centre_y"))
-        )
+        listed = ", ".join(n for n in f.lines if n not in ("centre_x", "centre_y"))
+        raise FeatureError(f"{what}: {f.id} has no edge {name!r}; edges: {listed}")
     for side in ("top", "bottom", "left", "right"):
-        if f.lines[side].start == ln.start and f.lines[side].end == ln.end:
+        sl = side_line(f, side)
+        if sl is not None and sl.start == ln.start and sl.end == ln.end:
             return side
     raise FeatureError(f"{what}: {name} isn't one of {f.id}'s sides")
 

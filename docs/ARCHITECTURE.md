@@ -79,7 +79,7 @@ One-off parts described as panels and how they join (`builder/`, phase 5 of [DES
 
 ## Styles, boards and units
 
-The styles replicate R&L's ArtiosCAD ServerLib standards and are named after them: `reg-glio-nx` (RSC family, with flap-style, joint and panel-order options), `reg-gli-ext` (extended glue lug), `hsc-gl` and `tube-glued` (`styles/slotted.py`). Their formulas are the standards' own variable formulas. They compute in **inches**, and inch designs are written to CF2 as `UI`. Boards are ArtiosCAD board codes (`32 B KR`, …) carrying CAL, IL, OG and CRRV (`boards.py`). Dimensions accept fractions (`"14 1/8"`), and the UI shows inches as fractions.
+The styles replicate R&L's ArtiosCAD ServerLib standards and are named after them: `reg-glio-nx` (RSC family, with flap-style, joint and panel-order options), `rsc-gs-nx` (older glued/stitched regular-flap-only RSC, no 1/16 rounding), `reg-gli-ext` (extended glue lug), `reg-taped` (taped butt joint, no glue lug), `reg-gli-ext-2pc` (two-piece RSC half-blank with extended glue lug, default quantity 2), `hsc-gl` and `tube-glued` (`styles/slotted.py`), plus `tel-body-side-sl` and `tel-lid-side-sl` (`styles/telescope.py`, side-slotted telescoping tray and lid). `telescope.py` and `telescope_tools.py` provide the `create_telescope` convenience to build a matched body + lid pair (lid inside = body outside + clearance) in a `telescoping` group with a fit link. Their formulas are the standards' own variable formulas. They compute in **inches**, and inch designs are written to CF2 as `UI`. Boards are ArtiosCAD board codes (`32 B KR`, …) carrying CAL, IL, OG and CRRV (`boards.py`). Dimensions accept fractions (`"14 1/8"`), and the UI shows inches as fractions.
 
 Exports:
 
@@ -143,6 +143,7 @@ The model's tools:
 |---|---|
 | `list_options` | Styles (with options) and boards |
 | `create_box(style, L, W, D, units, board, options, action?, label?, quantity?, features?, dry_run?)` | Generate, check and show in the preview. `action: add` adds another part instead of replacing the design. The result includes a picture of the part, so every design is looked at. |
+| `create_telescope(L, W, D, units, board, lid_depth?, lid_board?, clearance?, variant?, flute?, action?, label?, dry_run?)` | Build a matched telescoping body + lid pair (side-slotted `Tel_Body_Side_Sl`/`Tel_Lid_Side_SL` or `hsc-gl` tray/lid) sized from `inside lid = outside body + clearance`, in a `telescoping` group with a fit link (lid → body), fit checks and a stacked picture of both blanks. |
 | `update_part(part?, ..., features?)` / `remove_part(part)` | Change or remove one part; omitted fields keep their values. A resize re-resolves every feature (one that no longer fits goes stale) and can carry feature changes. A partition piece can only be relabelled; `remove_part` with a set or stack id removes the group (a set takes its pieces). |
 | `set_features(part?, items?, remove?, dry_run?)` | Features by batch upsert: an item without an id is new, one with an id changes that feature (fields left out keep their values), `remove` deletes. A feature the call adds or changes that can't be placed is refused. The result has each feature's faces and plain-words summary, and the picture shows the measured offsets. |
 | `create_partition(input_mode, ..., action?, set_id?, contained_in?, confirm_degenerate?, label?, dry_run?)` | A slotted partition set from `box_cells`, `cell_sizes` or `pieces`: one part per distinct piece in a `partition_set` group, a fit link when `contained_in` names its box, and a read-back of the layout, cells, pieces, flute and "not calibrated". Actions: `add`, `replace_design`, `replace_set` (keeps the group id). `product` mode returns layout candidates as chat cards and draws nothing. |
@@ -189,9 +190,9 @@ Still to check against our ArtiosCAD (see PLAN.md):
 - The CF2 `UM`/`UI` units keyword and the arc direction flag. Cut = 1 and crease = 2 are confirmed by the shop's CF2 import tuning. 3 and 4 are not, so perforations, cut-scores, reverse creases and mixed pointage block CF2 and DXF exports until an import and cut fixture verifies them.
 - Style formulas:
   - They're copied from the standards. Tests check them against real R&L output: 11 REG-GLIO-NX blank sizes, exported creases for two reference blanks, and two REG_GLI_EXT blanks.
-  - A few variables round to 1/16 (their rounding mode is stored after each formula: REG-GLIO-NX CD; REG_GLI_EXT CD and flaps; HSC_GL DP and FL). The direction of modes 2 and 3 is unknown, so the engine computes them exactly and warns when one falls between sixteenths.
+  - A few variables round to 1/16 (their rounding mode is stored after each formula: REG-GLIO-NX CD; REG_GLI_EXT and Reg_Taped CD and flaps; Reg_Gli_Ext_2pc DP; HSC_GL DP and FL). The direction of modes 2 and 3 is unknown, so the engine computes them exactly and warns when one falls between sixteenths.
   - HSC_GL's script ends with a vertical mirror, so ArtiosCAD may draw its flap row at the bottom. No real HSC export has been compared yet.
-  - HSC and tube have no real-blank comparison yet.
+  - HSC, tube, Reg_Taped, Reg_Gli_Ext_2pc, Tel_Body_Side_Sl and Tel_Lid_Side_SL have no real-blank DXF comparison yet.
   - Every design carries a calibration warning until an ArtiosCAD rebuild comparison (milestone 4).
 - Board values:
   - Only 32 B KR is read from ArtiosCAD.

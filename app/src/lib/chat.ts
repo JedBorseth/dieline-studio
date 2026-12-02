@@ -69,6 +69,19 @@ export function formatToolLabel(
       }
       return "create_box";
     }
+    case "create_telescope": {
+      const { length, width, depth, lid_depth, units, board, variant } = args as Record<
+        string,
+        string | number | undefined
+      >;
+      if (length !== undefined && width !== undefined && depth !== undefined) {
+        const dims = `${length} × ${width} × ${depth}${units ? ` ${units}` : ""}`;
+        const lidPart = lid_depth !== undefined ? ` · lid ${lid_depth}` : "";
+        const kind = variant === "hsc" ? "hsc" : "side-slotted";
+        return `create_telescope · ${kind} · ${dims}${lidPart}${board ? ` · ${board}` : ""}`;
+      }
+      return "create_telescope";
+    }
     case "export_files": {
       const paths = (result as { paths?: string[] } | undefined)?.paths;
       return paths?.length ? `export_files → ${paths.join(", ")}` : "export_files";

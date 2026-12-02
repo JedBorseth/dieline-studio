@@ -223,9 +223,16 @@ def _feature_meta(d: Dieline) -> None:
     # Anything that needs a die: holes, hand flaps, notches, perforations, tear strips (an extra score doesn't),
     # and artwork that cuts or perforates.
     arts = d.extras.get("artwork") or []
-    d.meta["die_cut_features"] = sum(1 for b in built if b.status == "ok" and b.kind != "score") + sum(
-        1 for a in arts if a.status == "ok" and any(c.rule in ("cut", "perforation", "partial_cut") for c in a.live())
-    )  # type: ignore[attr-defined]
+    base_die_cut = int(d.meta.get("standard_die_cut_features", 0) or 0)  # type: ignore[call-overload]
+    d.meta["die_cut_features"] = (
+        base_die_cut
+        + sum(1 for b in built if b.status == "ok" and b.kind != "score")
+        + sum(
+            1
+            for a in arts
+            if a.status == "ok" and any(c.rule in ("cut", "perforation", "partial_cut") for c in a.live())
+        )  # type: ignore[attr-defined]
+    )
     d.meta["features"] = [{"id": b.id, "kind": b.kind, "status": b.status} for b in built]
     if arts:
         d.meta["artwork"] = [

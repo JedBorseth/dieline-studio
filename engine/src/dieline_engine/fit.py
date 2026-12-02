@@ -106,6 +106,15 @@ def inside(state: Any, ref: str) -> Envelope | str:
                 f"({note})",
             )
         dims = p.params.dims_in()
+        if p.params.style == "tel-lid-side-sl":
+            b = get_board(p.params.board)
+            # Tel_Lid_Side_SL top is (L+3*CAL) x (W+5*CAL), walls D+2*IL.
+            # Length has no corner flaps on end walls: (L+3*CAL) - CAL = L + 2*CAL.
+            # Width has two corner flaps folded inside wall_front/wall_back:
+            # (W+5*CAL) - CAL (bends) - 2*CAL (two inside corner flaps) = W + 2*CAL.
+            in_l, in_w, in_d = dims.length + 2 * b.cal, dims.width + 2 * b.cal, dims.depth + b.il
+            a, b_ = sorted((in_l, in_w), reverse=True)
+            return Envelope(a, b_, in_d, f"{p.label} inside {fmt_in(in_l)} x {fmt_in(in_w)} x {fmt_in(in_d)} in")
         a, b = sorted((dims.length, dims.width), reverse=True)
         return Envelope(
             a, b, dims.depth, f"{p.label} inside {fmt_in(dims.length)} x {fmt_in(dims.width)} x {fmt_in(dims.depth)} in"
@@ -130,6 +139,15 @@ def outside(state: Any, ref: str, _visiting: frozenset[str] = frozenset()) -> En
             return Envelope(a, b, z, f"{p.label} outside {fmt_in(x)} x {fmt_in(y)} x {fmt_in(z)} in (folded)")
         dims = p.params.dims_in()
         cal = get_board(p.params.board).cal
+        if p.params.style == "tel-body-side-sl":
+            # Tel_Body_Side_Sl base is (L+CAL) x (W+2*CAL) (corner flaps tucked inside the side walls), open top.
+            out_l, out_w, out_d = dims.length + 2 * cal, dims.width + 3 * cal, dims.depth + cal
+            a, b = sorted((out_l, out_w), reverse=True)
+            return Envelope(a, b, out_d, f"{p.label} outside {fmt_in(out_l)} x {fmt_in(out_w)} in")
+        if p.params.style == "hsc-gl" and p.params.options.get("use", "tray") == "tray":
+            out_l, out_w, out_d = dims.length + 2 * cal, dims.width + 2 * cal, dims.depth + cal
+            a, b = sorted((out_l, out_w), reverse=True)
+            return Envelope(a, b, out_d, f"{p.label} outside {fmt_in(out_l)} x {fmt_in(out_w)} in")
         a, b = sorted((dims.length + 2 * cal, dims.width + 2 * cal), reverse=True)
         return Envelope(
             a,
@@ -167,6 +185,21 @@ def outside(state: Any, ref: str, _visiting: frozenset[str] = frozenset()) -> En
         b = max(t.b for t in tiers)  # type: ignore[union-attr]
         return Envelope(a, b, h, f"stack {g.id} ({len(tiers)} tiers, {pads} pads) {fmt_in(h)} in high")
     return f"a {g.kind} group's assembled envelope isn't modelled yet"
+
+
+def _is_telescoping_link(state: Any, lk: Any) -> bool:
+    p = _part(state, lk.container)
+    if p is not None and not _is_partition(p.params) and not _is_builder(p.params):
+        if p.params.style == "tel-lid-side-sl":
+            return True
+        if p.params.style == "hsc-gl" and p.params.options.get("use") == "lid":
+            return True
+    for g in state.groups:
+        if g.kind == "telescoping":
+            refs = {m.ref for m in g.members}
+            if lk.container in refs and lk.contained in refs:
+                return True
+    return False
 
 
 def link_checks(state: Any, lk: Any) -> list[CheckResult]:
@@ -215,6 +248,18 @@ def link_checks(state: Any, lk: Any) -> list[CheckResult]:
                     f"stack_{g.id}",
                     "pass",
                     f"stack {g.id}: tiers and pads {fmt_in(held.height)} in, inside the {fmt_in(box.height)} in depth",
+                )
+            )
+    elif _is_telescoping_link(state, lk):
+        # A telescoping lid slides down over its base: a shallower partial-telescope skirt is normal;
+        # warn only if the lid's inside depth exceeds the base's outside height.
+        if box.height > held.height + EPS:
+            out.append(
+                CheckResult(
+                    f"{cid}_depth",
+                    "warn",
+                    f"fit {lk.id}: lid inside depth {fmt_in(box.height)} in is deeper than the base's "
+                    f"{fmt_in(held.height)} in outside height; the lid skirt will overhang the base bottom",
                 )
             )
     elif held.height > box.height + EPS:
@@ -331,4 +376,28 @@ def design_checks(state: Any) -> list[CheckResult]:
                 "on the telescoping pair, whether features on the lid and base walls line up isn't checked",
             )
         )
+    for p in state.parts:
+        if getattr(p.params, "style", None) == "reg-gli-ext-2pc":
+            if p.quantity == 1:
+                out.append(
+                    CheckResult(
+                        f"part_{p.id}_quantity",
+                        "warn",
+                        f"{p.label} (reg-gli-ext-2pc) has quantity 1, which is only half a box "
+                        "(2 identical half-blanks make one box)",
+                        category="geometry",
+                        part_id=p.id,
+                    )
+                )
+            elif p.quantity % 2 != 0:
+                out.append(
+                    CheckResult(
+                        f"part_{p.id}_quantity",
+                        "warn",
+                        f"{p.label} (reg-gli-ext-2pc) has odd quantity {p.quantity} "
+                        "(2 identical half-blanks make one box)",
+                        category="geometry",
+                        part_id=p.id,
+                    )
+                )
     return out
