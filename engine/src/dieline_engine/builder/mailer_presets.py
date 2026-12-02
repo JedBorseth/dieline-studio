@@ -327,11 +327,7 @@ register(
         rule=lambda v: (
             "Length must be >= Width (the File_Box_1 standard's own check)"
             if v["L"] < v["W"]
-            else (
-                "Depth must be <= Width (the File_Box_1 standard's own check)"
-                if v["D"] > v["W"]
-                else None
-            )
+            else ("Depth must be <= Width (the File_Box_1 standard's own check)" if v["D"] > v["W"] else None)
         ),
         standard="File_Box_1",
         notes=(
@@ -996,7 +992,9 @@ register(
 )
 
 
-def brake_shoe_tuck_formulas(L: float, W: float, D: float, b: Board, sl: float = 1.5, tf: float = 1.25) -> dict[str, float]:
+def brake_shoe_tuck_formulas(
+    L: float, W: float, D: float, b: Board, sl: float = 1.5, tf: float = 1.25
+) -> dict[str, float]:
     """Exact Brake_Shoe_Tuck_Top score-to-score formulas (inches) from the ServerLib script."""
     cal, il = b.cal, b.il
     bf = min(W + 3 * cal, (L + cal) / 2 - 1 / 32)

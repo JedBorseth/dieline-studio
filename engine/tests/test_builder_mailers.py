@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import copy
 import math
 
 import pytest
@@ -12,7 +11,7 @@ from dieline_engine import designs, exports
 from dieline_engine.boards import get_board
 from dieline_engine.builder import BuilderParams, BuilderRefused, built, checks_for, read_back
 from dieline_engine.builder.mailer_presets import brake_shoe_tuck_formulas, meatbox_formulas
-from dieline_engine.geometry import Arc, Line, LineType
+from dieline_engine.geometry import Arc, LineType
 from dieline_engine.topology import validate
 
 
@@ -238,7 +237,13 @@ def test_wing_lock_reproduces_meatbox_sample_dxf_wing_geometry():
             {"to": "wall_right", "edge": "free", "name": "bridge_right", "depth": "2*CAL + IL"},
             {"to": "bridge_right", "edge": "free", "name": "inner_right", "depth": "D"},
             {"to": "bottom", "edge": "back", "name": "wall_back", "depth": "D + CAL"},
-            {"to": "wall_back", "edge": "free", "name": "lid", "span": {"centred": "L + 6*CAL"}, "depth": "W + CAL + IL"},
+            {
+                "to": "wall_back",
+                "edge": "free",
+                "name": "lid",
+                "span": {"centred": "L + 6*CAL"},
+                "depth": "W + CAL + IL",
+            },
             {"to": "lid", "edge": "free", "name": "lid_front", "depth": "D"},
             {
                 "to": "lid_front",
@@ -334,7 +339,9 @@ def test_4cnr_gl_length_check_and_differences_vs_generic_tray():
         "flute": "y",
         "dims": {"L": 12, "W": 8, "D": 3},
         "root": {"name": "base", "w": "L", "h": "W", "dims": "inside"},
-        "attach": [{"to": "base", "edge": e, "name": f"wall_{e}", "depth": "D"} for e in ("front", "back", "left", "right")],
+        "attach": [
+            {"to": "base", "edge": e, "name": f"wall_{e}", "depth": "D"} for e in ("front", "back", "left", "right")
+        ],
     }
     _, gen = built(part(gen_tray, board="32 C KR"))
     # Generic tray: base is (L + 2*IL) x (W + 2*IL); 4CNR-GL: (L + CAL) x (W + 2*CAL).
@@ -349,7 +356,9 @@ def test_4cnr_gl_length_check_and_differences_vs_generic_tray():
 # ------------------------------------------------------------------ 2. File_Box_1 preset
 
 
-@pytest.mark.parametrize("board, D, expect_g", [("32 B KR", 10.0, 1.25), ("32 B KR", 12.0, 1.5), ("32 C KR", 10.0, 1.5)])
+@pytest.mark.parametrize(
+    "board, D, expect_g", [("32 B KR", 10.0, 1.25), ("32 B KR", 12.0, 1.5), ("32 C KR", 10.0, 1.5)]
+)
 def test_file_box_1_matches_standard_formulas(board, D, expect_g):
     b = get_board(board)
     L, W = 15.0, 12.0
@@ -539,3 +548,55 @@ def test_presets_export_cf2_and_dxf_and_reopen(tmp_path, pid, pparams):
     record = json.loads(Path(out["job_path"]).read_text())
     reopened = exports.open_job(record)
     assert reopened["mode"] == "regenerate" and reopened["changes"] == []
+
+
+# ------------------------------------------------------------------ agent guidance & dispatch
+
+
+def test_agent_prompt_and_build_part_mailer_dispatch(tmp_path):
+    from dieline_engine import agent as agent_mod
+    from dieline_engine.agent import SYSTEM_PROMPT
+    from dieline_engine.settings import SettingsStore
+
+    for phrase in (
+        "meat box",
+        "brake shoe mailer",
+        "file box",
+        "tuck carton",
+        "4-corner tray",
+        "quadlock",
+        "glue_flap",
+        "wing_lock",
+        "glue seam",
+    ):
+        assert phrase in SYSTEM_PROMPT.lower(), f"missing prompt guidance for {phrase!r}"
+
+    ag = agent_mod.Agent(SettingsStore(tmp_path / "settings.json"), lambda e: None)
+    s = agent_mod.Session("s1", turns=1)
+    t = agent_mod.Turn("s1", 1, [], None)
+    s.active = t
+    ag.sessions["s1"] = s
+
+    out = ag._dispatch(
+        t,
+        "build_part",
+        {"preset": "4cnr_gl", "preset_params": {"L": 20, "W": 10, "D": 2.5}, "label": "tray"},
+        "c1",
+    )
+    assert "seams:" in out["read_back"] and out["_image"][:4] == b"\x89PNG"
+
+    out2 = ag._dispatch(
+        t,
+        "build_part",
+        {"preset": "brake_shoe_wing_locks", "preset_params": {"L": 10, "W": 6, "D": 3}, "label": "mailer"},
+        "c2",
+    )
+    assert "locks: wing_right in side_right/roll_inner_right cavity (pass)" in out2["read_back"]
+
+    with pytest.raises(ValueError, match="refused, nothing changed: preset 'meatbox_wl_df_1sl'.*waiting for"):
+        ag._dispatch(
+            t,
+            "build_part",
+            {"preset": "meatbox_wl_df_1sl", "preset_params": {"L": 12, "W": 8, "D": 2}},
+            "c3",
+        )

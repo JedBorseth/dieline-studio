@@ -447,7 +447,9 @@ def _union(st: Structure, placed: dict[str, Placed], paths: dict[str, list[Seg]]
     for child, segs in creases.items():
         n = placed[child].node
         krule = get_kind(n.kind).hinge_rule(n)
-        rule = krule if krule is not None else (RuleSpec("crease", side="reverse") if n.fold == "reverse_crease" else None)
+        rule = (
+            krule if krule is not None else (RuleSpec("crease", side="reverse") if n.fold == "reverse_crease" else None)
+        )
         ltype = LineType.PERFORATION if (rule is not None and rule.kind == "perforation") else LineType.CREASE
         op = d.add_op(Operation(f"hinge_{child}", "hinge", open_ends="on", ends_on=ends, rule=rule))
         for s in g.merge_lines(segs):

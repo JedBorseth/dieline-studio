@@ -140,9 +140,7 @@ class WingLock(Kind):
         R = w_end
 
         if w_end - s < MIN_EDGE - 1e-9:
-            raise BuilderRefused(
-                f"{node.name}'s setback ({s:.4g} in) leaves no hinge along its {w:.4g} in parent edge"
-            )
+            raise BuilderRefused(f"{node.name}'s setback ({s:.4g} in) leaves no hinge along its {w:.4g} in parent edge")
         if s + r_s >= R - 1e-4:
             raise BuilderRefused(
                 f"{node.name}'s setback ({s:.4g} in) plus small_radius ({r_s:.4g} in) exceeds the wing radius "
@@ -286,8 +284,8 @@ def _finish_cavity(part: Any, node: Node, mates: dict[str, Any]) -> None:
         if off_from_mate < -1.5 * cal:
             reasons.append(f"wing lands outside {mate} rather than inside its cavity")
         if inner is not None:
-            I = model.frames[inner]
-            cavity_gap = abs(v_dot(v_sub(I.o, M.o), M.n))
+            inner_frame = model.frames[inner]
+            cavity_gap = abs(v_dot(v_sub(inner_frame.o, M.o), M.n))
             if cavity_gap < cal - 1e-4:
                 reasons.append(
                     f"cavity between {mate} and {inner} is {fmt_in(round(cavity_gap, 4))} in, "

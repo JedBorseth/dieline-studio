@@ -68,9 +68,7 @@ class GlueFlap(Kind):
         if mate == node.parent:
             raise BuilderRefused(f"{name}.mate can't be its own parent {node.parent}")
         if pc.nodes and mate not in pc.nodes:
-            raise BuilderRefused(
-                f"{name}.mate names {mate!r}, which isn't a panel here; panels: {', '.join(pc.nodes)}"
-            )
+            raise BuilderRefused(f"{name}.mate names {mate!r}, which isn't a panel here; panels: {', '.join(pc.nodes)}")
 
         seam = raw.get("seam", "inside")
         if seam not in SEAMS:
@@ -82,9 +80,7 @@ class GlueFlap(Kind):
 
         diag = raw.get("diagonal_crease", "none")
         if diag not in DIAGONAL_MODES:
-            raise BuilderRefused(
-                f"{name}.diagonal_crease must be 'none', 'crease' or 'cut_crease', got {diag!r}"
-            )
+            raise BuilderRefused(f"{name}.diagonal_crease must be 'none', 'crease' or 'cut_crease', got {diag!r}")
 
         if "taper" in raw and "profile" in raw and raw["profile"] != "square":
             raise BuilderRefused(f"{name}: give taper or profile, not both")
