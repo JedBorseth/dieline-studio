@@ -78,8 +78,9 @@ def inside(state: Any, ref: str) -> Envelope | str:
             return "a partition piece holds nothing"
         dims = p.params.dims_in()
         a, b = sorted((dims.length, dims.width), reverse=True)
-        return Envelope(a, b, dims.depth, f"{p.label} inside {fmt_in(dims.length)} x {fmt_in(dims.width)} x "
-                                          f"{fmt_in(dims.depth)} in")
+        return Envelope(
+            a, b, dims.depth, f"{p.label} inside {fmt_in(dims.length)} x {fmt_in(dims.width)} x {fmt_in(dims.depth)} in"
+        )
     g = _group(state, ref)
     kind = g.kind if g else "group"
     return f"a {kind} group as a container isn't modelled yet; link the box itself"
@@ -96,8 +97,12 @@ def outside(state: Any, ref: str, _visiting: frozenset[str] = frozenset()) -> En
         dims = p.params.dims_in()
         cal = get_board(p.params.board).cal
         a, b = sorted((dims.length + 2 * cal, dims.width + 2 * cal), reverse=True)
-        return Envelope(a, b, dims.depth + 2 * cal, f"{p.label} outside {fmt_in(dims.length + 2 * cal)} x "
-                                                    f"{fmt_in(dims.width + 2 * cal)} in")
+        return Envelope(
+            a,
+            b,
+            dims.depth + 2 * cal,
+            f"{p.label} outside {fmt_in(dims.length + 2 * cal)} x {fmt_in(dims.width + 2 * cal)} in",
+        )
     g = _group(state, ref)
     if g is None:
         return f"{ref} isn't in the design"
@@ -160,16 +165,33 @@ def link_checks(state: Any, lk: Any) -> list[CheckResult]:
     g = _group(state, lk.contained)
     if g is not None and g.kind == "stack":  # the stack's own check reports its height, once
         if held.height > box.height + EPS:
-            out.append(CheckResult(f"stack_{g.id}", "warn", f"stack {g.id}: tiers and pads come to "
-                                                            f"{fmt_in(held.height)} in, over the "
-                                                            f"{fmt_in(box.height)} in inside depth: the lid won't "
-                                                            "close"))
+            out.append(
+                CheckResult(
+                    f"stack_{g.id}",
+                    "warn",
+                    f"stack {g.id}: tiers and pads come to "
+                    f"{fmt_in(held.height)} in, over the "
+                    f"{fmt_in(box.height)} in inside depth: the lid won't "
+                    "close",
+                )
+            )
         else:
-            out.append(CheckResult(f"stack_{g.id}", "pass", f"stack {g.id}: tiers and pads {fmt_in(held.height)} "
-                                                            f"in, inside the {fmt_in(box.height)} in depth"))
+            out.append(
+                CheckResult(
+                    f"stack_{g.id}",
+                    "pass",
+                    f"stack {g.id}: tiers and pads {fmt_in(held.height)} in, inside the {fmt_in(box.height)} in depth",
+                )
+            )
     elif held.height > box.height + EPS:
-        out.append(CheckResult(f"{cid}_depth", "warn", f"fit {lk.id}: {fmt_in(held.height)} in high in a "
-                                                       f"{fmt_in(box.height)} in deep box: the lid won't close"))
+        out.append(
+            CheckResult(
+                f"{cid}_depth",
+                "warn",
+                f"fit {lk.id}: {fmt_in(held.height)} in high in a "
+                f"{fmt_in(box.height)} in deep box: the lid won't close",
+            )
+        )
     return out
 
 
@@ -182,9 +204,14 @@ def design_checks(state: Any) -> list[CheckResult]:
             continue
         spec = set_spec(state, g)
         if spec is None:
-            out.append(CheckResult(f"partition_{g.id}_reciprocity", "fail",
-                                   f"set {g.id}'s pieces don't come from one set any more (a piece was changed or "
-                                   "removed on its own); replace the set or remove it"))
+            out.append(
+                CheckResult(
+                    f"partition_{g.id}_reciprocity",
+                    "fail",
+                    f"set {g.id}'s pieces don't come from one set any more (a piece was changed or "
+                    "removed on its own); replace the set or remove it",
+                )
+            )
             continue
         present: dict[str, int] = {}
         for m in g.members:
@@ -208,18 +235,33 @@ def design_checks(state: Any) -> list[CheckResult]:
             continue
         sets = held.get(p.id, [])
         if not sets:
-            out.append(CheckResult(f"partition_{p.id}_set", "fail",
-                                   f"partition piece {p.id} isn't in a partition set, so its slots aren't checked "
-                                   "against the pieces they cross; recreate the set with create_partition"))
+            out.append(
+                CheckResult(
+                    f"partition_{p.id}_set",
+                    "fail",
+                    f"partition piece {p.id} isn't in a partition set, so its slots aren't checked "
+                    "against the pieces they cross; recreate the set with create_partition",
+                )
+            )
         elif len(sets) > 1:
             where = ", ".join(sorted({g for g, _ in sets}))
-            out.append(CheckResult(f"partition_{p.id}_set", "fail",
-                                   f"partition piece {p.id} is listed {len(sets)} times (in {where}), but it's one "
-                                   "part; replace the set so each piece is listed once"))
+            out.append(
+                CheckResult(
+                    f"partition_{p.id}_set",
+                    "fail",
+                    f"partition piece {p.id} is listed {len(sets)} times (in {where}), but it's one "
+                    "part; replace the set so each piece is listed once",
+                )
+            )
         elif sets[0][1] != p.quantity:
-            out.append(CheckResult(f"partition_{p.id}_quantity", "fail",
-                                   f"set {sets[0][0]} holds {sets[0][1]} of {p.id} but the part makes {p.quantity}; "
-                                   "replace the set or set the part's quantity back"))
+            out.append(
+                CheckResult(
+                    f"partition_{p.id}_quantity",
+                    "fail",
+                    f"set {sets[0][0]} holds {sets[0][1]} of {p.id} but the part makes {p.quantity}; "
+                    "replace the set or set the part's quantity back",
+                )
+            )
     known = state.ids()
     per_container: dict[str, list[str]] = defaultdict(list)
     for lk in state.links:
@@ -230,14 +272,29 @@ def design_checks(state: Any) -> list[CheckResult]:
     for container, held in per_container.items():
         sets = [r for r in held if getattr(_group(state, r), "kind", None) == "partition_set"]
         if len(sets) > 1:
-            out.append(CheckResult(f"fit_{container}_stack", "warn",
-                                   f"{len(sets)} partition sets ({', '.join(sets)}) are linked into {container} "
-                                   "without a stack group; make them a stack (with their layer pads) so their "
-                                   "heights are checked together"))
+            out.append(
+                CheckResult(
+                    f"fit_{container}_stack",
+                    "warn",
+                    f"{len(sets)} partition sets ({', '.join(sets)}) are linked into {container} "
+                    "without a stack group; make them a stack (with their layer pads) so their "
+                    "heights are checked together",
+                )
+            )
     if any(lk.container in known and lk.contained in known for lk in state.links):
-        out.append(CheckResult("fit_unchecked", "info", "fit checks compare envelopes only: loading past inside "
-                                                        "joints and flaps isn't checked"))
+        out.append(
+            CheckResult(
+                "fit_unchecked",
+                "info",
+                "fit checks compare envelopes only: loading past inside joints and flaps isn't checked",
+            )
+        )
     if any(g.kind == "telescoping" for g in state.groups):
-        out.append(CheckResult("fit_telescoping_unchecked", "info", "on the telescoping pair, whether features on "
-                                                                    "the lid and base walls line up isn't checked"))
+        out.append(
+            CheckResult(
+                "fit_telescoping_unchecked",
+                "info",
+                "on the telescoping pair, whether features on the lid and base walls line up isn't checked",
+            )
+        )
     return out

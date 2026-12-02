@@ -91,16 +91,29 @@ FIELDS: dict[str, set[str]] = {
     "handhole": {"shape", "width", "height", "diameter", "corner_radius", "flat", "placement"},
     "vent": {"shape", "width", "height", "diameter", "corner_radius", "placement"},
     "window": {"shape", "width", "height", "diameter", "corner_radius", "placement"},
-    "hand_flap": {"profile", "width", "height", "diameter", "corner_radius", "hinge", "double_crease",
-                  "relief_nicks", "taper_deg", "placement"},
+    "hand_flap": {
+        "profile",
+        "width",
+        "height",
+        "diameter",
+        "corner_radius",
+        "hinge",
+        "double_crease",
+        "relief_nicks",
+        "taper_deg",
+        "placement",
+    },
     "score": {"route", "side"},
     "perforation": {"route", "cut", "tie", "phase", "crossing"},
     "tear_strip": {"route", "width", "start", "tab", "tab_length", "rails", "glue_joint"},
     "notch": {"shape", "width", "depth", "corner_radius", "on", "edge", "along", "pattern", "mirror", "pairs"},
 }
 COMMON = {"id", "kind", "label", "bound", "pointage"}
-SHAPES = {"handhole": ("obround", "rect", "d_shape", "circle"), "vent": ("circle", "obround", "rect"),
-          "window": ("rect", "rounded_rect", "circle", "ellipse")}
+SHAPES = {
+    "handhole": ("obround", "rect", "d_shape", "circle"),
+    "vent": ("circle", "obround", "rect"),
+    "window": ("rect", "rounded_rect", "circle", "ellipse"),
+}
 
 
 def normalize(item: Any, fid: str | None = None) -> dict[str, Any]:
@@ -115,8 +128,9 @@ def normalize(item: Any, fid: str | None = None) -> dict[str, Any]:
     allowed = FIELDS[kind] | COMMON
     unknown = sorted(set(item) - allowed)
     if unknown:
-        raise FeatureError(f"{what} has no field(s) {', '.join(unknown)}; a {kind} takes "
-                           f"{', '.join(sorted(FIELDS[kind] | {'label'}))}")
+        raise FeatureError(
+            f"{what} has no field(s) {', '.join(unknown)}; a {kind} takes {', '.join(sorted(FIELDS[kind] | {'label'}))}"
+        )
     out: dict[str, Any] = {"kind": kind}
     if fid or item.get("id"):
         out["id"] = fid or item["id"]
@@ -173,8 +187,9 @@ def normalize(item: Any, fid: str | None = None) -> dict[str, Any]:
         out["double_crease"] = _bool(item, "double_crease", what)
         out["relief_nicks"] = _bool(item, "relief_nicks", what)
         if out["relief_nicks"] and not out["double_crease"]:
-            raise FeatureError(f"{what}: relief nicks run between the two creases of a double crease; "
-                               "set double_crease too")
+            raise FeatureError(
+                f"{what}: relief nicks run between the two creases of a double crease; set double_crease too"
+            )
         if prof == "angled":
             t = item.get("taper_deg", 15)
             if isinstance(t, bool) or not isinstance(t, (int, float)):
@@ -251,31 +266,43 @@ def _route(raw: Any, what: str, kind: str) -> dict[str, Any]:
     allowed = {"faces", "direction", "at", "slots"}
     unknown = sorted(set(raw) - allowed)
     if unknown:
-        raise FeatureError(f"{what}.route has no field(s) {', '.join(unknown)}; it takes "
-                           f"{', '.join(sorted(allowed))}")
+        raise FeatureError(f"{what}.route has no field(s) {', '.join(unknown)}; it takes {', '.join(sorted(allowed))}")
     faces = raw.get("faces")
     if not (isinstance(faces, str) or (isinstance(faces, list) and faces and all(isinstance(x, str) for x in faces))):
-        raise FeatureError(f"{what}.route.faces must be the faces it crosses, in order (e.g. [\"P1\", \"P2\"] or "
-                           "\"body_panels\")")
+        raise FeatureError(
+            f'{what}.route.faces must be the faces it crosses, in order (e.g. ["P1", "P2"] or "body_panels")'
+        )
     direction = raw.get("direction")
     if direction not in ("horizontal", "vertical"):
-        raise FeatureError(f"{what}.route.direction must be horizontal or vertical (in the first face's frame, "
-                           "seen from outside)")
+        raise FeatureError(
+            f"{what}.route.direction must be horizontal or vertical (in the first face's frame, seen from outside)"
+        )
     at = raw.get("at")
-    if not isinstance(at, dict) or set(at) - {"from", "distance"} or not isinstance(at.get("from"), str) \
-            or at.get("distance") is None:
+    if (
+        not isinstance(at, dict)
+        or set(at) - {"from", "distance"}
+        or not isinstance(at.get("from"), str)
+        or at.get("distance") is None
+    ):
         axis = "y" if direction == "horizontal" else "x"
-        raise FeatureError(f"{what}.route.at must be {{from, distance}}: the {axis} reference on the first face "
-                           "and the distance from it")
+        raise FeatureError(
+            f"{what}.route.at must be {{from, distance}}: the {axis} reference on the first face "
+            "and the distance from it"
+        )
     slots = raw.get("slots", "stop")
     if slots not in ("stop", "jump"):
         raise FeatureError(f"{what}.route.slots must be stop or jump")
-    return {"faces": faces, "direction": direction, "at": {"from": at["from"], "distance": at["distance"]},
-            "slots": slots}
+    return {
+        "faces": faces,
+        "direction": direction,
+        "at": {"from": at["from"], "distance": at["distance"]},
+        "slots": slots,
+    }
 
 
-def upsert(existing: list[dict[str, Any]], items: list[Any] | None, remove: list[Any] | None
-           ) -> tuple[list[dict[str, Any]], list[str]]:
+def upsert(
+    existing: list[dict[str, Any]], items: list[Any] | None, remove: list[Any] | None
+) -> tuple[list[dict[str, Any]], list[str]]:
     """Batch upsert by id: an item without an id is new (the engine gives it one), an
     item with an id changes that feature (fields not given keep their values), and
     `remove` lists ids to delete. Returns the new list and the ids added or changed."""
@@ -304,8 +331,9 @@ def upsert(existing: list[dict[str, Any]], items: list[Any] | None, remove: list
             by_id[fid] = new
         else:
             if fid not in by_id:
-                raise FeatureError(f"no feature {fid!r}; features: {', '.join(by_id) or 'none'} "
-                                   "(leave id out to add a new one)")
+                raise FeatureError(
+                    f"no feature {fid!r}; features: {', '.join(by_id) or 'none'} (leave id out to add a new one)"
+                )
             old = by_id[fid]
             if "kind" in item and item["kind"] != old["kind"]:
                 raise FeatureError(f"{fid} is a {old['kind']}; remove it and add a {item['kind']} instead")
@@ -389,23 +417,32 @@ class Built:
     def faces(self) -> list[str]:
         out: list[str] = []
         for c in self.copies:
-            for f in (c.faces or [c.face]):
+            for f in c.faces or [c.face]:
                 if f not in out:
                     out.append(f)
         return out
 
     def to_dict(self, units: str = "in") -> dict[str, Any]:
         out: dict[str, Any] = {
-            "id": self.id, "kind": self.kind, "label": self.label, "status": self.status,
-            "faces": self.faces(), "copies": len(self.copies), "summary": self.words,
+            "id": self.id,
+            "kind": self.kind,
+            "label": self.label,
+            "status": self.status,
+            "faces": self.faces(),
+            "copies": len(self.copies),
+            "summary": self.words,
             "selector": _selector(self.spec),
         }
         if self.reason:
             out["reason"] = self.reason
         boxes = [_bounds(c.outline or c.segs) for c in self.copies if (c.outline or c.segs)]
         if boxes:
-            out["region"] = [round(min(b[0] for b in boxes), 4), round(min(b[1] for b in boxes), 4),
-                             round(max(b[2] for b in boxes), 4), round(max(b[3] for b in boxes), 4)]
+            out["region"] = [
+                round(min(b[0] for b in boxes), 4),
+                round(min(b[1] for b in boxes), 4),
+                round(max(b[2] for b in boxes), 4),
+                round(max(b[3] for b in boxes), 4),
+            ]
             out["copy_regions"] = [[round(v, 4) for v in b] for b in boxes]
         return out
 
@@ -599,14 +636,14 @@ def apply(d: Dieline, features: list[dict[str, Any]], params: Any, board: Any) -
             continue
         b.ops = [op.id for op in b.extra_ops]
         for c in b.copies:
-            for s in (c.outline if b.kind == "notch" else c.segs):
+            for s in c.outline if b.kind == "notch" else c.segs:
                 tags[s] = {"feature_id": b.id, "face_id": c.face}
         stations.update(b.stations)
     # Ghosts: where a stale feature would be, drawn as annotation (never manufactured).
     for b in built:
         if b.status == "stale":
             for c in b.copies:
-                for s in (c.outline or c.segs):
+                for s in c.outline or c.segs:
                     g = _retype(s, LineType.ANNOTATION, None)
                     d.segments.append(g)
                     tags[g] = {"feature_id": b.id, "face_id": c.face, "stale": True}
@@ -634,9 +671,17 @@ def friendly(msg: str, d: Dieline) -> str:
         if "." in op.id:
             fid, _, rest = op.id.partition(".")
             part = rest.split(".")[-1]
-            role = {"cut": "'s cut", "hinge": "'s hinge", "outer": "'s outer crease", "nick": "'s relief nick",
-                    "rail_a": "'s rail", "rail_b": "'s rail", "tab": "'s pull tab", "tab_a": "'s tab cut",
-                    "tab_b": "'s tab cut"}.get(part, "")
+            role = {
+                "cut": "'s cut",
+                "hinge": "'s hinge",
+                "outer": "'s outer crease",
+                "nick": "'s relief nick",
+                "rail_a": "'s rail",
+                "rail_b": "'s rail",
+                "tab": "'s pull tab",
+                "tab_a": "'s tab cut",
+                "tab_b": "'s tab cut",
+            }.get(part, "")
             copy_no = rest.split(".")[0] if rest.split(".")[0].isdigit() else None
             msg = msg.replace(f"{op.kind} {op.id}", f"feature {fid}{f' copy {copy_no}' if copy_no else ''}{role}")
         elif op.kind in ("score", "perf"):
@@ -664,9 +709,14 @@ def _stale_by_role(b: Built, fm: FaceMap) -> None:
             b.status, b.reason = "stale", f"{face} no longer exists on this part; rebind {b.name} to a face that does"
             return
         if f.role != role:
-            b.status, b.reason = "stale", (f"{face} was a{'n' if role[0] in 'aeiou' else ''} {role} panel and is now "
-                                           f"a{'n' if f.role[0] in 'aeiou' else ''} {f.role} panel; place "
-                                           f"{b.name} again (by role, e.g. end_panels, to follow the panel order)")
+            b.status, b.reason = (
+                "stale",
+                (
+                    f"{face} was a{'n' if role[0] in 'aeiou' else ''} {role} panel and is now "
+                    f"a{'n' if f.role[0] in 'aeiou' else ''} {f.role} panel; place "
+                    f"{b.name} again (by role, e.g. end_panels, to follow the panel order)"
+                ),
+            )
             return
 
 
@@ -691,8 +741,9 @@ def _rule(b: Built, kind: str, ctx: Ctx, **kw: Any) -> RuleSpec | None:
     return RuleSpec(kind, float(p) if p is not None else float(ctx.d.meta.get("pointage", 2.0)), **kw)
 
 
-def _place(b: Built, ctx: Ctx, local: list[sh.Prim], extra_local: list[list[sh.Prim]] | None = None
-           ) -> list[tuple[pl.Copy, Face, list[sh.Prim], list[list[sh.Prim]]]]:
+def _place(
+    b: Built, ctx: Ctx, local: list[sh.Prim], extra_local: list[list[sh.Prim]] | None = None
+) -> list[tuple[pl.Copy, Face, list[sh.Prim], list[list[sh.Prim]]]]:
     spec = b.spec["placement"]
     rot = spec["rotation_deg"]
     box = sh.bbox(sh.transform(local, rotation_deg=rot))
@@ -701,8 +752,9 @@ def _place(b: Built, ctx: Ctx, local: list[sh.Prim], extra_local: list[list[sh.P
     for c in copies:
         face = ctx.fm.faces[c.face]
         mine = sh.transform(local, rotation_deg=c.rotation_deg, flip=c.flip, offset=(c.x, c.y))
-        extras = [sh.transform(e, rotation_deg=c.rotation_deg, flip=c.flip, offset=(c.x, c.y))
-                  for e in (extra_local or [])]
+        extras = [
+            sh.transform(e, rotation_deg=c.rotation_deg, flip=c.flip, offset=(c.x, c.y)) for e in (extra_local or [])
+        ]
         out.append((c, face, _flat_prims(face, mine), [_flat_prims(face, e) for e in extras]))
     return out
 
@@ -731,8 +783,10 @@ def _draft_flap(b: Built, ctx: Ctx) -> None:
     spec = b.spec
     rot = spec["placement"]["rotation_deg"]
     if abs(rot % 90) > 1e-9:
-        raise FeatureError(f"{b.name}: a hand flap turns in steps of 90 deg (rotation_deg 0, 90, 180 or 270); its "
-                           "hinge side is named in the face frame")
+        raise FeatureError(
+            f"{b.name}: a hand flap turns in steps of 90 deg (rotation_deg 0, 90, 180 or 270); its "
+            "hinge side is named in the face frame"
+        )
     prof = spec["profile"]
     if prof == "circle":
         w = h = ctx.size(spec["diameter"], f"{b.name} diameter")
@@ -747,8 +801,10 @@ def _draft_flap(b: Built, ctx: Ctx) -> None:
     try:
         fp = sh.flap_profile(prof, along, perp, hinge=hinge, radius=radius, taper_deg=spec.get("taper_deg", 0.0))
     except ValueError as exc:
-        raise FeatureError(f"{b.name}: {exc}. Works: obround and circle on a long side (top or bottom when "
-                           "horizontal), rect and d_shape on any side, angled with a taper under 55 deg") from None
+        raise FeatureError(
+            f"{b.name}: {exc}. Works: obround and circle on a long side (top or bottom when "
+            "horizontal), rect and d_shape on any side, angled with a taper under 55 deg"
+        ) from None
     # The second crease of a double crease: 2 x CAL outside the opening, away from the hole.
     (ax, ay), (bx, by) = fp.hinge
     L = math.dist(fp.hinge[0], fp.hinge[1])
@@ -776,20 +832,45 @@ def _draft_flap(b: Built, ctx: Ctx) -> None:
         ids = {k: f"{b.id}.{i}.{k}" for k in ("cut", "hinge", "outer", "nick")}
         nicks = spec["double_crease"] and spec["relief_nicks"]
         ops = [
-            Operation(ids["cut"], "flap_cut", open_ends="on",
-                      ends_on=(ids["hinge"],) + ((ids["nick"],) if nicks else ()), rule=cut_rule),
-            Operation(ids["hinge"], "flap_hinge", open_ends="on",
-                      ends_on=(ids["cut"],) + ((ids["nick"],) if nicks else ()), rule=crease_rule),
+            Operation(
+                ids["cut"],
+                "flap_cut",
+                open_ends="on",
+                ends_on=(ids["hinge"],) + ((ids["nick"],) if nicks else ()),
+                rule=cut_rule,
+            ),
+            Operation(
+                ids["hinge"],
+                "flap_hinge",
+                open_ends="on",
+                ends_on=(ids["cut"],) + ((ids["nick"],) if nicks else ()),
+                rule=crease_rule,
+            ),
         ]
-        segs = _segs(t(fp.cut), LineType.CUT, ids["cut"]) + _segs(t([sh.Prim(*fp.hinge)]), LineType.CREASE,
-                                                                   ids["hinge"])
+        segs = _segs(t(fp.cut), LineType.CUT, ids["cut"]) + _segs(
+            t([sh.Prim(*fp.hinge)]), LineType.CREASE, ids["hinge"]
+        )
         if spec["double_crease"]:
-            ops.append(Operation(ids["outer"], "flap_crease", open_ends="on" if nicks else "free",
-                                 ends_on=(ids["nick"],) if nicks else (), rule=crease_rule))
+            ops.append(
+                Operation(
+                    ids["outer"],
+                    "flap_crease",
+                    open_ends="on" if nicks else "free",
+                    ends_on=(ids["nick"],) if nicks else (),
+                    rule=crease_rule,
+                )
+            )
             segs += _segs(t(extra[2]), LineType.CREASE, ids["outer"])
             if nicks:
-                ops.append(Operation(ids["nick"], "nick", open_ends="on",
-                                     ends_on=(ids["hinge"], ids["outer"], ids["cut"]), rule=cut_rule))
+                ops.append(
+                    Operation(
+                        ids["nick"],
+                        "nick",
+                        open_ends="on",
+                        ends_on=(ids["hinge"], ids["outer"], ids["cut"]),
+                        rule=cut_rule,
+                    )
+                )
                 segs += _segs(t(extra[3]), LineType.CUT, ids["nick"])
         opening = _segs(t(fp.opening), LineType.CUT, ids["cut"])
         why = _inside_face(face, segs + opening)
@@ -797,11 +878,25 @@ def _draft_flap(b: Built, ctx: Ctx) -> None:
             raise FeatureError(f"{c.label(b.name)} is outside its face: {why}")
         b.extra_ops += ops
         outer_seg = _segs(t(extra[2]), LineType.CREASE, ids["outer"]) if spec["double_crease"] else []
-        b.copies.append(Placed(c.face, c.index, c.of, segs, opening, c.callouts, c.mirrored_from,
-                               extra={"hinge": hinge, "outer": outer_seg}))
+        b.copies.append(
+            Placed(
+                c.face,
+                c.index,
+                c.of,
+                segs,
+                opening,
+                c.callouts,
+                c.mirrored_from,
+                extra={"hinge": hinge, "outer": outer_seg},
+            )
+        )
     if hinge == "bottom":
-        b.notes.append(("info", f"{b.name} hinges at the bottom: fine for access or venting, but a top hinge is "
-                                "usual for carrying"))
+        b.notes.append(
+            (
+                "info",
+                f"{b.name} hinges at the bottom: fine for access or venting, but a top hinge is usual for carrying",
+            )
+        )
     words = f"{fmt_in(w)} x {fmt_in(h)} in {prof} hand flap hinged on its {hinge}"
     if fp.inset:
         words += f" (secant hinge {fmt_in(fp.inset)} in inside the opening, so the flap is that much shorter)"
@@ -895,10 +990,17 @@ def route(ctx: Ctx, spec: dict[str, Any], what: str, offset: float = 0.0, glue_j
         gap = b[0] - a[1]
         hinge = next((h for h in fm.hinges.values() if {h.parent, h.child} == {fa, fb}), None)
         if gap > 0.5:
-            between = [f for f in fm.faces if f not in faces and _clip(fm.faces[f].polygon, p0, u) is not None
-                       and a[1] - 1e-6 <= _clip(fm.faces[f].polygon, p0, u)[0] <= b[0] + 1e-6]  # type: ignore[index]
-            raise FeatureError(f"{what}: {fa} and {fb} aren't joined by a hinge"
-                               + (f" ({', '.join(between)} is between them; list it too)" if between else ""))
+            between = [
+                f
+                for f in fm.faces
+                if f not in faces
+                and _clip(fm.faces[f].polygon, p0, u) is not None
+                and a[1] - 1e-6 <= _clip(fm.faces[f].polygon, p0, u)[0] <= b[0] + 1e-6
+            ]  # type: ignore[index]
+            raise FeatureError(
+                f"{what}: {fa} and {fb} aren't joined by a hinge"
+                + (f" ({', '.join(between)} is between them; list it too)" if between else "")
+            )
         if gap <= 1e-6:
             if hinge is None:
                 raise FeatureError(f"{what}: {fa} and {fb} aren't joined by a hinge")
@@ -908,19 +1010,22 @@ def route(ctx: Ctx, spec: dict[str, Any], what: str, offset: float = 0.0, glue_j
             L = math.dist(ha, hb)
             tt = ((pt[0] - ha[0]) * (hb[0] - ha[0]) + (pt[1] - ha[1]) * (hb[1] - ha[1])) / (L * L)
             if not (1e-6 < tt < 1 - 1e-6):
-                raise FeatureError(f"{what}: the route crosses from {fa} to {fb} at the end of their score, where the "
-                                   "slot is; move it")
+                raise FeatureError(
+                    f"{what}: the route crosses from {fa} to {fb} at the end of their score, where the slot is; move it"
+                )
             crossings.append((a[1] - t_start, hinge.id))
         else:
             if spec.get("slots") != "jump":
-                raise FeatureError(f"{what}: between {fa} and {fb} there's a {gap:.4g} in gap (a slot); say "
-                                   "route.slots: jump to jump it, or end the route on " + fa)
+                raise FeatureError(
+                    f"{what}: between {fa} and {fb} there's a {gap:.4g} in gap (a slot); say "
+                    "route.slots: jump to jump it, or end the route on " + fa
+                )
             pieces.append((at(run_start), at(a[1]), run_start - t_start))
             run_start = b[0]
     pieces.append((at(run_start), at(spans[-1][1]), run_start - t_start))
     total = spans[-1][1] - t_start
     # What each end lands on: the face edge there is a crease (another face's hinge) or a cut.
-    for k, (fid, t) in enumerate(((faces[0], spans[0][0]), (faces[-1], spans[-1][1]))):
+    for k, (_fid, t) in enumerate(((faces[0], spans[0][0]), (faces[-1], spans[-1][1]))):
         ends[k] = _edge_kind(ctx.d, at(t))
     return Route(pieces, faces, crossings, total, (ends[0], ends[1]))
 
@@ -936,10 +1041,17 @@ def _edge_kind(d: Dieline, p: Point) -> str:
     return "board"
 
 
-def _rule_op(b: Built, oid: str, kind: str, ctx: Ctx, rule: RuleSpec | None, extra_ends: tuple[str, ...] = ()
-             ) -> Operation:
-    return Operation(oid, kind, open_ends="on", ends_on=("outline", "hinge", "flap_hinge") + extra_ends,
-                     crosses=("hinge", "score", "perf", "flap_hinge"), rule=rule)
+def _rule_op(
+    b: Built, oid: str, kind: str, ctx: Ctx, rule: RuleSpec | None, extra_ends: tuple[str, ...] = ()
+) -> Operation:
+    return Operation(
+        oid,
+        kind,
+        open_ends="on",
+        ends_on=("outline", "hinge", "flap_hinge") + extra_ends,
+        crosses=("hinge", "score", "perf", "flap_hinge"),
+        rule=rule,
+    )
 
 
 def _draft_rule(b: Built, ctx: Ctx) -> None:
@@ -955,8 +1067,14 @@ def _draft_rule(b: Built, ctx: Ctx) -> None:
         cut = ctx.size(spec["cut"], f"{b.name} cut")
         tie = ctx.size(spec["tie"], f"{b.name} tie")
         phase = ctx.length(spec["phase"], f"{b.name} phase")
-        rule = RuleSpec("perforation", float(spec.get("pointage") or ctx.d.meta.get("pointage", 2.0)),
-                        cut=cut, tie=tie, phase=phase, crossing=spec["crossing"])
+        rule = RuleSpec(
+            "perforation",
+            float(spec.get("pointage") or ctx.d.meta.get("pointage", 2.0)),
+            cut=cut,
+            tie=tie,
+            phase=phase,
+            crossing=spec["crossing"],
+        )
         op = _rule_op(b, b.id, "perf", ctx, rule)
         t = LineType.PERFORATION
     b.extra_ops.append(op)
@@ -965,14 +1083,21 @@ def _draft_rule(b: Built, ctx: Ctx) -> None:
         seg = Line(a, e, t, op.id)
         segs.append(seg)
         b.stations[seg] = st
-    b.copies.append(Placed(r.faces[0], 1, 1, segs, segs, faces=r.faces, crossings=r.crossings,
-                           extra={"route": r}))
+    b.copies.append(Placed(r.faces[0], 1, 1, segs, segs, faces=r.faces, crossings=r.crossings, extra={"route": r}))
     a = spec["route"]["at"]
     side = " (reverse)" if spec.get("side") == "reverse" else ""
-    what = "extra score" + side if b.kind == "score" else (f"perforation {fmt_in(rule.cut)} cut / "  # type: ignore[union-attr]
-                                                            f"{fmt_in(rule.tie)} tie")  # type: ignore[union-attr]
-    b.words = (f"{what}, {spec['route']['direction']}, {a['distance']} from {r.faces[0]}'s {a['from']}, across "
-               f"{', '.join(r.faces)} ({fmt_in(round(r.length * 1024) / 1024)} in long)")
+    what = (
+        "extra score" + side
+        if b.kind == "score"
+        else (
+            f"perforation {fmt_in(rule.cut)} cut / "  # type: ignore[union-attr]
+            f"{fmt_in(rule.tie)} tie"
+        )
+    )  # type: ignore[union-attr]
+    b.words = (
+        f"{what}, {spec['route']['direction']}, {a['distance']} from {r.faces[0]}'s {a['from']}, across "
+        f"{', '.join(r.faces)} ({fmt_in(round(r.length * 1024) / 1024)} in long)"
+    )
 
 
 def _draft_tear(b: Built, ctx: Ctx) -> None:
@@ -989,8 +1114,10 @@ def _draft_tear(b: Built, ctx: Ctx) -> None:
         rails = [_reverse(r) for r in rails]
         centre = _reverse(centre)
     if rails[0].faces != rails[1].faces:
-        raise FeatureError(f"{b.name}: the two rails cross different faces ({', '.join(rails[0].faces)} / "
-                           f"{', '.join(rails[1].faces)}); move the strip so both stay on the same faces")
+        raise FeatureError(
+            f"{b.name}: the two rails cross different faces ({', '.join(rails[0].faces)} / "
+            f"{', '.join(rails[1].faces)}); move the strip so both stay on the same faces"
+        )
     if rails[0].pieces[0][1] == rails[0].pieces[0][0]:
         raise FeatureError(f"{b.name}: the strip has no length")
     perf = spec["rails"] == "perf"
@@ -1017,11 +1144,18 @@ def _draft_tear(b: Built, ctx: Ctx) -> None:
     tab_at = pt(tab_len / 2, 0.0)
     if tab == "edge_tab":
         if centre.ends[0] != "outline":
-            raise FeatureError(f"{b.name}: an edge tab needs the strip to start at a cut edge of the blank; it starts "
-                               "on a score here. Start it at the free edge or use tab angled_tab or thumb_hole")
+            raise FeatureError(
+                f"{b.name}: an edge tab needs the strip to start at a cut edge of the blank; it starts "
+                "on a score here. Start it at the free edge or use tab angled_tab or thumb_hole"
+            )
         for k, (key, o) in enumerate((("tab_a", oa), ("tab_b", ob))):
-            op = Operation(f"{b.id}.{key}", "tab_cut", open_ends="on",
-                           ends_on=("outline", ids["rail_a" if key == "tab_a" else "rail_b"]), rule=tab_rule)
+            op = Operation(
+                f"{b.id}.{key}",
+                "tab_cut",
+                open_ends="on",
+                ends_on=("outline", ids["rail_a" if key == "tab_a" else "rail_b"]),
+                rule=tab_rule,
+            )
             tab_ops.append(op)
             segs.append(Line(pt(lead[k], o), pt(lead[k] + tab_len, o), LineType.CUT, op.id))
             starts[k] = tab_len  # each tab runs tab_len in from its own rail's start
@@ -1030,8 +1164,10 @@ def _draft_tear(b: Built, ctx: Ctx) -> None:
         apex = tab_len - min(w / 2, max(tab_len - 1 / 8, 0.0))
         op = Operation(ids["tab"], "tab_cut", open_ends="on", ends_on=(ids["rail_a"], ids["rail_b"]), rule=tab_rule)
         tab_ops.append(op)
-        segs += [Line(pt(tab_len, oa), pt(apex, 0.0), LineType.CUT, op.id),
-                 Line(pt(apex, 0.0), pt(tab_len, ob), LineType.CUT, op.id)]
+        segs += [
+            Line(pt(tab_len, oa), pt(apex, 0.0), LineType.CUT, op.id),
+            Line(pt(apex, 0.0), pt(tab_len, ob), LineType.CUT, op.id),
+        ]
     else:  # thumb hole: a circle on the strip's start; the rails start where they leave it
         R = w / 2 + 1 / 8
         sc = R + CLEARANCE_IN
@@ -1062,13 +1198,32 @@ def _draft_tear(b: Built, ctx: Ctx) -> None:
             if why:
                 raise FeatureError(f"{b.name}'s pull tab is outside {face.id}: {why}")
     b.extra_ops += tab_ops + ops
-    b.copies.append(Placed(centre.faces[0], 1, 1, segs, segs, faces=centre.faces, crossings=centre.crossings,
-                           extra={"route": centre, "width": w, "tab": tab, "tab_at": tab_at,
-                                  "tab_len": tab_len, "rails": spec["rails"], "glue_joint": spec["glue_joint"]}))
+    b.copies.append(
+        Placed(
+            centre.faces[0],
+            1,
+            1,
+            segs,
+            segs,
+            faces=centre.faces,
+            crossings=centre.crossings,
+            extra={
+                "route": centre,
+                "width": w,
+                "tab": tab,
+                "tab_at": tab_at,
+                "tab_len": tab_len,
+                "rails": spec["rails"],
+                "glue_joint": spec["glue_joint"],
+            },
+        )
+    )
     a = spec["route"]["at"]
-    b.words = (f"{fmt_in(w)} in tear strip ({'perforated' if perf else 'cut-score'} rails, {tab.replace('_', ' ')} "
-               f"at the {spec['start']}), {spec['route']['direction']}, centred {a['distance']} from "
-               f"{centre.faces[0]}'s {a['from']}, across {', '.join(centre.faces)}")
+    b.words = (
+        f"{fmt_in(w)} in tear strip ({'perforated' if perf else 'cut-score'} rails, {tab.replace('_', ' ')} "
+        f"at the {spec['start']}), {spec['route']['direction']}, centred {a['distance']} from "
+        f"{centre.faces[0]}'s {a['from']}, across {', '.join(centre.faces)}"
+    )
 
 
 def _dir(r: Route) -> tuple[float, float]:
@@ -1080,8 +1235,13 @@ def _dir(r: Route) -> tuple[float, float]:
 def _reverse(r: Route) -> Route:
     total = r.length
     pieces = [(e, a, total - (st + math.dist(a, e))) for a, e, st in reversed(r.pieces)]
-    return Route(pieces, list(reversed(r.faces)), [(total - s, h) for s, h in reversed(r.crossings)], total,
-                 (r.ends[1], r.ends[0]))
+    return Route(
+        pieces,
+        list(reversed(r.faces)),
+        [(total - s, h) for s, h in reversed(r.crossings)],
+        total,
+        (r.ends[1], r.ends[0]),
+    )
 
 
 # ------------------------------------------------------------------ notches
@@ -1121,15 +1281,19 @@ def _draft_notch(b: Built, ctx: Ctx) -> None:
         pos, callout = pl._axis_pos(f, along_axis, along, box, offs, ctx.env, ctx.k, "assembled", b.name, True, None)
         for i, o in enumerate(offs):
             centre_along = pos + (o[0] if along_axis == "x" else o[1])
-            b.notch_plan.append((f, edge, centre_along, prof, w, depth, i + 1, n, callout if i == 0 else None,
-                                 src))
-    b.words = (f"{fmt_in(w)} in {spec['shape'].replace('_', ' ')} notch" +
-               (f", {fmt_in(depth)} in deep" if spec["shape"] != "half_circle" else "") +
-               f" in the {spec['edge']} of {', '.join(faces)}" +
-               (f", {n} at {fmt_in(pitch)} in pitch" if n > 1 else "") +
-               ("" if spec["along"] == "centred" else
-                f", {spec['along']['distance']} from {spec['along']['from']} to its "
-                f"{spec['along']['to'].replace('_', ' ')}"))
+            b.notch_plan.append((f, edge, centre_along, prof, w, depth, i + 1, n, callout if i == 0 else None, src))
+    b.words = (
+        f"{fmt_in(w)} in {spec['shape'].replace('_', ' ')} notch"
+        + (f", {fmt_in(depth)} in deep" if spec["shape"] != "half_circle" else "")
+        + f" in the {spec['edge']} of {', '.join(faces)}"
+        + (f", {n} at {fmt_in(pitch)} in pitch" if n > 1 else "")
+        + (
+            ""
+            if spec["along"] == "centred"
+            else f", {spec['along']['distance']} from {spec['along']['from']} to its "
+            f"{spec['along']['to'].replace('_', ' ')}"
+        )
+    )
 
 
 def _edge_side(f: Face, name: str, what: str) -> str:
@@ -1137,9 +1301,10 @@ def _edge_side(f: Face, name: str, what: str) -> str:
         return name
     ln = f.lines.get(name)
     if ln is None:
-        raise FeatureError(f"{what}: {f.id} has no edge {name!r}; edges: top, bottom, left, right, "
-                           + ", ".join(n for n in f.lines if n not in ("top", "bottom", "left", "right",
-                                                                       "centre_x", "centre_y")))
+        raise FeatureError(
+            f"{what}: {f.id} has no edge {name!r}; edges: top, bottom, left, right, "
+            + ", ".join(n for n in f.lines if n not in ("top", "bottom", "left", "right", "centre_x", "centre_y"))
+        )
     for side in ("top", "bottom", "left", "right"):
         if f.lines[side].start == ln.start and f.lines[side].end == ln.end:
             return side
@@ -1176,12 +1341,19 @@ def _apply_notches(d: Dieline, feats: list[Built]) -> None:
                     break
             if hit is None:
                 kinds = {e.kind for e in f.edges if e.side == edge}
-                if "crease" in kinds and not any(e.kind == "cut" and _span_has(e, f, p_face, edge, w) for e in f.edges
-                                                  if e.side == edge):
-                    raise NotchError(b.id, f"{where}: {f.id}'s {edge} is a crease there, not a cut edge; a notch goes on "
-                                       "a straight cut edge")
-                raise NotchError(b.id, f"{where} isn't on one straight cut span of {f.id}'s {edge} (it runs past a corner, "
-                                   "a slot or a curve); move it along the edge or make it narrower")
+                if "crease" in kinds and not any(
+                    e.kind == "cut" and _span_has(e, f, p_face, edge, w) for e in f.edges if e.side == edge
+                ):
+                    raise NotchError(
+                        b.id,
+                        f"{where}: {f.id}'s {edge} is a crease there, not a cut edge; a notch goes on "
+                        "a straight cut edge",
+                    )
+                raise NotchError(
+                    b.id,
+                    f"{where} isn't on one straight cut span of {f.id}'s {edge} (it runs past a corner, "
+                    "a slot or a curve); move it along the edge or make it narrower",
+                )
             s = d.segments[hit]
             L = s.length
             ux, uy = (s.end[0] - s.start[0]) / L, (s.end[1] - s.start[1]) / L
@@ -1192,10 +1364,17 @@ def _apply_notches(d: Dieline, feats: list[Built]) -> None:
             # score meets the edge, the outline itself may run on past them).
             k_ = 0 if edge in ("top", "bottom") else 1
             span = f.width if k_ == 0 else f.height
-            if lo < corner - 1e-9 or hi > L - corner + 1e-9 or c_along - w / 2 < corner - 1e-9 \
-                    or c_along + w / 2 > span - corner + 1e-9:
-                raise NotchError(b.id, f"{where} is within {fmt_in(corner)} in of the end of the straight edge; move it "
-                                   "clear of the corner")
+            if (
+                lo < corner - 1e-9
+                or hi > L - corner + 1e-9
+                or c_along - w / 2 < corner - 1e-9
+                or c_along + w / 2 > span - corner + 1e-9
+            ):
+                raise NotchError(
+                    b.id,
+                    f"{where} is within {fmt_in(corner)} in of the end of the straight edge; move it "
+                    "clear of the corner",
+                )
             inward = f.to_flat((p_face[0] + ln.inward[0], p_face[1] + ln.inward[1]))  # type: ignore[index]
             nx, ny = inward[0] - pc[0], inward[1] - pc[1]
             if depth >= (f.height if edge in ("top", "bottom") else f.width) - 1e-6:
@@ -1206,28 +1385,34 @@ def _apply_notches(d: Dieline, feats: list[Built]) -> None:
     for i, items in plans.items():
         s = d.segments[i]
         items.sort(key=lambda x: x[0])
-        for (alo, ahi, *_), (blo, bhi, _p, bb, info) in zip(items, items[1:]):
+        for (_alo, ahi, *_), (blo, _bhi, _p, bb, _info) in zip(items, items[1:]):
             if blo < ahi + corner - 1e-9:
-                raise NotchError(bb.id, f"{bb.name}: two notches on one edge are closer than {fmt_in(corner)} in; space "
-                                   "them out")
+                raise NotchError(
+                    bb.id, f"{bb.name}: two notches on one edge are closer than {fmt_in(corner)} in; space them out"
+                )
         L = s.length
         ux, uy = (s.end[0] - s.start[0]) / L, (s.end[1] - s.start[1]) / L
         at = lambda t: (s.start[0] + ux * t, s.start[1] + uy * t)  # noqa: E731
         out: list[Segment] = []
         cur = 0.0
-        for lo, hi, prof, bb, (pc, (eu, ev), (nx, ny), idx, of, fid, callout, src) in items:
+        for lo, hi, prof, bb, (pc, (_eu, _ev), (nx, ny), idx, of, fid, callout, src) in items:
             if lo - cur > 1e-9:
                 out.append(Line(at(cur), at(lo), LineType.CUT, "outline"))
+
             # The profile runs from (-w/2, 0) to (w/2, 0) in edge coordinates (x along, y inward);
             # orient it to run with the outline (from lo to hi).
             def f_(p, pc=pc, ux=ux, uy=uy, nx=nx, ny=ny):
                 return (pc[0] + ux * p[0] + nx * p[1], pc[1] + uy * p[0] + ny * p[1])
+
             reflects = (ux * ny - uy * nx) < 0
             mapped = [q.map(f_, reflects) for q in prof]
             # Snap the profile's two ends exactly onto the split points.
             first, last = mapped[0], mapped[-1]
-            mapped[0] = sh.Prim(at(lo), first.end, first.center, first.clockwise) if len(mapped) > 1 else \
-                sh.Prim(at(lo), at(hi), first.center, first.clockwise)
+            mapped[0] = (
+                sh.Prim(at(lo), first.end, first.center, first.clockwise)
+                if len(mapped) > 1
+                else sh.Prim(at(lo), at(hi), first.center, first.clockwise)
+            )
             if len(mapped) > 1:
                 mapped[-1] = sh.Prim(last.start, at(hi), last.center, last.clockwise)
             segs = [m.segment(LineType.CUT, "outline") for m in mapped]

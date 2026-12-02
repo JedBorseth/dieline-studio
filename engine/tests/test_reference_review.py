@@ -1,8 +1,8 @@
 import json
 import zipfile
 
-import openai
 import httpx
+import openai
 import pytest
 from PIL import ImageDraw
 
@@ -73,21 +73,39 @@ def test_openai_sdk_stream_is_assembled_and_replayed(tmp_path, monkeypatch):
         return "".join("data: " + json.dumps(c) + "\n\n" for c in chunks) + "data: [DONE]\n\n"
 
     def chunk(delta, finish=None):
-        return {"id": "gen-1", "object": "chat.completion.chunk", "created": 1, "model": "anthropic/claude-opus-5.5",
-                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+        return {
+            "id": "gen-1",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "model": "anthropic/claude-opus-5.5",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
 
     first = [
         chunk({"role": "assistant", "reasoning_details": [{"type": "reasoning.text", "text": "Need ", "index": 0}]}),
-        chunk({"reasoning_details": [
-            {"type": "reasoning.encrypted", "data": "opaque", "index": 1, "id": "reason-1"},
-            {"type": "reasoning.text", "text": "options.", "index": 0, "signature": "sig"},
-            {"type": "reasoning.encrypted", "data": "second", "id": "reason-2"},
-        ]}),
+        chunk(
+            {
+                "reasoning_details": [
+                    {"type": "reasoning.encrypted", "data": "opaque", "index": 1, "id": "reason-1"},
+                    {"type": "reasoning.text", "text": "options.", "index": 0, "signature": "sig"},
+                    {"type": "reasoning.encrypted", "data": "second", "id": "reason-2"},
+                ]
+            }
+        ),
         chunk({"content": "Checking."}),
-        chunk({"tool_calls": [{"index": 1, "id": "call_2", "type": "function",
-                               "function": {"name": "list_options", "arguments": "{}"}},
-                              {"index": 0, "type": "function",
-                               "function": {"name": "list_options", "arguments": "{"}}]}),
+        chunk(
+            {
+                "tool_calls": [
+                    {
+                        "index": 1,
+                        "id": "call_2",
+                        "type": "function",
+                        "function": {"name": "list_options", "arguments": "{}"},
+                    },
+                    {"index": 0, "type": "function", "function": {"name": "list_options", "arguments": "{"}},
+                ]
+            }
+        ),
         chunk({"tool_calls": [{"index": 0, "id": "call_1", "function": {"arguments": "}"}}]}),
         chunk({}, "tool_calls"),
     ]
@@ -106,27 +124,38 @@ def test_openai_sdk_stream_is_assembled_and_replayed(tmp_path, monkeypatch):
     sdk = openai.OpenAI
     monkeypatch.setenv("OPENAI_CUSTOM_HEADERS", "authorization: Bearer ambient")
     monkeypatch.setenv("OPENAI_PROJECT_ID", "example-project")
-    monkeypatch.setattr(openai, "OpenAI", lambda **kwargs: sdk(
-        **kwargs, http_client=httpx.Client(transport=httpx.MockTransport(respond))))
+    monkeypatch.setattr(
+        openai,
+        "OpenAI",
+        lambda **kwargs: sdk(**kwargs, http_client=httpx.Client(transport=httpx.MockTransport(respond))),
+    )
     cfg = Settings()
     assert agent._loop(turn, "sk-or-v1-offline", cfg) == "end_turn"
 
     assistant = turn.messages[1]
-    assert assistant["tool_calls"][0] == {"id": "call_1", "type": "function",
-                                          "function": {"name": "list_options", "arguments": "{}"}}
+    assert assistant["tool_calls"][0] == {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "list_options", "arguments": "{}"},
+    }
     assert assistant["reasoning_details"] == [
         {"type": "reasoning.text", "text": "Need options.", "index": 0, "signature": "sig"},
         {"type": "reasoning.encrypted", "data": "opaque", "index": 1, "id": "reason-1"},
         {"type": "reasoning.encrypted", "data": "second", "id": "reason-2"},
     ]
     assert [(msg["role"], msg["tool_call_id"]) for msg in turn.messages[2:4]] == [
-        ("tool", "call_1"), ("tool", "call_2"),
+        ("tool", "call_1"),
+        ("tool", "call_2"),
     ]
     assert [(e["type"], e["tool_use_id"].split(":", 1)[1]) for e in events if e["type"].startswith("chat.tool_")] == [
-        ("chat.tool_start", "1:1:call_1"), ("chat.tool_result", "1:1:call_1"),
-        ("chat.tool_start", "1:1:call_2"), ("chat.tool_result", "1:1:call_2"),
+        ("chat.tool_start", "1:1:call_1"),
+        ("chat.tool_result", "1:1:call_1"),
+        ("chat.tool_start", "1:1:call_2"),
+        ("chat.tool_result", "1:1:call_2"),
     ]
-    assert len({e["tool_use_id"].split(":", 1)[0] for e in events if e["type"].startswith("chat.tool_")}) == 1  # the UI's row ids carry the model step; the replayed history keeps the provider's ids
+    assert (
+        len({e["tool_use_id"].split(":", 1)[0] for e in events if e["type"].startswith("chat.tool_")}) == 1
+    )  # the UI's row ids carry the model step; the replayed history keeps the provider's ids
     # The second request replays the assistant step unchanged, reasoning included.
     assert requests[1]["messages"][2] == assistant
     assert requests[0]["reasoning"] == {"effort": cfg.effort} and requests[0]["cache_control"]["type"] == "ephemeral"
@@ -134,23 +163,52 @@ def test_openai_sdk_stream_is_assembled_and_replayed(tmp_path, monkeypatch):
     assert [e["text"] for e in events if e["type"] == "chat.thinking"] == ["Need ", "options."]
 
 
-@pytest.mark.parametrize(("final", "error"), [
-    (None, "stream ended before the model finished"),
-    ({"error": {"code": 429, "message": "provider rate limit"}}, "Rate limited by OpenRouter"),
-])
+@pytest.mark.parametrize(
+    ("final", "error"),
+    [
+        (None, "stream ended before the model finished"),
+        ({"error": {"code": 429, "message": "provider rate limit"}}, "Rate limited by OpenRouter"),
+    ],
+)
 def test_openai_sdk_failed_stream_does_not_dispatch_tools(tmp_path, monkeypatch, final, error):
-    partial = {"id": "gen-1", "object": "chat.completion.chunk", "created": 1, "model": "test",
-               "choices": [{"index": 0, "finish_reason": None, "delta": {"tool_calls": [
-                   {"index": 0, "id": "call_1", "type": "function",
-                    "function": {"name": "list_options", "arguments": "{}"}}
-               ]}}]}
+    partial = {
+        "id": "gen-1",
+        "object": "chat.completion.chunk",
+        "created": 1,
+        "model": "test",
+        "choices": [
+            {
+                "index": 0,
+                "finish_reason": None,
+                "delta": {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "list_options", "arguments": "{}"},
+                        }
+                    ]
+                },
+            }
+        ],
+    }
     body = "data: " + json.dumps(partial) + "\n\n"
     if final:
         body += "data: " + json.dumps(final) + "\n\n"
     sdk = openai.OpenAI
-    monkeypatch.setattr(openai, "OpenAI", lambda **kwargs: sdk(
-        **kwargs, http_client=httpx.Client(transport=httpx.MockTransport(
-            lambda request: httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)))))
+    monkeypatch.setattr(
+        openai,
+        "OpenAI",
+        lambda **kwargs: sdk(
+            **kwargs,
+            http_client=httpx.Client(
+                transport=httpx.MockTransport(
+                    lambda request: httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)
+                )
+            ),
+        ),
+    )
     events = []
     agent = Agent(SettingsStore(tmp_path / "settings.json"), events.append)
     turn = Turn("test", 1, [{"role": "user", "content": "List styles."}], None)
@@ -161,11 +219,11 @@ def test_openai_sdk_failed_stream_does_not_dispatch_tools(tmp_path, monkeypatch,
     assert [event["type"] for event in events] == ["chat.error", "chat.turn_end"]
     assert error in events[0]["message"]
 
+
 def test_dxf_uses_insunits_for_scale():
     design = Dieline("metric", units="in")
     design.add_line((0, 0), (10, 5), LineType.CUT)
-    text = write_dxf(design).replace("  9\r\n$EXTMIN",
-                                     "  9\r\n$MEASUREMENT\r\n 70\r\n1\r\n  9\r\n$EXTMIN")
+    text = write_dxf(design).replace("  9\r\n$EXTMIN", "  9\r\n$MEASUREMENT\r\n 70\r\n1\r\n  9\r\n$EXTMIN")
     unitless, warnings = read_dxf(text)
     assert unitless.units == "in" and unitless.size() == (10, 5)
     assert "no units" in warnings[0]

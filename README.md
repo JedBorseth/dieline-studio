@@ -29,19 +29,21 @@ Other commands:
 ```powershell
 pnpm dev              # UI only, in a browser at http://localhost:1420 (the engine runs behind Vite)
 pnpm typecheck; pnpm test
-cd ..\engine; uv run pytest
+cd ..\engine; uv run pytest; uv run ruff check src tests
 ```
 
 Chat needs an OpenRouter API key, entered in **Settings** and stored in Windows Credential Manager. The **Parameters** form in the preview pane drives the same engine without a key.
 
 Environment overrides: `DIELINE_ENGINE_CMD` (JSON array, the command that starts the engine) and `DIELINE_OUTPUT_DIR` (export folder).
 
-## Building the installer
+## Checks, builds and releases
+
+`just ci` runs everything CI checks ([justfile](justfile); install [just](https://github.com/casey/just) 1.38+). Every pull request runs the `CI` workflow, which tests on Linux and Windows and builds the Windows installers as a downloadable artifact. Every push to `main` updates the [`nightly`](../../releases/tag/nightly) pre-release, and a `v*` tag publishes a release. See [docs/ci.md](docs/ci.md).
+
+To build the installers by hand on Windows:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File engine\scripts\build-sidecar.ps1   # engine → single .exe sidecar
-cd app
-pnpm tauri build --config src-tauri/tauri.release.conf.json                 # NSIS + MSI installers
+just installer        # engine → single .exe sidecar, then the NSIS + MSI installers
 ```
 
 ## Docs
@@ -49,4 +51,5 @@ pnpm tauri build --config src-tauri/tauri.release.conf.json                 # NS
 - [docs/CONTEXT.md](docs/CONTEXT.md): research findings and the decisions behind them (ArtiosCAD licensing, CAD-X, file formats, constraints)
 - [docs/PLAN.md](docs/PLAN.md): architecture and first milestones
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the app, shell and engine fit together
+- [docs/ci.md](docs/ci.md): CI, builds and releases
 - [AGENTS.md](AGENTS.md): working rules for coding agents in this repo

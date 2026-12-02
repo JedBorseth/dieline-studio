@@ -11,7 +11,11 @@ pub fn run() {
             // Start the engine early so the first request doesn't wait for Python.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(err) = handle.state::<engine::Engine>().ensure_started(&handle).await {
+                if let Err(err) = handle
+                    .state::<engine::Engine>()
+                    .ensure_started(&handle)
+                    .await
+                {
                     eprintln!("[engine] failed to start: {}", err.message);
                 }
             });

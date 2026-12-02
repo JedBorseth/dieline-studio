@@ -71,8 +71,10 @@ class LockHeld(PublishError):
     def __init__(self, folder: Path, owner: dict[str, Any], stale: bool) -> None:
         who = f"{owner.get('host', 'another workstation')}, process {owner.get('pid', '?')}"
         if stale:
-            msg = (f"{folder} is locked by an export that looks abandoned ({who}). Break the lock only if no "
-                   "export is running there.")
+            msg = (
+                f"{folder} is locked by an export that looks abandoned ({who}). Break the lock only if no "
+                "export is running there."
+            )
         else:
             msg = f"another export is writing to {folder} ({who}); try again in a moment"
         super().__init__(msg)
@@ -141,7 +143,7 @@ def belongs(name: str, stem: str) -> bool:
     for ext in EXTENSIONS:
         if n.endswith(ext):
             base = n[: -len(ext)]
-            return base == s or (base.startswith(s + "-") and _SLUG.fullmatch(base[len(s) + 1:]) is not None)
+            return base == s or (base.startswith(s + "-") and _SLUG.fullmatch(base[len(s) + 1 :]) is not None)
     return False
 
 
@@ -162,8 +164,10 @@ def pending_dir(folder: Path) -> Path:
     and every root's lock."""
     folder = folder.resolve()
     if folder.parent == folder:
-        raise PublishError(f"the sample-table folder can't be a drive root ({folder}): files would have "
-                           "to wait inside it; choose a folder in Settings")
+        raise PublishError(
+            f"the sample-table folder can't be a drive root ({folder}): files would have "
+            "to wait inside it; choose a folder in Settings"
+        )
     return folder.parent / f".{folder.name}{PENDING}"
 
 
@@ -237,8 +241,9 @@ def check_target(p: Path) -> None:
 
 def check_length(p: Path | str) -> None:
     if len(str(p)) > WINDOWS_MAX_PATH:
-        raise PublishError(f"{p} would be longer than Windows allows ({WINDOWS_MAX_PATH} characters); use a "
-                           "shorter name or folder")
+        raise PublishError(
+            f"{p} would be longer than Windows allows ({WINDOWS_MAX_PATH} characters); use a shorter name or folder"
+        )
 
 
 def tmp_name(path: Path) -> Path:
@@ -365,8 +370,7 @@ class FolderLock:
         self.where = lock_dir(self.folder)
         self.path = self.where / LOCK
         self.break_id = break_id
-        self.owner = {"host": socket.gethostname(), "pid": os.getpid(), "time": time.time(),
-                      "id": uuid.uuid4().hex}
+        self.owner = {"host": socket.gethostname(), "pid": os.getpid(), "time": time.time(), "id": uuid.uuid4().hex}
 
     def __enter__(self) -> FolderLock:
         if self.where != self.folder:
@@ -439,8 +443,10 @@ class FolderLock:
             except OSError:
                 age = 0.0
             if age > BREAK_GUARD_STALE_S:
-                raise PublishError(f"an earlier attempt to break the lock in {self.where} was interrupted; if no "
-                                   f"export is running there, delete {guard.name} in that folder") from None
+                raise PublishError(
+                    f"an earlier attempt to break the lock in {self.where} was interrupted; if no "
+                    f"export is running there, delete {guard.name} in that folder"
+                ) from None
             time.sleep(0.05)
             return
         os.close(fd)
@@ -450,6 +456,7 @@ class FolderLock:
                 self.path.unlink(missing_ok=True)
         finally:
             guard.unlink(missing_ok=True)
+
 
 def lock_all(stack: ExitStack, folders: Iterable[Path], break_id: str | None) -> list[Path]:
     """Lock every root once (by physical identity), in one order, so two exports can't deadlock."""
@@ -534,8 +541,7 @@ def mark_staging(staging: Path, manifest: Path, main_txn: str) -> None:
 def staging_owner(staging: Path) -> tuple[str, str] | None:
     """(key of the job's manifest, its main transaction) a waiting sample set says it belongs to."""
     data = read_json(staging / OWNER)
-    if (not isinstance(data, dict) or not isinstance(data.get("manifest"), str)
-            or not valid_txn(data.get("main_txn"))):
+    if not isinstance(data, dict) or not isinstance(data.get("manifest"), str) or not valid_txn(data.get("main_txn")):
         return None
     return key(Path(data["manifest"])), data["main_txn"]
 
@@ -557,8 +563,12 @@ def _write_journal(t: Txn, body: dict[str, Any]) -> None:
     fsync_write(t.journal, json.dumps(body, indent=1).encode())
 
 
-def run(t: Txn, moves: list[dict[str, Any]], before_commit: Callable[[], None],
-        after_moves: Callable[[], None] | None = None) -> list[str]:
+def run(
+    t: Txn,
+    moves: list[dict[str, Any]],
+    before_commit: Callable[[], None],
+    after_moves: Callable[[], None] | None = None,
+) -> list[str]:
     """Archive the old files, install the staged ones and commit, journalling each step.
     The destinations must be locked. Anything that fails before the commit is undone; if undoing
     fails, the journal stays and the error says so. Returns where the old files went."""
@@ -567,13 +577,27 @@ def run(t: Txn, moves: list[dict[str, Any]], before_commit: Callable[[], None],
         sha = file_digest(old)
         if sha is None or (key(old) in t.expect and sha != t.expect[key(old)]):
             raise ChangedOnDisk(f"{old} changed or disappeared during the export; nothing was changed")
-        archive_moves.append({"kind": "archive", "src": str(old), "dst": str(t.archive_dir(old.parent) / old.name),
-                              "sha": sha, "done": False})
+        archive_moves.append(
+            {
+                "kind": "archive",
+                "src": str(old),
+                "dst": str(t.archive_dir(old.parent) / old.name),
+                "sha": sha,
+                "done": False,
+            }
+        )
     moves = archive_moves + moves
     live = t.folder / f"{t.stem}{MANIFEST}"
     base = t.meta.parent if t.sample else t.folder
-    body: dict[str, Any] = {"txn": t.id, "stem": t.stem, "sample": t.sample, "label": t.label, "moves": moves,
-                            "copied": None, **t.extra}
+    body: dict[str, Any] = {
+        "txn": t.id,
+        "stem": t.stem,
+        "sample": t.sample,
+        "label": t.label,
+        "moves": moves,
+        "copied": None,
+        **t.extra,
+    }
     made: list[Path] = []
     committed = False
     try:
@@ -607,13 +631,17 @@ def run(t: Txn, moves: list[dict[str, Any]], before_commit: Callable[[], None],
                 body["aborted"] = True
                 if archived is None:  # can't even read what went aside: nothing is guessed
                     _write_journal(t, body)
-                    raise Unresolved(f"{m['src']} changed while it was being moved aside and {m['dst']} can't be "
-                                     "read; check both by hand")
+                    raise Unresolved(
+                        f"{m['src']} changed while it was being moved aside and {m['dst']} can't be "
+                        "read; check both by hand"
+                    )
                 m["observed"] = archived  # the bytes that went aside, to put back
                 _write_journal(t, body)
                 if not move_no_clobber(Path(m["dst"]), Path(m["src"])):
-                    raise Unresolved(f"{m['src']} was saved again while it was being moved aside; both versions "
-                                     f"are kept (the earlier save is {m['dst']}). Check them, then export again")
+                    raise Unresolved(
+                        f"{m['src']} was saved again while it was being moved aside; both versions "
+                        f"are kept (the earlier save is {m['dst']}). Check them, then export again"
+                    )
                 moves.remove(m)
                 _write_journal(t, body)
                 raise ChangedOnDisk(f"{m['src']} changed during the export; nothing was changed, export again")
@@ -734,9 +762,6 @@ def move_no_clobber(src: Path, dst: Path) -> bool:
     return True
 
 
-
-
-
 def move_state(m: dict[str, Any]) -> str:
     """Where a move is: "done" (the file is at its destination, its source gone), "not_done" (the file is
     still at its source) or "inconsistent" (anything else: someone moved, changed or removed it, or a file
@@ -815,8 +840,9 @@ def all_moved(moves: list[dict[str, Any]]) -> bool:
 # ------------------------------------------------------------------ recovery
 
 
-def _valid_move(m: Any, *, stem: str, folder: Path, staging: Path, sample: bool, label: str,
-                archive_parents: set[str]) -> bool:
+def _valid_move(
+    m: Any, *, stem: str, folder: Path, staging: Path, sample: bool, label: str, archive_parents: set[str]
+) -> bool:
     if not isinstance(m, dict) or m.get("kind") not in ("install", "archive") or not valid_sha(m.get("sha")):
         return False
     if "observed" in m and not (m["kind"] == "archive" and valid_sha(m["observed"])):
@@ -827,9 +853,13 @@ def _valid_move(m: Any, *, stem: str, folder: Path, staging: Path, sample: bool,
     if not (src.is_absolute() and dst.is_absolute()):
         return False
     if m["kind"] == "install":
-        return (canon(src.parent) == canon(staging) and src.name.endswith(dst.name)
-                and canon(dst.parent) == canon(folder) and belongs(dst.name, stem)
-                and (not sample or dst.name.lower().endswith(".dxf")))
+        return (
+            canon(src.parent) == canon(staging)
+            and src.name.endswith(dst.name)
+            and canon(dst.parent) == canon(folder)
+            and belongs(dst.name, stem)
+            and (not sample or dst.name.lower().endswith(".dxf"))
+        )
     if not belongs(src.name, stem) or canon(src.parent) not in archive_parents:
         return False
     return key(dst) == key(archive_root(src.parent, sample) / label / src.name)
@@ -859,8 +889,9 @@ def check_journal(journal: Any, *, stem: str, folder: Path, sample: bool, archiv
     if not no_links(staging, base):
         return "its staging folder is reached through a link"
     for m in journal["moves"]:
-        if not _valid_move(m, stem=stem, folder=folder, staging=staging, sample=sample, label=label,
-                           archive_parents=archive_parents):
+        if not _valid_move(
+            m, stem=stem, folder=folder, staging=staging, sample=sample, label=label, archive_parents=archive_parents
+        ):
             return "a file move in it isn't one this export could make"
         if m["kind"] == "archive":
             src = Path(m["src"])
@@ -885,10 +916,16 @@ def check_journal(journal: Any, *, stem: str, folder: Path, sample: bool, archiv
     return None
 
 
-def recover_journal(jpath: Path, *, folder: Path, sample: bool, archive_parents: set[str],
-                    committed: Callable[[dict[str, Any]], bool],
-                    roll_forward: Callable[[dict[str, Any]], None] | None = None,
-                    sample_roots: Iterable[Path] = ()) -> tuple[str | None, bool]:
+def recover_journal(
+    jpath: Path,
+    *,
+    folder: Path,
+    sample: bool,
+    archive_parents: set[str],
+    committed: Callable[[dict[str, Any]], bool],
+    roll_forward: Callable[[dict[str, Any]], None] | None = None,
+    sample_roots: Iterable[Path] = (),
+) -> tuple[str | None, bool]:
     """Finish or undo the transaction a journal describes. The roots it touches must be locked.
 
     `committed(journal)` says whether its commit point was reached (then only cleanup is left).
@@ -902,8 +939,11 @@ def recover_journal(jpath: Path, *, folder: Path, sample: bool, archive_parents:
     where = "sample-table folder" if sample else "export folder"
 
     def kept(why: str) -> tuple[str, bool]:
-        return (f"An interrupted export of {stem} left a journal this app can't act on ({why}): {jpath}. Check "
-                "that folder by hand, then move the journal aside.", False)
+        return (
+            f"An interrupted export of {stem} left a journal this app can't act on ({why}): {jpath}. Check "
+            "that folder by hand, then move the journal aside.",
+            False,
+        )
 
     why = _basic(journal, stem=stem, sample=sample)
     if why is not None:
@@ -1010,8 +1050,9 @@ def claim(sample_folder: Path, paths: Iterable[Path], manifest: Path, release: I
     """Record that `manifest` owns `paths` at this sample table (the folder must be locked)."""
     index = claims(sample_folder)
     if index is None:
-        raise PublishError(f"the sample table's ownership index {pending_dir(sample_folder) / INDEX} can't be read; "
-                           "check it by hand")
+        raise PublishError(
+            f"the sample table's ownership index {pending_dir(sample_folder) / INDEX} can't be read; check it by hand"
+        )
     for p in release:
         c = index.get(key(p))
         if c is not None and key(Path(c)) == key(manifest):
@@ -1021,5 +1062,3 @@ def claim(sample_folder: Path, paths: Iterable[Path], manifest: Path, release: I
     where = pending_dir(sample_folder)
     safe_dirs(where, where.parent)
     fsync_write(where / INDEX, json.dumps(index, indent=1, sort_keys=True).encode())
-
-

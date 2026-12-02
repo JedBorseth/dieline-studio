@@ -86,7 +86,7 @@ def normalize(raw: Any, *, what: str = "placement", axes_optional: bool = False)
         if v is None:
             if axes_optional:
                 continue
-            raise PlacementError(f"{what}.{axis} is required: \"centred\" or {{from, to, distance}}")
+            raise PlacementError(f'{what}.{axis} is required: "centred" or {{from, to, distance}}')
         out[axis] = _axis(v, f"{what}.{axis}")
     rot = raw.get("rotation_deg", 0)
     if isinstance(rot, bool) or not isinstance(rot, (int, float)) or not math.isfinite(rot):
@@ -99,9 +99,11 @@ def normalize(raw: Any, *, what: str = "placement", axes_optional: bool = False)
         out["mirror"] = mirror
     pairs = raw.get("pairs")
     if pairs is not None:
-        if not (isinstance(pairs, list) and all(isinstance(p, list) and len(p) == 2 and all(isinstance(x, str)
-                                                                                           for x in p) for p in pairs)):
-            raise PlacementError(f"{what}.pairs must be a list of [face, face] pairs, e.g. [[\"P1\", \"P3\"]]")
+        if not (
+            isinstance(pairs, list)
+            and all(isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) for x in p) for p in pairs)
+        ):
+            raise PlacementError(f'{what}.pairs must be a list of [face, face] pairs, e.g. [["P1", "P3"]]')
         out["pairs"] = [list(p) for p in pairs]
     return out
 
@@ -110,7 +112,7 @@ def _axis(v: Any, what: str) -> Any:
     if v in ("centred", "centered", "center", "centre"):
         return "centred"
     if not isinstance(v, dict):
-        raise PlacementError(f"{what} must be \"centred\" or {{from, to, distance}}")
+        raise PlacementError(f'{what} must be "centred" or {{from, to, distance}}')
     unknown = sorted(set(v) - {"from", "to", "distance"})
     if unknown:
         raise PlacementError(f"{what} has no field(s) {', '.join(unknown)}")
@@ -119,8 +121,10 @@ def _axis(v: Any, what: str) -> Any:
         raise PlacementError(f"{what}.from must name a reference line (top_score, left, centre_x, free_edge, ...)")
     to = v.get("to")
     if to is None:
-        raise PlacementError(f"{what}.to is required: does the distance run to the feature's near_edge, its "
-                             "far_edge or its centre? Ask the user if they didn't say")
+        raise PlacementError(
+            f"{what}.to is required: does the distance run to the feature's near_edge, its "
+            "far_edge or its centre? Ask the user if they didn't say"
+        )
     if to not in TO:
         raise PlacementError(f"{what}.to must be one of {', '.join(TO)}")
     d = v.get("distance")
@@ -141,12 +145,19 @@ def _pattern(raw: Any, what: str) -> dict[str, Any]:
     if not isinstance(raw, dict) or raw.get("kind") not in PATTERNS:
         raise PlacementError(f"{what}.pattern.kind must be one of {', '.join(PATTERNS)}")
     k = raw["kind"]
-    fields = {"single": set(), "row": {"count", "pitch"}, "column": {"count", "pitch"},
-              "grid": {"cols", "rows", "pitch_x", "pitch_y"}, "spread": {"axis", "count", "inset"}}[k]
+    fields = {
+        "single": set(),
+        "row": {"count", "pitch"},
+        "column": {"count", "pitch"},
+        "grid": {"cols", "rows", "pitch_x", "pitch_y"},
+        "spread": {"axis", "count", "inset"},
+    }[k]
     unknown = sorted(set(raw) - fields - {"kind"})
     if unknown:
-        raise PlacementError(f"{what}.pattern ({k}) has no field(s) {', '.join(unknown)}; it takes "
-                             f"{', '.join(sorted(fields)) or 'nothing else'}")
+        raise PlacementError(
+            f"{what}.pattern ({k}) has no field(s) {', '.join(unknown)}; it takes "
+            f"{', '.join(sorted(fields)) or 'nothing else'}"
+        )
     out: dict[str, Any] = {"kind": k}
     if k in ("row", "column"):
         out["count"] = _count(raw.get("count"), f"{what}.pattern.count")
@@ -349,7 +360,8 @@ def _pairing(fm: FaceMap, faces: list[str], placement: dict[str, Any]) -> tuple[
             raise PlacementError(
                 f"{', '.join(faces)} aren't all opposite faces, so it isn't clear how to mirror the placement "
                 f"({', '.join(unpaired)} has no opposite here). Say mirror: none to place it the same on each "
-                "face, or give pairs")
+                "face, or give pairs"
+            )
         raise PlacementError(f"{', '.join(unpaired)} isn't in any pair; give pairs for every face or mirror: none")
     return mirror or "position_only", {b: a for a, b in pairs}
 
@@ -366,15 +378,24 @@ def _mirror_axis(f_from: Face, f_to: Face, spec: Any) -> Any:
         d = spec["distance"]
         neg = -d if isinstance(d, (int, float)) else f"-({d})"
         return {**spec, "from": name, "distance": neg}
-    side = next((s for s in ("left", "right") if f_from.lines[s].start == ln.start and f_from.lines[s].end == ln.end),
-                None)
+    side = next(
+        (s for s in ("left", "right") if f_from.lines[s].start == ln.start and f_from.lines[s].end == ln.end), None
+    )
     if side is None:
         raise PlacementError(f"{name} on {f_from.id} has no mirror image on {f_to.id}; give mirror: none")
     return {**spec, "from": "right" if side == "left" else "left"}
 
 
-def resolve(fm: FaceMap, placement: dict[str, Any], box: Box, env: Env, *, k: float = 1.0,
-            what: str = "feature", single_datum: bool = True) -> list[Copy]:
+def resolve(
+    fm: FaceMap,
+    placement: dict[str, Any],
+    box: Box,
+    env: Env,
+    *,
+    k: float = 1.0,
+    what: str = "feature",
+    single_datum: bool = True,
+) -> list[Copy]:
     """Every placed copy. `box` is the thing's bounding box around its datum in
     inches, already rotated; k converts the part's units to inches. Copies are
     returned face by face in the selector's order."""
@@ -405,8 +426,17 @@ def resolve(fm: FaceMap, placement: dict[str, Any], box: Box, env: Env, *, k: fl
     return copies
 
 
-def _resolve_face(f: Face, spec: dict[str, Any], box: Box, offsets: list[tuple[float, float]], env: Env, k: float,
-                  what: str, flip: bool, single_datum: bool) -> list[Copy]:
+def _resolve_face(
+    f: Face,
+    spec: dict[str, Any],
+    box: Box,
+    offsets: list[tuple[float, float]],
+    env: Env,
+    k: float,
+    what: str,
+    flip: bool,
+    single_datum: bool,
+) -> list[Copy]:
     bx0, by0, bx1, by1 = box
     if flip:
         bx0, bx1 = -bx1, -bx0
@@ -417,8 +447,9 @@ def _resolve_face(f: Face, spec: dict[str, Any], box: Box, offsets: list[tuple[f
     if pattern["kind"] == "spread":
         axis = pattern["axis"]
         other = "y" if axis == "x" else "x"
-        cross_pos, cross_callout = _axis_pos(f, other, spec.get(other), (bx0, by0, bx1, by1), [(0.0, 0.0)], env, k,
-                                             datum, where, single_datum, None)
+        cross_pos, cross_callout = _axis_pos(
+            f, other, spec.get(other), (bx0, by0, bx1, by1), [(0.0, 0.0)], env, k, datum, where, single_datum, None
+        )
         cross_datum = cross_pos  # the datum's coordinate on the other axis
         lo, hi = usable(f, axis, cross_datum)
         inset = _len(pattern["inset"], env, f"{where}: pattern.inset") * k
@@ -427,8 +458,9 @@ def _resolve_face(f: Face, spec: dict[str, Any], box: Box, offsets: list[tuple[f
         lo_e, hi_e = lo + inset, hi - inset
         room = hi_e - lo_e
         if room < size - TOL:
-            raise PlacementError(f"{where}: the spread doesn't fit: {room:.4g} in between the insets, each copy is "
-                                 f"{size:.4g} in")
+            raise PlacementError(
+                f"{where}: the spread doesn't fit: {room:.4g} in between the insets, each copy is {size:.4g} in"
+            )
         if n == 1:
             starts = [(lo + hi) / 2 - size / 2]
         else:
@@ -461,8 +493,19 @@ def _resolve_face(f: Face, spec: dict[str, Any], box: Box, offsets: list[tuple[f
     return out
 
 
-def _axis_pos(f: Face, axis: str, spec: Any, box: Box, offsets: list[tuple[float, float]], env: Env, k: float,
-              datum: str, where: str, single_datum: bool, cross: float | None) -> tuple[float, Callout | None]:
+def _axis_pos(
+    f: Face,
+    axis: str,
+    spec: Any,
+    box: Box,
+    offsets: list[tuple[float, float]],
+    env: Env,
+    k: float,
+    datum: str,
+    where: str,
+    single_datum: bool,
+    cross: float | None,
+) -> tuple[float, Callout | None]:
     """The first copy's datum coordinate along one axis, and the distance it was measured as."""
     i = 0 if axis == "x" else 1
     lo = min(o[i] for o in offsets) + (box[0] if axis == "x" else box[1])
@@ -477,8 +520,10 @@ def _axis_pos(f: Face, axis: str, spec: Any, box: Box, offsets: list[tuple[float
     text = str(spec["distance"])
     if s != 0:
         if d < -TOL:
-            raise PlacementError(f"{where}: {axis} distance {text} from {name} is negative, which would put it "
-                                 "outside the face; distances from an edge run inward")
+            raise PlacementError(
+                f"{where}: {axis} distance {text} from {name} is negative, which would put it "
+                "outside the face; distances from an edge run inward"
+            )
         mark = c + s * d
         if to == "centre":
             pos = mark - pc

@@ -26,8 +26,10 @@ from .artwork_import import ImportRefused, parse, sha256, to_json
 from .artwork_sources import LIBRARY, SourceError
 from .designstore import acknowledge, refuse_stale, set_artwork
 
-DIST = {"type": ["number", "string"],
-        "description": "A length in the part's units: a number, a fraction ('2 3/4') or an expression"}
+DIST = {
+    "type": ["number", "string"],
+    "description": "A length in the part's units: a number, a fraction ('2 3/4') or an expression",
+}
 
 ITEM = {
     "type": "object",
@@ -46,30 +48,47 @@ ITEM = {
         "import {path (from search_files), width | height | fit_box, units (for a file without units)}: an SVG or "
         "DXF, shown to the designer to approve. "
         "Every kind: placement (one face), rule cut|crease|perforation|partial_cut|annotation (default cut; "
-        "stroke text crease), loop_rules {\"2\": \"crease\"} per outline number from the read-back, islands "
-        "bridge|stencil|partial_cut|drop_out or {\"i1\": ...}, bridge_width."
+        'stroke text crease), loop_rules {"2": "crease"} per outline number from the read-back, islands '
+        'bridge|stencil|partial_cut|drop_out or {"i1": ...}, bridge_width.'
     ),
     "properties": {
-        "id": {"type": "string"}, "kind": {"type": "string", "enum": list(artwork.KINDS)},
+        "id": {"type": "string"},
+        "kind": {"type": "string", "enum": list(artwork.KINDS)},
         "label": {"type": "string"},
         "shape": {"type": "string", "enum": list(LIBRARY)},
-        "width": DIST, "height": DIST, "diameter": DIST, "corner_radius": DIST, "length": DIST,
-        "head_length": DIST, "shaft_width": DIST,
-        "sides": {"type": "integer"}, "points": {"type": "integer"}, "inner_ratio": {"type": "number"},
+        "width": DIST,
+        "height": DIST,
+        "diameter": DIST,
+        "corner_radius": DIST,
+        "length": DIST,
+        "head_length": DIST,
+        "shaft_width": DIST,
+        "sides": {"type": "integer"},
+        "points": {"type": "integer"},
+        "inner_ratio": {"type": "number"},
         "outline": {"type": "string", "enum": ["none", "crease"]},
-        "text": {"type": "string"}, "spacing": DIST,
-        "sketch": {"type": "object", "properties": {
-            "shapes": {"type": "array", "items": {"type": "object"}},
-            "paths": {"type": "array", "items": {"type": ["string", "object"]}}}, "additionalProperties": False},
+        "text": {"type": "string"},
+        "spacing": DIST,
+        "sketch": {
+            "type": "object",
+            "properties": {
+                "shapes": {"type": "array", "items": {"type": "object"}},
+                "paths": {"type": "array", "items": {"type": ["string", "object"]}},
+            },
+            "additionalProperties": False,
+        },
         "closed": {"type": "boolean", "description": "Paths are meant closed: ends within 0.005 in snap shut"},
         "path": {"type": "string", "description": "An SVG or DXF from search_files"},
         "fit_box": {"type": "array", "items": DIST, "minItems": 2, "maxItems": 2},
         "units": {"type": "string", "enum": list(artwork.UNITS)},
         "rule": {"type": "string", "enum": list(artwork.RULES)},
         "loop_rules": {"type": "object", "additionalProperties": {"type": "string", "enum": list(artwork.RULES)}},
-        "islands": {"anyOf": [{"type": "string", "enum": list(artwork.FIXES)},
-                              {"type": "object", "additionalProperties": {"type": "string",
-                                                                         "enum": list(artwork.FIXES)}}]},
+        "islands": {
+            "anyOf": [
+                {"type": "string", "enum": list(artwork.FIXES)},
+                {"type": "object", "additionalProperties": {"type": "string", "enum": list(artwork.FIXES)}},
+            ]
+        },
         "bridge_width": DIST,
         "placement": {"type": "object", "description": "As for features: on (one face), x, y, rotation_deg"},
         "pointage": {"type": "number"},
@@ -77,26 +96,28 @@ ITEM = {
     "additionalProperties": False,
 }
 
-TOOLS: list[dict[str, Any]] = [{
-    "name": "set_artwork",
-    "description": (
-        "Add, change or remove decorative artwork on one part: library shapes, stencil or stroke lettering, your "
-        "own sketch, or an SVG/DXF from the reference folders. Batch upsert by id like set_features. Artwork sits "
-        "on ONE face, clear of every score, slot and edge; it never changes the structure. An import is shown to "
-        "the designer to approve in the chat and isn't added until they do. Returns each item's faces, size, "
-        "outlines and rules, its islands, the checks and a picture."
-    ),
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "part": {"type": "string", "description": "Part id (p1, p2, ...) or label"},
-            "items": {"type": "array", "items": ITEM, "maxItems": 20},
-            "remove": {"type": "array", "items": {"type": "string"}, "description": "Artwork ids to remove"},
-            "dry_run": {"type": "boolean"},
+TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "set_artwork",
+        "description": (
+            "Add, change or remove decorative artwork on one part: library shapes, stencil or stroke lettering, your "
+            "own sketch, or an SVG/DXF from the reference folders. Batch upsert by id like set_features. Artwork sits "
+            "on ONE face, clear of every score, slot and edge; it never changes the structure. An import is shown to "
+            "the designer to approve in the chat and isn't added until they do. Returns each item's faces, size, "
+            "outlines and rules, its islands, the checks and a picture."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "part": {"type": "string", "description": "Part id (p1, p2, ...) or label"},
+                "items": {"type": "array", "items": ITEM, "maxItems": 20},
+                "remove": {"type": "array", "items": {"type": "string"}, "description": "Artwork ids to remove"},
+                "dry_run": {"type": "boolean"},
+            },
+            "additionalProperties": False,
         },
-        "additionalProperties": False,
-    },
-}]
+    }
+]
 NAMES = {t["name"] for t in TOOLS}
 KEYS = {"set_artwork": {"part", "items", "remove", "dry_run"}}
 
@@ -158,8 +179,9 @@ class Imports:
         self._items: dict[str, Pending] = {}
         self._n = itertools.count(1)
 
-    def add(self, session: str, design: tuple[str, int], part: str, item: dict[str, Any], unsupported: list[str],
-            name: str) -> str:
+    def add(
+        self, session: str, design: tuple[str, int], part: str, item: dict[str, Any], unsupported: list[str], name: str
+    ) -> str:
         with self._lock:
             iid = f"import{next(self._n)}"
             self._items[iid] = Pending(iid, session, design, part, item, unsupported, name)
@@ -216,8 +238,10 @@ def dispatch(ag: Any, s: Any, name: str, args: dict[str, Any], call_id: str | No
     imports = [i for i in items or [] if isinstance(i, dict) and i.get("kind") == "import" and not i.get("id")]
     if imports:
         if len(items or []) != 1 or remove:
-            raise ValueError("an import goes in a set_artwork call of its own (one item, nothing removed), so the "
-                             "designer approves exactly that")
+            raise ValueError(
+                "an import goes in a set_artwork call of its own (one item, nothing removed), so the "
+                "designer approves exactly that"
+            )
         return _import(ag, s, cur, part.id, imports[0], call_id)
     _, _, touched = set_artwork(cur, part.id, items, remove)  # validates before anything runs
     accept = (lambda p: refuse_stale(p, part.id, touched)) if touched else None  # noqa: E731
@@ -238,9 +262,16 @@ def _import(ag: Any, s: Any, cur: Any, part_id: str, raw: dict[str, Any], call_i
         parsed = parse(real.name, data)
     except (ImportRefused, SourceError) as exc:
         raise ValueError(f"can't import {real.name}: {exc}") from None
-    item["source"] = {"name": real.name, "path": str(real), "sha256": sha256(data), "format": parsed.format,
-                      "units_in": parsed.units_in, "geometry": to_json(parsed.subs),
-                      "unsupported": parsed.unsupported, "notes": parsed.notes}
+    item["source"] = {
+        "name": real.name,
+        "path": str(real),
+        "sha256": sha256(data),
+        "format": parsed.format,
+        "units_in": parsed.units_in,
+        "geometry": to_json(parsed.subs),
+        "unsupported": parsed.unsupported,
+        "notes": parsed.notes,
+    }
     item.pop("path", None)
     item["path"] = str(real)
 
@@ -251,17 +282,27 @@ def _import(ag: Any, s: Any, cur: Any, part_id: str, raw: dict[str, Any], call_i
     # (outside its face, across a score) is refused now, so the agent fixes its size or position before
     # a card is shown that would fail when the designer clicks it.
     payload = ag._mutate(s, change, call_id, True, part_id)
-    new = [f for p in payload["parts"] if p["part_id"] == part_id for f in p.get("features", [])
-           if f["id"] not in {a["id"] for a in cur.part(part_id).params.artwork} and f.get("kind") == "artwork"]
+    new = [
+        f
+        for p in payload["parts"]
+        if p["part_id"] == part_id
+        for f in p.get("features", [])
+        if f["id"] not in {a["id"] for a in cur.part(part_id).params.artwork} and f.get("kind") == "artwork"
+    ]
     if len(new) != 1:
         raise ValueError("could not identify the artwork to approve")
     refuse_stale(payload, part_id, [new[0]["id"]])
     view = ag._design_view(payload, part_id)
     iid = ag.artwork_imports.add(s.id, (cur.id, cur.revision), part_id, item, parsed.unsupported, real.name)
     view["import"] = {
-        "id": iid, "file": real.name, "format": parsed.format, "sha256": item["source"]["sha256"][:16],
+        "id": iid,
+        "file": real.name,
+        "format": parsed.format,
+        "sha256": item["source"]["sha256"][:16],
         "units": "from the file" if parsed.units_in else "none in the file (a size is needed)",
-        "outlines": len(parsed.subs), "unsupported": parsed.unsupported, "notes": parsed.notes,
+        "outlines": len(parsed.subs),
+        "unsupported": parsed.unsupported,
+        "notes": parsed.notes,
         "artwork": new[0],
         "status": "waiting for the designer: they approve it with the card under this tool result. You can't.",
     }
@@ -277,8 +318,10 @@ def approve_from_card(ag: Any, session_id: str, iid: str, without_unsupported: b
         ag.artwork_imports.drop(iid)
         raise ValueError("the design changed after this import was shown; ask the chat to import the file again")
     if p.unsupported and not without_unsupported:
-        raise ValueError(f"{p.name} has content the importer can't read ({'; '.join(p.unsupported)}); confirm "
-                         "importing it without that")
+        raise ValueError(
+            f"{p.name} has content the importer can't read ({'; '.join(p.unsupported)}); confirm "
+            "importing it without that"
+        )
     holder: dict[str, Any] = {}
 
     def change(d: Any) -> Any:
@@ -286,17 +329,21 @@ def approve_from_card(ag: Any, session_id: str, iid: str, without_unsupported: b
         holder["id"] = touched[0]
         return state
 
-    payload = ag.store.mutate(session_id, change, expected=p.design, origin="form",
-                              accept=lambda pl: refuse_stale(pl, p.part, [holder["id"]]))
+    payload = ag.store.mutate(
+        session_id, change, expected=p.design, origin="form", accept=lambda pl: refuse_stale(pl, p.part, [holder["id"]])
+    )
     ag.artwork_imports.drop(iid)
-    ag.note_choice(session_id, f"[The designer approved the import of {p.name} as artwork {holder['id']} on part "
-                               f"{p.part}" + (" without the content it couldn't read" if p.unsupported else "") +
-                   ". Read it back to them.]")
+    ag.note_choice(
+        session_id,
+        f"[The designer approved the import of {p.name} as artwork {holder['id']} on part "
+        f"{p.part}" + (" without the content it couldn't read" if p.unsupported else "") + ". Read it back to them.]",
+    )
     return payload
 
 
-def acknowledge_flags(ag: Any, session_id: str, design: tuple[str, int], part_id: str, keys: list[str]
-                      ) -> dict[str, Any]:
+def acknowledge_flags(
+    ag: Any, session_id: str, design: tuple[str, int], part_id: str, keys: list[str]
+) -> dict[str, Any]:
     """The designer acknowledged suspicious-artwork flags in the checks panel."""
     if not keys or not all(isinstance(k, str) for k in keys):
         raise ValueError("keys must list the flags to acknowledge")
@@ -310,6 +357,10 @@ def acknowledge_flags(ag: Any, session_id: str, design: tuple[str, int], part_id
     if bad:
         raise ValueError("those flags aren't shown on this design any more; look again")
     payload = ag.store.mutate(session_id, lambda d: acknowledge(d, part_id, keys), expected=design, origin="form")
-    ag.note_choice(session_id, f"[The designer acknowledged suspicious-artwork flag(s) on part {part_id}: "
-                               + ", ".join(k.split(":")[0] + " " + k.split(":")[1] for k in keys) + "]")
+    ag.note_choice(
+        session_id,
+        f"[The designer acknowledged suspicious-artwork flag(s) on part {part_id}: "
+        + ", ".join(k.split(":")[0] + " " + k.split(":")[1] for k in keys)
+        + "]",
+    )
     return payload

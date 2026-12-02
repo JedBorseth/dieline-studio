@@ -17,6 +17,7 @@ def hook_moves(monkeypatch, before=None, after=None):
             if after is not None:
                 after(Path(src), Path(dst))
             return out
+
         return move
 
     monkeypatch.setattr(publish.os, "replace", wrap(real_replace))

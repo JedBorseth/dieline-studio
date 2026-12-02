@@ -7,8 +7,9 @@ designers see the names they already use.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from ..boards import Board
 from ..faces import attach_edges, slotted_faces
@@ -50,8 +51,12 @@ class StyleOption:
         return v
 
     def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"id": self.id, "label": self.label, "description": self.description,
-                               "default": self.default}
+        out: dict[str, Any] = {
+            "id": self.id,
+            "label": self.label,
+            "description": self.description,
+            "default": self.default,
+        }
         if self.choices is not None:
             out["choices"] = [{"value": k, "label": v} for k, v in self.choices.items()]
         else:
@@ -74,8 +79,9 @@ class Style:
         known = {o.id: o for o in self.options}
         unknown = set(given) - set(known)
         if unknown:
-            raise ValueError(f"style {self.id} has no option(s) {', '.join(sorted(unknown))}; "
-                             f"options: {', '.join(known) or 'none'}")
+            raise ValueError(
+                f"style {self.id} has no option(s) {', '.join(sorted(unknown))}; options: {', '.join(known) or 'none'}"
+            )
         return {o.id: o.coerce(given[o.id]) if o.id in given else o.default for o in self.options}
 
     def make(self, dims: Dims, board: Board, options: dict[str, Any]) -> Dieline:
@@ -86,13 +92,21 @@ class Style:
         name = f"{self.standard} {_f(dims.length)}x{_f(dims.width)}x{_f(dims.depth)} {board.id}"
         d = slotted.draw(name, blank)
         d.faces = slotted_faces(
-            blank, slotted.raw_panels(dims.length, dims.width, opts.get("order", "eses")), board,
-            order=opts.get("order", "eses"), closure=opts.get("closure", "inside"),
+            blank,
+            slotted.raw_panels(dims.length, dims.width, opts.get("order", "eses")),
+            board,
+            order=opts.get("order", "eses"),
+            closure=opts.get("closure", "inside"),
             top_style=opts.get("top_flaps", "regular" if blank.top else None),
             bottom_style=opts.get("bottom_flaps", "regular" if blank.bottom else None),
-            use=opts.get("use"), half_slot=slotted.HALF_SLOT, glue_taper=slotted.GLUE_TAPER,
-            lap=(opts.get("top_lap", 0.0) if opts.get("top_flaps") == "gap_lap" else 0.0,
-                 opts.get("bottom_lap", 0.0) if opts.get("bottom_flaps") == "gap_lap" else 0.0))
+            use=opts.get("use"),
+            half_slot=slotted.HALF_SLOT,
+            glue_taper=slotted.GLUE_TAPER,
+            lap=(
+                opts.get("top_lap", 0.0) if opts.get("top_flaps") == "gap_lap" else 0.0,
+                opts.get("bottom_lap", 0.0) if opts.get("bottom_flaps") == "gap_lap" else 0.0,
+            ),
+        )
         attach_edges(d.faces, d)
         d.meta = {
             "style": self.id,
@@ -120,8 +134,14 @@ class Style:
         return d
 
     def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "name": self.name, "standard": self.standard, "description": self.description,
-                "calibrated": self.calibrated, "options": [o.to_dict() for o in self.options]}
+        return {
+            "id": self.id,
+            "name": self.name,
+            "standard": self.standard,
+            "description": self.description,
+            "calibrated": self.calibrated,
+            "options": [o.to_dict() for o in self.options],
+        }
 
 
 def _f(x: float) -> str:
@@ -129,42 +149,56 @@ def _f(x: float) -> str:
 
 
 ORDER = StyleOption(
-    "order", "Panel arrangement",
+    "order",
+    "Panel arrangement",
     "Which panel comes first at the free edge: E-S-E-S (end/width panel first) or S-E-S-E (side/length panel first). "
     "The glue lug is always on the last panel.",
-    "eses", slotted.PANEL_ORDERS,
+    "eses",
+    slotted.PANEL_ORDERS,
 )
 CLOSURE = StyleOption(
-    "closure", "Joint",
+    "closure",
+    "Joint",
     "Glued/stitched joint inside or outside. Outside takes IL off panel 1 and adds IL to panel 4.",
-    "inside", slotted.CLOSURES,
+    "inside",
+    slotted.CLOSURES,
 )
 
 
 FLUTE = StyleOption(
-    "flute", "Flute direction",
+    "flute",
+    "Flute direction",
     "Which way the flutes run on the assembled box: vertical (up the panels, the usual way and the default) or "
     "horizontal. Used by the feature checks (handhole carry web, tear strips); it doesn't change the drawing.",
-    "vertical", {"vertical": "Vertical", "horizontal": "Horizontal"},
+    "vertical",
+    {"vertical": "Vertical", "horizontal": "Horizontal"},
 )
 
 
 LAPS = [
-    StyleOption(f"{end}_lap", f"{end.title()} gap/lap",
-                f"{end.title()} Gap/Lap (the standard's {var}): how far the outer {end} flaps overlap, in inches; "
-                "negative leaves a gap. Only used with Gap/Lap flaps.",
-                slotted.DEFAULT_LAP, None, -24.0, 24.0)
+    StyleOption(
+        f"{end}_lap",
+        f"{end.title()} gap/lap",
+        f"{end.title()} Gap/Lap (the standard's {var}): how far the outer {end} flaps overlap, in inches; "
+        "negative leaves a gap. Only used with Gap/Lap flaps.",
+        slotted.DEFAULT_LAP,
+        None,
+        -24.0,
+        24.0,
+    )
     for end, var in (("top", "TLP"), ("bottom", "BLP"))
 ]
 
 
 def _flaps(id: str, label: str) -> StyleOption:
     return StyleOption(
-        id, label,
+        id,
+        label,
         "Regular: outer flaps meet at the centre (RSC). Full overlap: every flap is the full width (FOL). "
         "Gap/Lap: regular plus half the lap (lap > 0 overlaps, < 0 leaves a gap). CSSC: all flaps meet "
         "(end-panel flaps are half the length).",
-        "regular", slotted.FLAP_STYLES,
+        "regular",
+        slotted.FLAP_STYLES,
     )
 
 
@@ -178,8 +212,7 @@ STYLES: dict[str, Style] = {
             "R&L's main RSC standard: four panels, glue lug on panel 4, top and bottom flaps. Covers RSC "
             "(FEFCO 0201), full overlap (0203), CSSC (0204-style) and gap/lap flaps, joint inside or outside.",
             slotted.reg_glio_nx,
-            [ORDER, CLOSURE, _flaps("top_flaps", "Top flaps"), _flaps("bottom_flaps", "Bottom flaps"),
-             *LAPS, FLUTE],
+            [ORDER, CLOSURE, _flaps("top_flaps", "Top flaps"), _flaps("bottom_flaps", "Bottom flaps"), *LAPS, FLUTE],
         ),
         Style(
             "reg-gli-ext",
@@ -188,8 +221,7 @@ STYLES: dict[str, Style] = {
             "R&L's RSC with an extended glue lug: the lug runs 1 1/4\" past each body score with square ends "
             "and is creased across at the scores. Inside joint only. Same flap styles as REG-GLIO-NX.",
             slotted.reg_gli_ext,
-            [ORDER, _flaps("top_flaps", "Top flaps"), _flaps("bottom_flaps", "Bottom flaps"),
-             *LAPS, FLUTE],
+            [ORDER, _flaps("top_flaps", "Top flaps"), _flaps("bottom_flaps", "Bottom flaps"), *LAPS, FLUTE],
         ),
         Style(
             "hsc-gl",
@@ -198,17 +230,25 @@ STYLES: dict[str, Style] = {
             "R&L's HSC standard: an RSC with one flap row and one open edge. Used as a tray (the flaps form the "
             "bottom; the default) or a lid (the flaps form the top); the use option says which. FEFCO 0200.",
             slotted.hsc_gl,
-            [ORDER, CLOSURE, StyleOption(
-                "use", "Use", "Tray: the flap row is the bottom of the folded box (the default). Lid: the flap row "
-                "is its top. Changes which way is up for placements, never the drawing.",
-                "tray", {"tray": "Tray (flaps down)", "lid": "Lid (flaps up)"}), FLUTE],
+            [
+                ORDER,
+                CLOSURE,
+                StyleOption(
+                    "use",
+                    "Use",
+                    "Tray: the flap row is the bottom of the folded box (the default). Lid: the flap row "
+                    "is its top. Changes which way is up for placements, never the drawing.",
+                    "tray",
+                    {"tray": "Tray (flaps down)", "lid": "Lid (flaps up)"},
+                ),
+                FLUTE,
+            ],
         ),
         Style(
             "tube-glued",
             "Glued tube / sleeve (Tube_Glued)",
             "Tube_Glued",
-            "R&L's tube standard: four panels and a glue lug, no flaps; open at both ends. Depth is the "
-            "sleeve height.",
+            "R&L's tube standard: four panels and a glue lug, no flaps; open at both ends. Depth is the sleeve height.",
             slotted.tube_glued,
             [ORDER, FLUTE],
         ),

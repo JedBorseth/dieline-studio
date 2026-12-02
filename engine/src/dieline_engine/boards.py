@@ -59,10 +59,8 @@ class Board:
 # current styles don't use, default to IL.
 FLUTE_VALUES: dict[str, tuple[float, float, str, str]] = {
     "B": (1 / 8, 1 / 16, "nominal", "same as the verified 32 B KR record"),
-    "C": (3 / 16, 1 / 8, "derived",
-          "reproduces 9 REG-GLIO-NX 32 C KR designs"),
-    "BC": (5 / 16, 3 / 16, "derived",
-           "reproduces 48 BC KR and 71 BC KR REG-GLIO-NX/REG_GLI_EXT blanks"),
+    "C": (3 / 16, 1 / 8, "derived", "reproduces 9 REG-GLIO-NX 32 C KR designs"),
+    "BC": (5 / 16, 3 / 16, "derived", "reproduces 48 BC KR and 71 BC KR REG-GLIO-NX/REG_GLI_EXT blanks"),
     "E": (1 / 16, 1 / 32, "nominal", "guess"),
     "EB": (3 / 16, 1 / 8, "nominal", "guess"),
 }

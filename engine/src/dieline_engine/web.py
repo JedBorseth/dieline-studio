@@ -84,16 +84,22 @@ def search(query: str, provider: str, key: str | None = None, client: httpx.Clie
         hits = _exa(client, query, key) if provider == "exa" else _tavily(client, query, key)
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
-        msg = {429: "rate limited (HTTP 429): wait, or add your own API key in Settings",
-               401: "the search API key was rejected (HTTP 401)"}.get(status, f"search failed (HTTP {status})")
+        msg = {
+            429: "rate limited (HTTP 429): wait, or add your own API key in Settings",
+            401: "the search API key was rejected (HTTP 401)",
+        }.get(status, f"search failed (HTTP {status})")
         raise WebError(f"{PROVIDERS[provider]}: {msg}") from None
     except httpx.HTTPError as exc:
         raise WebError(f"{PROVIDERS[provider]}: search request failed ({type(exc).__name__})") from None
     finally:
         if own:
             client.close()
-    return {"provider": PROVIDERS[provider], "query": query, "results": [h.to_dict() for h in hits],
-            **({} if hits else {"note": "No search results found. Try a different query."})}
+    return {
+        "provider": PROVIDERS[provider],
+        "query": query,
+        "results": [h.to_dict() for h in hits],
+        **({} if hits else {"note": "No search results found. Try a different query."}),
+    }
 
 
 def _bounded(response: httpx.Response, limit: int) -> bytes:
@@ -113,8 +119,12 @@ def _exa(client: httpx.Client, query: str, key: str | None) -> list[Hit]:
     headers = {"Accept": "application/json, text/event-stream", "Accept-Encoding": "identity"}
     if key:
         headers["x-api-key"] = key
-    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "web_search_exa", "arguments": {"query": query, "numResults": 8}}}
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "web_search_exa", "arguments": {"query": query, "numResults": 8}},
+    }
     with client.stream("POST", EXA_ENDPOINT, json=body, headers=headers, follow_redirects=False) as r:
         r.raise_for_status()
         text = _bounded(r, MAX_SEARCH_BYTES).decode("utf-8", "replace")
@@ -127,6 +137,7 @@ def _exa(client: httpx.Client, query: str, key: str | None) -> list[Hit]:
 
 def _mcp_result(body: str) -> dict | None:
     """The JSON-RPC result from a plain JSON or server-sent-events response."""
+
     def parse(payload: str) -> dict | None:
         payload = payload.strip()
         if not payload.startswith("{"):
@@ -157,12 +168,14 @@ def _parse_exa(text: str) -> list[Hit]:
         title = re.search(r"^Title:\s*(.+)$", block, re.M)
         published = re.search(r"^Published:\s*(.+)$", block, re.M)
         content = re.search(r"^(?:Highlights|Text):\s*\n?([\s\S]*)$", block, re.M)
-        hits.append(Hit(
-            url=url.group(1).strip(),
-            title="" if not title or title.group(1).strip() == "N/A" else title.group(1).strip(),
-            published="" if not published or published.group(1).strip() == "N/A" else published.group(1).strip(),
-            content=content.group(1).strip() if content else "",
-        ))
+        hits.append(
+            Hit(
+                url=url.group(1).strip(),
+                title="" if not title or title.group(1).strip() == "N/A" else title.group(1).strip(),
+                published="" if not published or published.group(1).strip() == "N/A" else published.group(1).strip(),
+                content=content.group(1).strip() if content else "",
+            )
+        )
     return hits
 
 
@@ -173,8 +186,11 @@ def _tavily(client: httpx.Client, query: str, key: str | None) -> list[Hit]:
     with client.stream("POST", TAVILY_ENDPOINT, json=body, headers=headers, follow_redirects=False) as r:
         r.raise_for_status()
         data = json.loads(_bounded(r, MAX_SEARCH_BYTES))
-    return [Hit(url=i.get("url", ""), title=i.get("title", ""), content=i.get("content", ""))
-            for i in data.get("results", []) if i.get("url")]
+    return [
+        Hit(url=i.get("url", ""), title=i.get("title", ""), content=i.get("content", ""))
+        for i in data.get("results", [])
+        if i.get("url")
+    ]
 
 
 # ------------------------------------------------------------------- fetch
@@ -202,7 +218,9 @@ def resolve_url(url: str) -> tuple[str, str | None]:
     except httpx.InvalidURL:
         raise WebError("invalid URL") from None
     port = target.port
-    ip = _check_host(target.raw_host.decode("ascii"), port if port is not None else (443 if target.scheme == "https" else 80))
+    ip = _check_host(
+        target.raw_host.decode("ascii"), port if port is not None else (443 if target.scheme == "https" else 80)
+    )
     return str(target), ip
 
 
@@ -247,15 +265,18 @@ ACCEPT = {
 TEXTUAL = re.compile(r"^(text/.*|application/(json|xml|xhtml\+xml|javascript|ld\+json|rss\+xml|atom\+xml)|.*\+xml)$")
 
 
-def fetch(url: str, fmt: str = "markdown", timeout: float | None = None,
-          client: httpx.Client | None = None) -> dict:
+def fetch(url: str, fmt: str = "markdown", timeout: float | None = None, client: httpx.Client | None = None) -> dict:
     if fmt not in ACCEPT:
         raise WebError("format must be markdown, text or html")
     timeout = DEFAULT_FETCH_TIMEOUT if timeout is None else max(1.0, min(float(timeout), MAX_FETCH_TIMEOUT))
     own = client is None
     client = client or httpx.Client(timeout=timeout, trust_env=False)
-    headers = {"User-Agent": USER_AGENT, "Accept": ACCEPT[fmt], "Accept-Language": "en-US,en;q=0.9",
-               "Accept-Encoding": "identity"}
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": ACCEPT[fmt],
+        "Accept-Language": "en-US,en;q=0.9",
+        "Accept-Encoding": "identity",
+    }
     try:
         current, ip = resolve_url(url)
         for _ in range(MAX_REDIRECTS + 1):
@@ -293,14 +314,35 @@ def fetch(url: str, fmt: str = "markdown", timeout: float | None = None,
     if "html" in mime and fmt != "html":
         text = html_to_markdown(text) if fmt == "markdown" else html_to_text(text)
     truncated = len(text) > MAX_OUTPUT_CHARS
-    return {"url": current, "content_type": ctype, "content": text[:MAX_OUTPUT_CHARS],
-            **({"truncated": True} if truncated else {})}
+    return {
+        "url": current,
+        "content_type": ctype,
+        "content": text[:MAX_OUTPUT_CHARS],
+        **({"truncated": True} if truncated else {}),
+    }
 
 
 class _Markdown(HTMLParser):
     SKIP = {"script", "style", "noscript", "iframe", "object", "embed", "svg", "template", "head"}
-    BLOCK = {"p", "div", "section", "article", "header", "footer", "main", "table", "tr", "ul", "ol",
-             "blockquote", "pre", "figure", "form", "nav", "aside"}
+    BLOCK = {
+        "p",
+        "div",
+        "section",
+        "article",
+        "header",
+        "footer",
+        "main",
+        "table",
+        "tr",
+        "ul",
+        "ol",
+        "blockquote",
+        "pre",
+        "figure",
+        "form",
+        "nav",
+        "aside",
+    }
 
     def __init__(self, markdown: bool) -> None:
         super().__init__(convert_charrefs=True)

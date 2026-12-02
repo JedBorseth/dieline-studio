@@ -1,0 +1,222 @@
+name: CI
+
+# One workflow checks, tests, and builds every pull request, merge queue entry,
+# and push to main, and builds the Windows installers, so anyone can download a
+# pull request's installer and try it before it merges. Every push to main
+# publishes the installers as the rolling `nightly` pre-release; a v* tag
+# publishes them as a GitHub Release. Runners are free for public repositories.
+#
+# The "CI passed" job at the end is the one check branch protection needs: it
+# passes only when every other job passed, so jobs can be added, split, or
+# renamed without touching the ruleset.
+#
+# Speed notes (see docs/ci.md):
+# - Only runs on main save caches. Pull requests restore main's caches and
+#   never evict them.
+# - Pull request and main builds use the `ci` Cargo profile (no LTO); tags use
+#   `release`.
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  # A new push to a pull request replaces its old run. Runs on main and tags
+  # finish, so main always saves fresh caches and publishes its build.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
+  CARGO_PROFILE: ${{ github.ref_type == 'tag' && 'release' || 'ci' }}
+
+jobs:
+  # Everything that runs the same on any OS: engine lint and tests, the UI's
+  # type check and tests, and the shell's Rust formatting.
+  linux:
+    name: Linux (lint, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          save-cache: ${{ env.SAVE_CACHE }}
+      # --locked fails if uv.lock is out of date with pyproject.toml.
+      - name: Engine lint
+        working-directory: engine
+        run: uv run --locked ruff check src tests
+      - name: Engine format
+        working-directory: engine
+        run: uv run --locked ruff format --check src tests
+      - name: Engine tests
+        working-directory: engine
+        run: uv run --locked pytest -q
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: Install app dependencies
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+      - name: UI type check
+        working-directory: app
+        run: pnpm typecheck
+      - name: UI tests
+        working-directory: app
+        run: pnpm test
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: Rust format
+        working-directory: app/src-tauri
+        run: cargo fmt --all --check
+
+  # The engine tests again on Windows (paths, file locks, and the sidecar's
+  # publish transactions behave differently there), clippy for the shell, then
+  # the engine sidecar and the NSIS and MSI installers. Merge queue runs skip
+  # the installers: the pull request already built them, and the push to main
+  # builds them again.
+  windows:
+    name: Windows (tests, installers)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The current stable toolchain, not the runner's preinstalled one: that
+      # differs between runner images, and each difference misses the cache.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app/src-tauri
+          save-if: ${{ env.SAVE_CACHE }}
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          save-cache: ${{ env.SAVE_CACHE }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: Engine tests
+        working-directory: engine
+        run: uv run --locked pytest -q
+      - name: Install app dependencies
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+      # The shell embeds the built UI (frontendDist), so build it before clippy.
+      - name: Build the UI
+        working-directory: app
+        run: pnpm build
+      - name: Clippy
+        working-directory: app/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+      # Also answers engine.info and builds a box from the finished .exe.
+      - name: Build and smoke-test the engine sidecar
+        if: github.event_name != 'merge_group'
+        shell: pwsh
+        run: ./engine/scripts/build-sidecar.ps1 -WorkDir "$env:RUNNER_TEMP/sidecar-build"
+      - name: Name the build
+        if: github.event_name != 'merge_group'
+        id: meta
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            echo "build=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build the installers
+        if: github.event_name != 'merge_group'
+        working-directory: app
+        run: pnpm tauri build --ci --config src-tauri/tauri.release.conf.json -- --profile "$CARGO_PROFILE"
+      - name: Collect the installers
+        if: github.event_name != 'merge_group'
+        run: .github/scripts/collect-installers.sh dist "${{ steps.meta.outputs.build }}"
+      - name: Write manifest
+        if: github.event_name != 'merge_group'
+        run: uv run --no-project python .github/scripts/write_manifest.py dist "${{ steps.meta.outputs.build }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'merge_group'
+        with:
+          name: dieline-studio-${{ steps.meta.outputs.build }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+          # The installers are already compressed.
+          compression-level: 0
+    outputs:
+      build: ${{ steps.meta.outputs.build }}
+
+  # Publishes only once every check has passed: main replaces the `nightly`
+  # pre-release, a v* tag makes a GitHub Release.
+  publish:
+    name: Publish
+    if: >-
+      (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+      || github.ref_type == 'tag'
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dieline-studio-${{ needs.windows.outputs.build }}
+          path: dist
+      - name: Publish nightly
+        if: github.ref == 'refs/heads/main'
+        run: .github/scripts/publish-nightly.sh dist
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          name: Dieline Studio ${{ github.ref_name }}
+          files: dist/*
+          generate_release_notes: true
+
+  gate:
+    name: CI passed
+    if: ${{ !cancelled() }}
+    needs: [linux, windows, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          # Skipped is fine: pull requests skip the publish job.
+          if [[ " $RESULTS " == *" failure "* || " $RESULTS " == *" cancelled "* ]]; then
+            exit 1
+          fi

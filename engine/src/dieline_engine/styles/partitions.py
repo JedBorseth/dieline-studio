@@ -93,16 +93,23 @@ class PieceFaceMap(FaceMap):
         return {
             "units": "in",
             "viewing": "A partition piece has one face, 'piece', seen as drawn (either side: a partition has no "
-                       "inside or outside). x runs from the piece's start end (nearest the box's first wall) to "
-                       "its other end, y up from the floor it stands on.",
-            "faces": [{
-                "id": "piece", "role": "piece", "size_in": f"{fmt_in(f.width)} x {fmt_in(f.height)}",
-                "orientation": f.up,
-                "edges": {side: f.lines[side].kind for side in ("top", "bottom", "left", "right")},
-                "lines": sorted(n for n in f.lines if n not in ("top", "bottom", "left", "right")),
-                "keep_outs": [f"{k.kind}: x {fmt_in(k.rect[0])} to {fmt_in(k.rect[2])}, y {fmt_in(k.rect[1])} to "
-                              f"{fmt_in(k.rect[3])}" for k in f.keepouts],
-            }],
+            "inside or outside). x runs from the piece's start end (nearest the box's first wall) to "
+            "its other end, y up from the floor it stands on.",
+            "faces": [
+                {
+                    "id": "piece",
+                    "role": "piece",
+                    "size_in": f"{fmt_in(f.width)} x {fmt_in(f.height)}",
+                    "orientation": f.up,
+                    "edges": {side: f.lines[side].kind for side in ("top", "bottom", "left", "right")},
+                    "lines": sorted(n for n in f.lines if n not in ("top", "bottom", "left", "right")),
+                    "keep_outs": [
+                        f"{k.kind}: x {fmt_in(k.rect[0])} to {fmt_in(k.rect[2])}, y {fmt_in(k.rect[1])} to "
+                        f"{fmt_in(k.rect[3])}"
+                        for k in f.keepouts
+                    ],
+                }
+            ],
             "selectors": dict(self.selectors),
             "unavailable_selectors": dict(self.unavailable),
         }
@@ -126,13 +133,16 @@ def face_map(piece: Piece, d: Dieline) -> PieceFaceMap:
     f.lines["centre_y"] = RefLine("piece.centre_y", "centre_y", "centre", (0.0, H / 2), (L, H / 2), None)
     f.centre_x = f.material_centre_x = L / 2
     slotted = {s.edge for s in piece.slots}
-    f.up = ("partition piece standing in the box; +y is up from the floor; its left side is the start end, its "
-            "right side the other end" + (f"; slotted from the {' and '.join(sorted(slotted))}" if slotted else ""))
+    f.up = (
+        "partition piece standing in the box; +y is up from the floor; its left side is the start end, its "
+        "right side the other end" + (f"; slotted from the {' and '.join(sorted(slotted))}" if slotted else "")
+    )
     for k, s in enumerate(piece.slots):
         x0, x1 = s.centre - s.width / 2 - s.lead_in, s.centre + s.width / 2 + s.lead_in
         y0, y1 = (0.0, s.depth) if s.edge == "bottom" else (H - s.depth, H)
-        f.keepouts.append(KeepOut("slot", (x0, y0, x1, y1), "both",
-                                  f"slot {k + 1}: the crossing piece passes through here"))
+        f.keepouts.append(
+            KeepOut("slot", (x0, y0, x1, y1), "both", f"slot {k + 1}: the crossing piece passes through here")
+        )
     f.polygon = f.corners_flat()
     fm = PieceFaceMap({"piece": f}, {}, drawing_side="either")
     fm.viewing = "as drawn"

@@ -202,23 +202,33 @@ def plan_set(spec: PartitionSpec) -> SetPlan:
     if len(lc) > MAX_CELLS or len(sc) > MAX_CELLS:
         raise Refused(f"at most {MAX_CELLS} cells per axis")
     if len(lc) == 1 and len(sc) == 1:
-        raise Refused("1 x 1 cells is no partition at all: there are no dividers. Ask for at least 2 cells "
-                      "along one axis (1 x n gives plain strips with no slots; 2 x 2 or more gives a slotted set)")
+        raise Refused(
+            "1 x 1 cells is no partition at all: there are no dividers. Ask for at least 2 cells "
+            "along one axis (1 x n gives plain strips with no slots; 2 x 2 or more gives a slotted set)"
+        )
     if (len(lc) == 1 or len(sc) == 1) and not spec.degenerate_confirmed:
         n = max(len(lc), len(sc))
-        raise Refused(f"1 x {n} cells is one piece type with no slots (plain dividers, not an interlocking set); "
-                      "pass confirm_degenerate: true if that's what's wanted")
+        raise Refused(
+            f"1 x {n} cells is one piece type with no slots (plain dividers, not an interlocking set); "
+            "pass confirm_degenerate: true if that's what's wanted"
+        )
     for name, cells in (("long", lc), ("short", sc)):
         for i, c in enumerate(cells):
             if not math.isfinite(c) or c <= EPS:
                 raise Refused(f"{name}-axis cell {i + 1} is {fmt_in(c)} in; cells must be bigger than 0")
     n_long, n_short = len(sc) - 1, len(lc) - 1  # long pieces separate the short-axis cells
     if len(spec.boards_long) != n_long or len(spec.boards_short) != n_short:
-        raise Refused(f"the set has {n_long} long and {n_short} short pieces; give one board per piece "
-                      f"(got {len(spec.boards_long)} and {len(spec.boards_short)})")
-    for v, what in ((spec.height_long, "long piece height"), (spec.height_short, "short piece height"),
-                    (spec.clearance_long, "long-axis clearance"), (spec.clearance_short, "short-axis clearance"),
-                    (spec.lead_in, "lead-in")):
+        raise Refused(
+            f"the set has {n_long} long and {n_short} short pieces; give one board per piece "
+            f"(got {len(spec.boards_long)} and {len(spec.boards_short)})"
+        )
+    for v, what in (
+        (spec.height_long, "long piece height"),
+        (spec.height_short, "short piece height"),
+        (spec.clearance_long, "long-axis clearance"),
+        (spec.clearance_short, "short-axis clearance"),
+        (spec.lead_in, "lead-in"),
+    ):
         if not math.isfinite(v) or v < 0 or (what.endswith("height") and v <= EPS):
             raise Refused(f"{what} must be {'greater than 0' if what.endswith('height') else 'at least 0'}")
     for v, what in ((spec.overcut, "overcut"), (spec.slot_width, "slot width"), (spec.depth, "box depth")):
@@ -228,8 +238,15 @@ def plan_set(spec: PartitionSpec) -> SetPlan:
         raise Refused("slot width must be greater than 0")
     t_long = [_cal(b) for b in spec.boards_short]
     t_short = [_cal(b) for b in spec.boards_long]
-    plan = SetPlan(spec, sum(lc) + sum(t_long), sum(sc) + sum(t_short), _positions(lc, t_long),
-                   _positions(sc, t_short), t_long, t_short)
+    plan = SetPlan(
+        spec,
+        sum(lc) + sum(t_long),
+        sum(sc) + sum(t_short),
+        _positions(lc, t_long),
+        _positions(sc, t_short),
+        t_long,
+        t_short,
+    )
 
     long_top = spec.slot_dir == "long_top"
     h = min(spec.height_long, spec.height_short)
@@ -241,24 +258,47 @@ def plan_set(spec: PartitionSpec) -> SetPlan:
 
     walls: list[tuple[str, int, Piece]] = []
     for axis, count, boards, cells, positions_other, boards_other, clearance, height, edge, usable in (
-        ("long", n_long, spec.boards_long, lc, plan.positions_long, spec.boards_short, spec.clearance_long,
-         spec.height_long, "top" if long_top else "bottom", usable_top if long_top else usable_bottom),
-        ("short", n_short, spec.boards_short, sc, plan.positions_short, spec.boards_long, spec.clearance_short,
-         spec.height_short, "bottom" if long_top else "top", usable_bottom if long_top else usable_top),
+        (
+            "long",
+            n_long,
+            spec.boards_long,
+            lc,
+            plan.positions_long,
+            spec.boards_short,
+            spec.clearance_long,
+            spec.height_long,
+            "top" if long_top else "bottom",
+            usable_top if long_top else usable_bottom,
+        ),
+        (
+            "short",
+            n_short,
+            spec.boards_short,
+            sc,
+            plan.positions_short,
+            spec.boards_long,
+            spec.clearance_short,
+            spec.height_short,
+            "bottom" if long_top else "top",
+            usable_bottom if long_top else usable_top,
+        ),
     ):
         box = plan.box_long if axis == "long" else plan.box_short
         length = box - clearance
         legs = (cells[0] - clearance / 2, cells[-1] - clearance / 2)
         if min(legs) <= EPS:
-            raise Refused(f"the {axis} pieces' end cells ({fmt_in(cells[0])} and {fmt_in(cells[-1])} in) are no "
-                          f"bigger than half the drop-in clearance ({fmt_in(clearance / 2)} in)")
+            raise Refused(
+                f"the {axis} pieces' end cells ({fmt_in(cells[0])} and {fmt_in(cells[-1])} in) are no "
+                f"bigger than half the drop-in clearance ({fmt_in(clearance / 2)} in)"
+            )
         for i in range(count):
             board = boards[i]
-            slots = [_slot(axis, j, pos - clearance / 2, boards_other[j], spec, height, edge, usable)
-                     for j, pos in enumerate(positions_other)]
+            slots = [
+                _slot(axis, j, pos - clearance / 2, boards_other[j], spec, height, edge, usable)
+                for j, pos in enumerate(positions_other)
+            ]
             _mouths(slots, length, _cal(board), spec)
-            walls.append((axis, i, Piece("", axis, [i], length, height, get_board(board).id, _cal(board), slots,
-                                         legs)))
+            walls.append((axis, i, Piece("", axis, [i], length, height, get_board(board).id, _cal(board), slots, legs)))
     # One part per distinct plan, in wall order; the first keeps the axis name as its role.
     for axis in ("long", "short"):
         kinds: list[Piece] = []
@@ -286,9 +326,11 @@ def interlock(usable_top: float, usable_bottom: float, h_top: float) -> float:
     play; refuses when the slots don't overlap."""
     play = usable_top + usable_bottom - h_top
     if play < -EPS:
-        raise Refused(f"the slots don't overlap: together their usable depths ({fmt_in(usable_top)} + "
-                      f"{fmt_in(usable_bottom)} in) are {fmt_in(-play)} in short of the {fmt_in(h_top)} in piece, "
-                      "so the pieces can't both reach the floor. Deepen the slots (overcut) or check the heights")
+        raise Refused(
+            f"the slots don't overlap: together their usable depths ({fmt_in(usable_top)} + "
+            f"{fmt_in(usable_bottom)} in) are {fmt_in(-play)} in short of the {fmt_in(h_top)} in piece, "
+            "so the pieces can't both reach the floor. Deepen the slots (overcut) or check the heights"
+        )
     return play
 
 
@@ -299,25 +341,41 @@ def round_loss(width: float, mating_cal: float) -> float:
     return r - math.sqrt(max(r * r - half * half, 0.0))
 
 
-def _slot(axis: str, j: int, centre: float, mating: str, spec: PartitionSpec, height: float, edge: str,
-          usable: float) -> Slot:
+def _slot(
+    axis: str, j: int, centre: float, mating: str, spec: PartitionSpec, height: float, edge: str, usable: float
+) -> Slot:
     t_m = _cal(mating)
     width = spec.slot_width if spec.slot_width is not None else slot_width_for(t_m)
     if width < t_m - EPS:
-        raise Refused(f"slot width {fmt_in(width)} in is narrower than the mating board's caliper "
-                      f"({get_board(mating).id}, {fmt_in(t_m)} in): the pieces can't go together")
+        raise Refused(
+            f"slot width {fmt_in(width)} in is narrower than the mating board's caliper "
+            f"({get_board(mating).id}, {fmt_in(t_m)} in): the pieces can't go together"
+        )
     # Round only when the slot is wide enough to bend (twice the minimum radius) and deep
     # enough for its full radius: a semicircle deeper than the slot would draw its walls
     # back past the piece's edge. Otherwise the bottom is square (piece_checks says so).
     rnd = width >= 2 * MIN_BEND_RADIUS - EPS and usable + round_loss(width, t_m) >= width / 2 + EPS
     depth = usable + (round_loss(width, t_m) if rnd else 0.0)
     if depth >= height - EPS:
-        raise Refused(f"a {axis} piece's slot is {fmt_in(depth)} in deep on a {fmt_in(height)} in piece: it cuts "
-                      "through and splits the piece. Check the heights and the overcut")
+        raise Refused(
+            f"a {axis} piece's slot is {fmt_in(depth)} in deep on a {fmt_in(height)} in piece: it cuts "
+            "through and splits the piece. Check the heights and the overcut"
+        )
     if usable <= EPS:
         raise Refused(f"a {axis} piece's slot has no usable depth; check the overcut")
-    return Slot(centre, width, depth, usable, edge, "round" if rnd else "square", spec.lead_in if spec.mouth == "lead_in"
-                else 0.0, False, get_board(mating).id, t_m, j)
+    return Slot(
+        centre,
+        width,
+        depth,
+        usable,
+        edge,
+        "round" if rnd else "square",
+        spec.lead_in if spec.mouth == "lead_in" else 0.0,
+        False,
+        get_board(mating).id,
+        t_m,
+        j,
+    )
 
 
 def _mouths(slots: list[Slot], length: float, cal: float, spec: PartitionSpec) -> None:
@@ -328,28 +386,58 @@ def _mouths(slots: list[Slot], length: float, cal: float, spec: PartitionSpec) -
         if lo <= EPS or hi >= length - EPS:
             raise Refused(f"slot {k + 1} reaches past the piece end; the end cells are too small")
         if k and lo <= slots[k - 1].centre + slots[k - 1].width / 2 + EPS:
-            raise Refused(f"slots {k} and {k + 1} overlap (their mouths would run together); the cell between "
-                          "them is smaller than a slot")
+            raise Refused(
+                f"slots {k} and {k + 1} overlap (their mouths would run together); the cell between "
+                "them is smaller than a slot"
+            )
     for k, s in enumerate(slots):
         if s.lead_in <= 0:
             continue
         room = [s.lead_in, (s.depth - (s.width / 2 if s.bottom == "round" else 0.0)) / 2]
         lo, hi = s.centre - s.width / 2, s.centre + s.width / 2
         room.append(lo - rim if k == 0 else (lo - (slots[k - 1].centre + slots[k - 1].width / 2) - rim) / 2)
-        room.append(length - hi - rim if k == len(slots) - 1 else
-                    ((slots[k + 1].centre - slots[k + 1].width / 2) - hi - rim) / 2)
+        room.append(
+            length - hi - rim
+            if k == len(slots) - 1
+            else ((slots[k + 1].centre - slots[k + 1].width / 2) - hi - rim) / 2
+        )
         m = max(0.0, min(room))
         if m < 1e-4:
             m = 0.0
         if m < s.lead_in - EPS:
-            slots[k] = Slot(s.centre, s.width, s.depth, s.usable, s.edge, s.bottom, m, True, s.mating_board,
-                            s.mating_cal, s.crossing)
+            slots[k] = Slot(
+                s.centre,
+                s.width,
+                s.depth,
+                s.usable,
+                s.edge,
+                s.bottom,
+                m,
+                True,
+                s.mating_board,
+                s.mating_cal,
+                s.crossing,
+            )
 
 
 def _signature(p: Piece) -> tuple:
-    return (round(p.length, 6), round(p.height, 6), p.board,
-            tuple((round(s.centre, 6), round(s.width, 6), round(s.depth, 6), s.edge, s.bottom, round(s.lead_in, 6),
-                   s.mating_board) for s in p.slots))
+    return (
+        round(p.length, 6),
+        round(p.height, 6),
+        p.board,
+        tuple(
+            (
+                round(s.centre, 6),
+                round(s.width, 6),
+                round(s.depth, 6),
+                s.edge,
+                s.bottom,
+                round(s.lead_in, 6),
+                s.mating_board,
+            )
+            for s in p.slots
+        ),
+    )
 
 
 # ------------------------------------------------------------------ input modes
@@ -364,9 +452,25 @@ class Box:
     depth: float
 
 
-_COMMON = {"units", "board", "board_long", "board_short", "boards_long", "boards_short", "clearance",
-           "clearance_long", "clearance_short", "height", "slot_dir", "mouth", "lead_in", "overcut", "slot_width",
-           "flute", "confirm_degenerate"}
+_COMMON = {
+    "units",
+    "board",
+    "board_long",
+    "board_short",
+    "boards_long",
+    "boards_short",
+    "clearance",
+    "clearance_long",
+    "clearance_short",
+    "height",
+    "slot_dir",
+    "mouth",
+    "lead_in",
+    "overcut",
+    "slot_width",
+    "flute",
+    "confirm_degenerate",
+}
 MODE_KEYS = {
     "box_cells": {"length", "width", "depth", "cells_long", "cells_short"},
     "cell_sizes": {"cells_long", "cells_short", "depth"},
@@ -495,8 +599,11 @@ def spec_from_inputs(mode: str, args: dict[str, Any], container: Box | None = No
     """box_cells, cell_sizes or pieces inputs as the one grid. (product mode
     returns candidates instead: see `candidates`.)"""
     if mode not in MODES or mode == "product":
-        raise Refused(f"input_mode must be one of {', '.join(MODES)}" if mode not in MODES
-                      else "product mode returns layout candidates; it doesn't make a set directly")
+        raise Refused(
+            f"input_mode must be one of {', '.join(MODES)}"
+            if mode not in MODES
+            else "product mode returns layout candidates; it doesn't make a set directly"
+        )
     _check_keys(mode, args)
     units = args.get("units", "in")
     names = _board_names(args)
@@ -505,9 +612,11 @@ def spec_from_inputs(mode: str, args: dict[str, Any], container: Box | None = No
     ctx0 = _Ctx(units, names)
     if mode == "box_cells":
         dims = {}
-        for key, name, fallback in (("length", "L", container.length if container else None),
-                                    ("width", "W", container.width if container else None),
-                                    ("depth", "D", container.depth if container else None)):
+        for key, name, fallback in (
+            ("length", "L", container.length if container else None),
+            ("width", "W", container.width if container else None),
+            ("depth", "D", container.depth if container else None),
+        ):
             v = args.get(key)
             dims[name] = ctx0.length(v, key) if v is not None else fallback
             if dims[name] is None:
@@ -550,9 +659,18 @@ def spec_from_inputs(mode: str, args: dict[str, Any], container: Box | None = No
         elif container is not None:
             depth = container.depth
     rules = _rules(args, ctx)
-    spec = PartitionSpec(long_cells=cl, short_cells=cs, height_long=hl, height_short=hs, depth=depth,
-                         boards_long=boards_long, boards_short=boards_short, input_mode=mode,
-                         inputs=_jsonable(args), **rules)
+    spec = PartitionSpec(
+        long_cells=cl,
+        short_cells=cs,
+        height_long=hl,
+        height_short=hs,
+        depth=depth,
+        boards_long=boards_long,
+        boards_short=boards_short,
+        input_mode=mode,
+        inputs=_jsonable(args),
+        **rules,
+    )
     plan_set(spec)  # refuses here, before anything becomes a design
     return spec
 
@@ -563,8 +681,10 @@ def _from_pieces(args: dict[str, Any], ctx: _Ctx, rules: dict[str, Any]):
     that don't make one consistent grid are refused, naming the mismatch."""
     raw = args.get("pieces")
     if not isinstance(raw, list) or not raw or len(raw) > 2 * MAX_CELLS:
-        raise Refused("pieces must list the piece types: {axis: long|short, length, height, slots: [positions], "
-                      "from: start|end, board?, quantity?}")
+        raise Refused(
+            "pieces must list the piece types: {axis: long|short, length, height, slots: [positions], "
+            "from: start|end, board?, quantity?}"
+        )
     types: dict[str, list[dict[str, Any]]] = {"long": [], "short": []}
     for n, p in enumerate(raw):
         if not isinstance(p, dict):
@@ -579,8 +699,9 @@ def _from_pieces(args: dict[str, Any], ctx: _Ctx, rules: dict[str, Any]):
         height = ctx.length(p.get("height"), f"piece type {n + 1} height")
         end = p.get("from", "start")
         if end not in ("start", "end"):
-            raise Refused(f"piece type {n + 1}: from must be start or end (the piece end the slot positions are "
-                          "measured from)")
+            raise Refused(
+                f"piece type {n + 1}: from must be start or end (the piece end the slot positions are measured from)"
+            )
         slots = p.get("slots", [])
         if not isinstance(slots, list) or len(slots) > MAX_CELLS:
             raise Refused(f"piece type {n + 1}: slots must list the slot centre positions")
@@ -596,23 +717,32 @@ def _from_pieces(args: dict[str, Any], ctx: _Ctx, rules: dict[str, Any]):
             board = get_board(board).id
         except (ValueError, AttributeError) as exc:
             raise Refused(f"piece type {n + 1}: {exc}") from None
-        types[axis].append({"n": n + 1, "length": length, "height": height, "slots": pos, "board": board,
-                            "quantity": q})
+        types[axis].append(
+            {"n": n + 1, "length": length, "height": height, "slots": pos, "board": board, "quantity": q}
+        )
     if not types["long"] or not types["short"]:
         only = "long" if types["long"] else "short"
-        raise Refused(f"only {only} piece types are listed. An interlocking set needs both; plain strips (1 x n, no "
-                      "slots) have no slot positions to place them by, so use cell_sizes with one cell across them "
-                      "and confirm_degenerate: true")
+        raise Refused(
+            f"only {only} piece types are listed. An interlocking set needs both; plain strips (1 x n, no "
+            "slots) have no slot positions to place them by, so use cell_sizes with one cell across them "
+            "and confirm_degenerate: true"
+        )
     for axis, ts in types.items():
         for t in ts[1:]:
             ref = ts[0]
             if abs(t["length"] - ref["length"]) > 1 / 64 or abs(t["height"] - ref["height"]) > 1 / 64:
-                raise Refused(f"{axis} piece types {ref['n']} and {t['n']} differ in length or height; every piece "
-                              "on one axis spans the same box")
-            if len(t["slots"]) != len(ref["slots"]) or any(abs(a - b) > 1 / 64 for a, b in zip(t["slots"],
-                                                                                              ref["slots"])):
-                raise Refused(f"{axis} piece types {ref['n']} and {t['n']} have different slot positions; all "
-                              f"{axis} pieces cross the same {('short' if axis == 'long' else 'long')} pieces")
+                raise Refused(
+                    f"{axis} piece types {ref['n']} and {t['n']} differ in length or height; every piece "
+                    "on one axis spans the same box"
+                )
+            if len(t["slots"]) != len(ref["slots"]) or any(
+                abs(a - b) > 1 / 64 for a, b in zip(t["slots"], ref["slots"])
+            ):
+                raise Refused(
+                    f"{axis} piece types {ref['n']} and {t['n']} have different slot positions; all "
+                    f"{axis} pieces cross the same {('short' if axis == 'long' else 'long')} pieces"
+                )
+
     def count(axis: str) -> int:
         return sum(t["quantity"] or 0 for t in types[axis])
 
@@ -625,8 +755,10 @@ def _from_pieces(args: dict[str, Any], ctx: _Ctx, rules: dict[str, Any]):
                 raise Refused(f"give a quantity for each {axis} piece type")
             types[axis][0]["quantity"] = need
         elif count(axis) != need:
-            raise Refused(f"the {other[axis]} pieces have {need} slots, so the set needs {need} {axis} pieces; "
-                          f"the {axis} piece types add up to {count(axis)}")
+            raise Refused(
+                f"the {other[axis]} pieces have {need} slots, so the set needs {need} {axis} pieces; "
+                f"the {axis} piece types add up to {count(axis)}"
+            )
     lens, heights, cells, boards = {}, {}, {}, {}
     for axis in ("long", "short"):
         ts = types[axis]
@@ -648,9 +780,17 @@ def _from_pieces(args: dict[str, Any], ctx: _Ctx, rules: dict[str, Any]):
         out.append(box - prev)
         for j, c in enumerate(out):
             if c <= EPS:
-                where = "the piece's start" if j == 0 else "the piece's end" if j == len(out) - 1 else f"slots {j} and {j + 1}"
-                raise Refused(f"the {axis} piece's slots don't leave a cell between {where} (cell {j + 1} is "
-                              f"{fmt_in(c)} in); check the slot positions")
+                where = (
+                    "the piece's start"
+                    if j == 0
+                    else "the piece's end"
+                    if j == len(out) - 1
+                    else f"slots {j} and {j + 1}"
+                )
+                raise Refused(
+                    f"the {axis} piece's slots don't leave a cell between {where} (cell {j + 1} is "
+                    f"{fmt_in(c)} in); check the slot positions"
+                )
         cells[axis] = out
     return cells["long"], cells["short"], heights["long"], heights["short"], boards["long"], boards["short"], None
 
@@ -694,8 +834,11 @@ def candidates(args: dict[str, Any], container: Box | None = None, limit: int = 
     perimeter = args.get("perimeter", "none")
     ring = liner = 0.0
     if perimeter != "none":
-        if not isinstance(perimeter, dict) or len(perimeter) != 1 or not ({"air_cells"} >= set(perimeter)
-                                                                         or {"liner"} >= set(perimeter)):
+        if (
+            not isinstance(perimeter, dict)
+            or len(perimeter) != 1
+            or not ({"air_cells"} >= set(perimeter) or {"liner"} >= set(perimeter))
+        ):
             raise Refused("perimeter must be 'none', {air_cells: width} or {liner: thickness}")
         if "air_cells" in perimeter:
             ring = ctx.length(perimeter["air_cells"], "air cell width")
@@ -706,8 +849,10 @@ def candidates(args: dict[str, Any], container: Box | None = None, limit: int = 
     if max_box is not None:
         if not isinstance(max_box, dict) or not set(max_box) <= {"length", "width", "depth"}:
             raise Refused("max_box must be {length, width, depth?}")
-        limit_box = tuple(ctx.length(max_box[k], f"max_box {k}") if max_box.get(k) is not None else None
-                          for k in ("length", "width", "depth"))  # type: ignore[assignment]
+        limit_box = tuple(
+            ctx.length(max_box[k], f"max_box {k}") if max_box.get(k) is not None else None
+            for k in ("length", "width", "depth")
+        )  # type: ignore[assignment]
     elif container is not None:
         limit_box = (container.length, container.width, container.depth)
     if limit_box[0] is not None and limit_box[1] is not None and limit_box[0] < limit_box[1]:
@@ -748,9 +893,18 @@ def candidates(args: dict[str, Any], container: Box | None = None, limit: int = 
                     try:
                         # boards_long / boards_short list one board per piece, so they fit only some grids.
                         bl, bs = _boards(args, len(cs) - 1, len(cl) - 1)
-                        spec_args = dict(long_cells=cl, short_cells=cs, height_long=height, height_short=height,
-                                         depth=limit_box[2], boards_long=bl, boards_short=bs, input_mode="product",
-                                         inputs=_jsonable(args), **{**rules, "degenerate_confirmed": True})
+                        spec_args = dict(
+                            long_cells=cl,
+                            short_cells=cs,
+                            height_long=height,
+                            height_short=height,
+                            depth=limit_box[2],
+                            boards_long=bl,
+                            boards_short=bs,
+                            input_mode="product",
+                            inputs=_jsonable(args),
+                            **{**rules, "degenerate_confirmed": True},
+                        )
                         spec = PartitionSpec(**spec_args)
                         plan = plan_set(spec)
                     except Refused:
@@ -759,8 +913,11 @@ def candidates(args: dict[str, Any], container: Box | None = None, limit: int = 
                     if box_l < box_s - EPS:
                         continue  # the long axis is the longer one
                     L, W, D = limit_box
-                    if (L is not None and box_l > L + EPS) or (W is not None and box_s > W + EPS) or \
-                            (D is not None and height > D + EPS):
+                    if (
+                        (L is not None and box_l > L + EPS)
+                        or (W is not None and box_s > W + EPS)
+                        or (D is not None and height > D + EPS)
+                    ):
                         continue
                     key = (tuple(round(x, 5) for x in cl), tuple(round(x, 5) for x in cs))
                     if key in seen:
@@ -768,22 +925,41 @@ def candidates(args: dict[str, Any], container: Box | None = None, limit: int = 
                     seen.add(key)
                     area = sum(p.quantity * p.length * p.height for p in plan.pieces) / 144
                     lo, so, ho = plan.outside
-                    out.append({
-                        "cells": f"{nl} x {ns}", "cells_long": nl, "cells_short": ns, "spare_cells": n - count,
-                        # The set's own grid decides: an air-cell ring turns a 1 x n item layout into slots.
-                        "degenerate": len(cl) == 1 or len(cs) == 1,
-                        **({"grid_cells": f"{len(cl)} x {len(cs)}"} if ring else {}),
-                        "item_along_long_in": round(along, 6),
-                        "cell_in": {"long": round(along + 2 * cc, 6), "short": round(across + 2 * cc, 6)},
-                        "set_outside_in": {"long": round(lo, 6), "short": round(so, 6), "height": round(ho, 6)},
-                        "box_inside_in": {"long": round(box_l, 6), "short": round(box_s, 6)},
-                        "pieces": [{"role": p.role, "quantity": p.quantity, "length_in": round(p.length, 6),
-                                    "height_in": round(p.height, 6), "board": p.board} for p in plan.pieces],
-                        "sheet_usage_sqft_estimate": round(area, 3),
-                        "spec": spec.model_dump(),
-                    })
-    out.sort(key=lambda c: (c["degenerate"], c["spare_cells"], c["sheet_usage_sqft_estimate"],
-                            abs(c["box_inside_in"]["long"] - c["box_inside_in"]["short"])))
+                    out.append(
+                        {
+                            "cells": f"{nl} x {ns}",
+                            "cells_long": nl,
+                            "cells_short": ns,
+                            "spare_cells": n - count,
+                            # The set's own grid decides: an air-cell ring turns a 1 x n item layout into slots.
+                            "degenerate": len(cl) == 1 or len(cs) == 1,
+                            **({"grid_cells": f"{len(cl)} x {len(cs)}"} if ring else {}),
+                            "item_along_long_in": round(along, 6),
+                            "cell_in": {"long": round(along + 2 * cc, 6), "short": round(across + 2 * cc, 6)},
+                            "set_outside_in": {"long": round(lo, 6), "short": round(so, 6), "height": round(ho, 6)},
+                            "box_inside_in": {"long": round(box_l, 6), "short": round(box_s, 6)},
+                            "pieces": [
+                                {
+                                    "role": p.role,
+                                    "quantity": p.quantity,
+                                    "length_in": round(p.length, 6),
+                                    "height_in": round(p.height, 6),
+                                    "board": p.board,
+                                }
+                                for p in plan.pieces
+                            ],
+                            "sheet_usage_sqft_estimate": round(area, 3),
+                            "spec": spec.model_dump(),
+                        }
+                    )
+    out.sort(
+        key=lambda c: (
+            c["degenerate"],
+            c["spare_cells"],
+            c["sheet_usage_sqft_estimate"],
+            abs(c["box_inside_in"]["long"] - c["box_inside_in"]["short"]),
+        )
+    )
     return out[:limit]
 
 
@@ -794,8 +970,12 @@ def _board_check(board: Board) -> CheckResult:
     if board.source == "artioscad":
         return CheckResult("board", "pass", f"{board.id} values from ArtiosCAD (CAL {fmt_in(board.cal)})")
     word = "inferred from real R&L designs" if board.source == "derived" else "nominal"
-    return CheckResult("board", "warn", f"{board.id} CAL {fmt_in(board.cal)} is {word}; confirm in ArtiosCAD's "
-                                        "board library (slot widths come from it)")
+    return CheckResult(
+        "board",
+        "warn",
+        f"{board.id} CAL {fmt_in(board.cal)} is {word}; confirm in ArtiosCAD's "
+        "board library (slot widths come from it)",
+    )
 
 
 def piece_checks(plan: SetPlan, piece: Piece) -> list[CheckResult]:
@@ -804,8 +984,13 @@ def piece_checks(plan: SetPlan, piece: Piece) -> list[CheckResult]:
     out: list[CheckResult] = []
     loose = [k + 1 for k, s in enumerate(piece.slots) if s.width > s.mating_cal + LOOSE + EPS]
     if loose:
-        out.append(CheckResult("partition_fit", "warn", f"slot(s) {', '.join(map(str, loose))} are more than 1/16 in "
-                                                        "wider than the mating board: a loose fit"))
+        out.append(
+            CheckResult(
+                "partition_fit",
+                "warn",
+                f"slot(s) {', '.join(map(str, loose))} are more than 1/16 in wider than the mating board: a loose fit",
+            )
+        )
     elif piece.slots:
         ws = sorted({fmt_in(s.width) for s in piece.slots})
         out.append(CheckResult("partition_fit", "pass", f"slot width {' / '.join(ws)} in for the mating board"))
@@ -814,12 +999,23 @@ def piece_checks(plan: SetPlan, piece: Piece) -> list[CheckResult]:
     if piece.slots:
         web = min(piece.height - s.depth for s in piece.slots)
         if web < WEB_MIN - EPS:
-            out.append(CheckResult("partition_web", "warn", f"only {fmt_in(web)} in of board left beside the deepest "
-                                                            "slot (under 1/2 in); it may tear"))
+            out.append(
+                CheckResult(
+                    "partition_web",
+                    "warn",
+                    f"only {fmt_in(web)} in of board left beside the deepest slot (under 1/2 in); it may tear",
+                )
+            )
         elif web < WEB_FLUTE - EPS and spec.flute == "vertical":
-            out.append(CheckResult("partition_web", "warn", f"{fmt_in(web)} in left beside the deepest slot on a "
-                                                            "vertical-flute piece (under 1 in): it may snap along a "
-                                                            "flute"))
+            out.append(
+                CheckResult(
+                    "partition_web",
+                    "warn",
+                    f"{fmt_in(web)} in left beside the deepest slot on a "
+                    "vertical-flute piece (under 1 in): it may snap along a "
+                    "flute",
+                )
+            )
         else:
             out.append(CheckResult("partition_web", "pass", f"residual web {fmt_in(web)} in"))
         rim = max(RIM_MIN, 2 * piece.cal)
@@ -835,34 +1031,76 @@ def piece_checks(plan: SetPlan, piece: Piece) -> list[CheckResult]:
         if reduced:
             notes.append(f"lead-ins reduced to fit on slot(s) {', '.join(map(str, reduced))}")
         if bad:
-            out.append(CheckResult("partition_mouths", "warn", "; ".join(bad) + f" (under max(1/4 in, 2 x CAL) = "
-                                                                 f"{fmt_in(rim)} in)" + (f"; {notes[0]}" if notes else "")))
+            out.append(
+                CheckResult(
+                    "partition_mouths",
+                    "warn",
+                    "; ".join(bad) + f" (under max(1/4 in, 2 x CAL) = "
+                    f"{fmt_in(rim)} in)" + (f"; {notes[0]}" if notes else ""),
+                )
+            )
         else:
             kind = "square mouths" if spec.mouth == "square" else f"{fmt_in(spec.lead_in)} x 45 deg lead-ins"
-            out.append(CheckResult("partition_mouths", "pass", f"{kind}, rims at least {fmt_in(rim)} in" +
-                                   (f"; {notes[0]}" if notes else "")))
-        shallow = [k + 1 for k, s in enumerate(piece.slots)
-                   if s.bottom == "square" and s.width >= 2 * MIN_BEND_RADIUS - EPS]
+            out.append(
+                CheckResult(
+                    "partition_mouths",
+                    "pass",
+                    f"{kind}, rims at least {fmt_in(rim)} in" + (f"; {notes[0]}" if notes else ""),
+                )
+            )
+        shallow = [
+            k + 1 for k, s in enumerate(piece.slots) if s.bottom == "square" and s.width >= 2 * MIN_BEND_RADIUS - EPS
+        ]
         if shallow:
-            out.append(CheckResult("partition_slot_bottom", "info",
-                                   f"slot(s) {', '.join(map(str, shallow))} have square bottoms: they're too shallow "
-                                   "for a full-radius round bottom"))
+            out.append(
+                CheckResult(
+                    "partition_slot_bottom",
+                    "info",
+                    f"slot(s) {', '.join(map(str, shallow))} have square bottoms: they're too shallow "
+                    "for a full-radius round bottom",
+                )
+            )
         if not piece.symmetric():
-            out.append(CheckResult("partition_orientation", "info", "the slot plan isn't the same from both ends: "
-                                                                    "packers can put this piece in backwards. An "
-                                                                    "orientation notch is suggested (not drawn)"))
+            out.append(
+                CheckResult(
+                    "partition_orientation",
+                    "info",
+                    "the slot plan isn't the same from both ends: "
+                    "packers can put this piece in backwards. An "
+                    "orientation notch is suggested (not drawn)",
+                )
+            )
     if spec.depth is None:
-        out.append(CheckResult("partition_height", "unavailable", "the box's inside depth isn't known, so the "
-                                                                  "height wasn't checked against it"))
+        out.append(
+            CheckResult(
+                "partition_height",
+                "unavailable",
+                "the box's inside depth isn't known, so the height wasn't checked against it",
+            )
+        )
     elif piece.height > spec.depth + EPS:
-        out.append(CheckResult("partition_height", "warn", f"{fmt_in(piece.height)} in tall in a "
-                                                           f"{fmt_in(spec.depth)} in deep box: the lid won't close"))
+        out.append(
+            CheckResult(
+                "partition_height",
+                "warn",
+                f"{fmt_in(piece.height)} in tall in a {fmt_in(spec.depth)} in deep box: the lid won't close",
+            )
+        )
     else:
-        out.append(CheckResult("partition_height", "pass", f"{fmt_in(piece.height)} in tall, inside the "
-                                                           f"{fmt_in(spec.depth)} in depth"))
+        out.append(
+            CheckResult(
+                "partition_height", "pass", f"{fmt_in(piece.height)} in tall, inside the {fmt_in(spec.depth)} in depth"
+            )
+        )
     out.append(_board_check(get_board(piece.board)))
-    out.append(CheckResult("calibration", "warn", "partition allowances are industry defaults (slot width, depth, "
-                                                  "clearance, lead-ins), not calibrated against a real R&L set"))
+    out.append(
+        CheckResult(
+            "calibration",
+            "warn",
+            "partition allowances are industry defaults (slot width, depth, "
+            "clearance, lead-ins), not calibrated against a real R&L set",
+        )
+    )
     return out
 
 
@@ -876,19 +1114,27 @@ def set_checks(gid: str, plan: SetPlan, present: dict[str, int]) -> list[CheckRe
     extra = [r for r in present if r not in expected]
     wrong = [r for r in expected if r in present and present[r] != expected[r]]
     if missing or extra or wrong:
-        bits = ([f"missing its {', '.join(missing)} pieces"] if missing else []) + \
-               ([f"has pieces its grid doesn't ({', '.join(extra)})"] if extra else []) + \
-               ([f"{r} quantity {present[r]}, its grid needs {expected[r]}" for r in wrong])
-        out.append(CheckResult(f"partition_{gid}_reciprocity", "fail",
-                               f"set {gid} {'; '.join(bits)}: its crossings don't match. Replace the set "
-                               "(create_partition with action replace_set) or remove it"))
+        bits = (
+            ([f"missing its {', '.join(missing)} pieces"] if missing else [])
+            + ([f"has pieces its grid doesn't ({', '.join(extra)})"] if extra else [])
+            + ([f"{r} quantity {present[r]}, its grid needs {expected[r]}" for r in wrong])
+        )
+        out.append(
+            CheckResult(
+                f"partition_{gid}_reciprocity",
+                "fail",
+                f"set {gid} {'; '.join(bits)}: its crossings don't match. Replace the set "
+                "(create_partition with action replace_set) or remove it",
+            )
+        )
     elif plan.degenerate:
         out.append(CheckResult(f"partition_{gid}_reciprocity", "not_applicable", f"set {gid} is 1 x n: no crossings"))
     else:
         longs = [p for p in plan.pieces if p.axis == "long"]
         shorts = [p for p in plan.pieces if p.axis == "short"]
-        ok = all(len(p.slots) == sum(q.quantity for q in shorts) for p in longs) and \
-            all(len(p.slots) == sum(q.quantity for q in longs) for p in shorts)
+        ok = all(len(p.slots) == sum(q.quantity for q in shorts) for p in longs) and all(
+            len(p.slots) == sum(q.quantity for q in longs) for p in shorts
+        )
         # Each slot, back in the box frame, lands on the centre of the wall it takes.
         for p in plan.pieces:
             pos = plan.positions_long if p.axis == "long" else plan.positions_short
@@ -897,32 +1143,65 @@ def set_checks(gid: str, plan: SetPlan, present: dict[str, int]) -> list[CheckRe
         if not ok:
             raise Refused(f"set {gid}'s long and short pieces don't agree on their crossings")
         n = sum(q.quantity for q in longs) * sum(q.quantity for q in shorts)
-        out.append(CheckResult(f"partition_{gid}_reciprocity", "pass", f"set {gid}: {n} crossings, the same on the "
-                                                                       "long and short pieces"))
+        out.append(
+            CheckResult(
+                f"partition_{gid}_reciprocity",
+                "pass",
+                f"set {gid}: {n} crossings, the same on the long and short pieces",
+            )
+        )
     if not plan.degenerate:
         if plan.play > PLAY + EPS:
-            out.append(CheckResult(f"partition_{gid}_interlock", "warn",
-                                   f"set {gid}: {fmt_in(plan.play)} in of vertical play at each crossing (over "
-                                   "1/8 in); the pieces will ride up and down"))
+            out.append(
+                CheckResult(
+                    f"partition_{gid}_interlock",
+                    "warn",
+                    f"set {gid}: {fmt_in(plan.play)} in of vertical play at each crossing (over "
+                    "1/8 in); the pieces will ride up and down",
+                )
+            )
         else:
-            out.append(CheckResult(f"partition_{gid}_interlock", "pass",
-                                   f"set {gid}: slots overlap with {fmt_in(plan.play)} in play, both pieces on the "
-                                   "floor (usable depths, round bottoms counted)"))
+            out.append(
+                CheckResult(
+                    f"partition_{gid}_interlock",
+                    "pass",
+                    f"set {gid}: slots overlap with {fmt_in(plan.play)} in play, both pieces on the "
+                    "floor (usable depths, round bottoms counted)",
+                )
+            )
     cal = max([*plan.t_long, *plan.t_short], default=0.0)
     small = [f"{fmt_in(c)}" for c in [*spec.long_cells, *spec.short_cells] if c < SMALL_CELL_CALS * cal - EPS]
     if small:
-        out.append(CheckResult(f"partition_{gid}_cells", "warn", f"set {gid}: cells of {', '.join(sorted(set(small)))} "
-                                                                 f"in are under 3 x CAL ({fmt_in(3 * cal)} in)"))
+        out.append(
+            CheckResult(
+                f"partition_{gid}_cells",
+                "warn",
+                f"set {gid}: cells of {', '.join(sorted(set(small)))} in are under 3 x CAL ({fmt_in(3 * cal)} in)",
+            )
+        )
     else:
         out.append(CheckResult(f"partition_{gid}_cells", "pass", f"set {gid}: every cell at least 3 x CAL"))
     if plan.degenerate:
-        out.append(CheckResult(f"partition_{gid}_layout", "info", f"set {gid} is 1 x n: plain dividers with no "
-                                                                  "slots, held only by the box"))
+        out.append(
+            CheckResult(
+                f"partition_{gid}_layout",
+                "info",
+                f"set {gid} is 1 x n: plain dividers with no slots, held only by the box",
+            )
+        )
     if spec.chosen:
-        how = (f"the designer's message {spec.chosen.get('message_id')}" if spec.chosen.get("via") == "chat"
-               else "the designer's click on its card")
-        out.append(CheckResult(f"partition_{gid}_layout_choice", "info",
-                               f"set {gid}: layout {spec.chosen.get('candidate')} chosen by {how}"))
+        how = (
+            f"the designer's message {spec.chosen.get('message_id')}"
+            if spec.chosen.get("via") == "chat"
+            else "the designer's click on its card"
+        )
+        out.append(
+            CheckResult(
+                f"partition_{gid}_layout_choice",
+                "info",
+                f"set {gid}: layout {spec.chosen.get('candidate')} chosen by {how}",
+            )
+        )
     return out
 
 
@@ -951,9 +1230,19 @@ def summary(plan: SetPlan, piece: Piece) -> dict[str, Any]:
         "quantity_per_set": piece.quantity,
         "piece_in": {"length": r(piece.length), "height": r(piece.height)},
         "end_legs_in": [r(piece.end_legs[0]), r(piece.end_legs[1])],
-        "slots_in": [{"centre": r(s.centre), "width": r(s.width), "depth": r(s.depth), "usable_depth": r(s.usable),
-                      "from": s.edge, "bottom": s.bottom, "lead_in": r(s.lead_in), "mating_board": s.mating_board}
-                     for s in piece.slots],
+        "slots_in": [
+            {
+                "centre": r(s.centre),
+                "width": r(s.width),
+                "depth": r(s.depth),
+                "usable_depth": r(s.usable),
+                "from": s.edge,
+                "bottom": s.bottom,
+                "lead_in": r(s.lead_in),
+                "mating_board": s.mating_board,
+            }
+            for s in piece.slots
+        ],
         "flute": spec.flute,
         "flute_axis": "y" if spec.flute == "vertical" else "x",  # in the flat piece: vertical runs with its height
         "set": {
@@ -964,8 +1253,17 @@ def summary(plan: SetPlan, piece: Piece) -> dict[str, Any]:
             "box_inside_in": {"long": r(plan.box_long), "short": r(plan.box_short)},
             "set_outside_in": {"long": r(lo), "short": r(so), "height": r(ho)},
             "depth_in": r(spec.depth) if spec.depth is not None else None,
-            "pieces": [{"role": p.role, "axis": p.axis, "quantity": p.quantity, "board": p.board,
-                        "length_in": r(p.length), "height_in": r(p.height)} for p in plan.pieces],
+            "pieces": [
+                {
+                    "role": p.role,
+                    "axis": p.axis,
+                    "quantity": p.quantity,
+                    "board": p.board,
+                    "length_in": r(p.length),
+                    "height_in": r(p.height),
+                }
+                for p in plan.pieces
+            ],
             "play_in": r(plan.play),
             "slot_dir": spec.slot_dir,
         },
@@ -976,15 +1274,22 @@ def read_back(plan: SetPlan) -> str:
     """The set in plain words, for the agent to restate (system prompt read-back)."""
     s = plan.spec
     lo, so, ho = plan.outside
-    cells = lambda cs: " / ".join(fmt_in(c) for c in cs) if len({round(c, 5) for c in cs}) > 1 else (  # noqa: E731
-        f"{len(cs)} x {fmt_in(cs[0])}")
-    pieces = "; ".join(f"{p.quantity} x {p.role} {fmt_in(p.length)} x {fmt_in(p.height)} in {p.board}"
-                       for p in plan.pieces)
-    return (f"{len(s.long_cells)} x {len(s.short_cells)} cells; installed cells long {cells(s.long_cells)} in, short "
-            f"{cells(s.short_cells)} in; needs a box {fmt_in(plan.box_long)} x {fmt_in(plan.box_short)} in inside "
-            f"(set {fmt_in(lo)} x {fmt_in(so)} x {fmt_in(ho)} in); pieces: {pieces}; flute {s.flute}; "
-            f"{'long pieces slotted from the top' if s.slot_dir == 'long_top' else 'short pieces slotted from the top'}"
-            "; not calibrated")
+
+    def cells(cs):
+        if len({round(c, 5) for c in cs}) > 1:
+            return " / ".join(fmt_in(c) for c in cs)
+        return f"{len(cs)} x {fmt_in(cs[0])}"
+
+    pieces = "; ".join(
+        f"{p.quantity} x {p.role} {fmt_in(p.length)} x {fmt_in(p.height)} in {p.board}" for p in plan.pieces
+    )
+    return (
+        f"{len(s.long_cells)} x {len(s.short_cells)} cells; installed cells long {cells(s.long_cells)} in, short "
+        f"{cells(s.short_cells)} in; needs a box {fmt_in(plan.box_long)} x {fmt_in(plan.box_short)} in inside "
+        f"(set {fmt_in(lo)} x {fmt_in(so)} x {fmt_in(ho)} in); pieces: {pieces}; flute {s.flute}; "
+        f"{'long pieces slotted from the top' if s.slot_dir == 'long_top' else 'short pieces slotted from the top'}"
+        "; not calibrated"
+    )
 
 
 # ------------------------------------------------------------------ building a piece

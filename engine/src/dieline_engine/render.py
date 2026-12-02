@@ -43,7 +43,7 @@ class Region:
     y1: float
 
     @classmethod
-    def parse(cls, value: object) -> "Region | None":
+    def parse(cls, value: object) -> Region | None:
         if value is None:
             return None
         if not isinstance(value, (list, tuple)) or len(value) != 4:
@@ -107,8 +107,10 @@ def clip_line(a: tuple[float, float], b: tuple[float, float], win: Region) -> tu
 def _arc_points(s: Arc, n: int = 48) -> list[tuple[float, float]]:
     a0 = math.atan2(s.start[1] - s.center[1], s.start[0] - s.center[0])
     sweep = math.tau if math.dist(s.start, s.end) <= 1e-9 else s.sweep
-    return [(s.center[0] + s.radius * math.cos(a0 + sweep * k / n),
-             s.center[1] + s.radius * math.sin(a0 + sweep * k / n)) for k in range(n + 1)]
+    return [
+        (s.center[0] + s.radius * math.cos(a0 + sweep * k / n), s.center[1] + s.radius * math.sin(a0 + sweep * k / n))
+        for k in range(n + 1)
+    ]
 
 
 def touches(s: Segment, win: Region) -> bool:
@@ -179,15 +181,19 @@ def render_png(d: Dieline, region: Region | None = None, title: str | None = Non
         _labels(draw, d, px, small, normal)
 
     others = sorted({seg.type.value for seg in d.segments} - {"cut", "crease"})
-    key = "black = cut, blue dashed = crease" + (
-        ", orange = perforation" if "perforation" in others else "") + (
-        ", green = score" if "score" in others else "") + (
-        ", grey = annotation" if "annotation" in others else "")
+    key = (
+        "black = cut, blue dashed = crease"
+        + (", orange = perforation" if "perforation" in others else "")
+        + (", green = score" if "score" in others else "")
+        + (", grey = annotation" if "annotation" in others else "")
+    )
     if title is None and d.meta.get("quantity_per_set"):
         title = f"{d.name}   |   x {d.meta['quantity_per_set']} per set, not calibrated"
     line1 = f"{title or d.name}   |   {key}"
-    line2 = (f"window x {_fmt(win.x0, units)}..{_fmt(win.x1, units)}, y {_fmt(win.y0, units)}..{_fmt(win.y1, units)} "
-             f"{units}   |   {scale:.1f} px/{units}")
+    line2 = (
+        f"window x {_fmt(win.x0, units)}..{_fmt(win.x1, units)}, y {_fmt(win.y0, units)}..{_fmt(win.y1, units)} "
+        f"{units}   |   {scale:.1f} px/{units}"
+    )
     if show_labels and d.meta.get("style") == "partition-slotted":
         line2 += "   |   labels: end or slot centre to slot centre; slot width x depth"
     elif show_labels:
@@ -328,8 +334,9 @@ def _fit(draw, text: str, font, width: float) -> str:
     return text + "..."
 
 
-def _score_positions(d: Dieline, vertical: bool, tol: float, region: Region | None = None,
-                     structure_only: bool = False) -> list[float]:
+def _score_positions(
+    d: Dieline, vertical: bool, tol: float, region: Region | None = None, structure_only: bool = False
+) -> list[float]:
     """Score positions, tolerant of the tiny jitter in real CAD exports, with
     positions closer than the tolerance merged. structure_only: only the
     standard's own hinges (from the face map), for the panel labels."""
@@ -339,8 +346,10 @@ def _score_positions(d: Dieline, vertical: bool, tol: float, region: Region | No
         (seg.start[i] + seg.end[i]) / 2
         for seg in d.of_type(LineType.CREASE)
         if (not hinges or seg.op in hinges)
-        and isinstance(seg, Line) and abs(seg.start[i] - seg.end[i]) <= tol
-        and seg.length > 4 * tol and (region is None or touches(seg, region))
+        and isinstance(seg, Line)
+        and abs(seg.start[i] - seg.end[i]) <= tol
+        and seg.length > 4 * tol
+        and (region is None or touches(seg, region))
     )
     out: list[float] = []
     for v in vals:
@@ -371,22 +380,23 @@ def _labels(draw, d: Dieline, px, small, normal) -> None:
     # standard's own hinges count: a feature's crease (a vertical hand-flap hinge, an extra score) isn't a panel.
     hinges = set(getattr(d.faces, "hinges", {}) or {})
     structural = [c for c in d.of_type(LineType.CREASE) if not hinges or c.op in hinges]
-    vertical = [c for c in structural
-                if isinstance(c, Line) and abs(c.start[0] - c.end[0]) <= tol and c.length > 4 * tol]
+    vertical = [
+        c for c in structural if isinstance(c, Line) and abs(c.start[0] - c.end[0]) <= tol and c.length > 4 * tol
+    ]
     if vertical:
         body = (min(min(c.start[1], c.end[1]) for c in vertical), max(max(c.start[1], c.end[1]) for c in vertical))
     else:
         body = (ymin, ymax)
     ybands = [ymin, *ys, ymax]
     mid_y = (body[0] + body[1]) / 2
-    body_scores = sorted((c.start[0] + c.end[0]) / 2 for c in vertical
-                         if min(c.start[1], c.end[1]) <= mid_y <= max(c.start[1], c.end[1]))
+    body_scores = sorted(
+        (c.start[0] + c.end[0]) / 2 for c in vertical if min(c.start[1], c.end[1]) <= mid_y <= max(c.start[1], c.end[1])
+    )
     xedges = [xmin, *xs, xmax]
     for a, b in zip(xedges, xedges[1:]):
         if b - a < min_span:
             continue
-        if any(edge not in (xmin, xmax) and not any(abs(edge - x) <= tol for x in body_scores)
-               for edge in (a, b)):
+        if any(edge not in (xmin, xmax) and not any(abs(edge - x) <= tol for x in body_scores) for edge in (a, b)):
             continue
         x, y = px(((a + b) / 2, mid_y))
         pill(x, y, _fmt(b - a, d.units), (b - a) * scale)
@@ -405,13 +415,16 @@ def _labels(draw, d: Dieline, px, small, normal) -> None:
             if b - a < min_span or (b - a) * scale < 40:
                 continue
             mx = (a + b) / 2
-            over = [c.start[1] for c in cuts if min(c.start[0], c.end[0]) - tol <= mx <= max(c.start[0], c.end[0]) + tol]
+            over = [
+                c.start[1] for c in cuts if min(c.start[0], c.end[0]) - tol <= mx <= max(c.start[0], c.end[0]) + tol
+            ]
             # Only a score at the body's edge hinges a flap; cuts beyond it are flap tips.
             top_score = next((y for y in ys if abs(y - body[1]) <= 4 * tol), None)
             bottom_score = next((y for y in ys if abs(y - body[0]) <= 4 * tol), None)
             top = max((y for y in over if y > body[1] + min_span), default=None) if top_score is not None else None
-            bottom = (min((y for y in over if y < body[0] - min_span), default=None)
-                      if bottom_score is not None else None)
+            bottom = (
+                min((y for y in over if y < body[0] - min_span), default=None) if bottom_score is not None else None
+            )
             for tip, score in ((top, top_score), (bottom, bottom_score)):
                 if tip is None or score is None:
                     continue
@@ -451,11 +464,18 @@ def geometry(d: Dieline, line_type: str | None = None, region: Region | None = N
             continue
         item: dict = {"i": i, "type": s.type.value}
         if isinstance(s, Line):
-            item.update(kind="line", start=[r(s.start[0]), r(s.start[1])], end=[r(s.end[0]), r(s.end[1])],
-                        length=r(s.length))
+            item.update(
+                kind="line", start=[r(s.start[0]), r(s.start[1])], end=[r(s.end[0]), r(s.end[1])], length=r(s.length)
+            )
         else:
-            item.update(kind="arc", start=[r(s.start[0]), r(s.start[1])], end=[r(s.end[0]), r(s.end[1])],
-                        center=[r(s.center[0]), r(s.center[1])], radius=r(s.radius), clockwise=s.clockwise)
+            item.update(
+                kind="arc",
+                start=[r(s.start[0]), r(s.start[1])],
+                end=[r(s.end[0]), r(s.end[1])],
+                center=[r(s.center[0]), r(s.center[1])],
+                radius=r(s.radius),
+                clockwise=s.clockwise,
+            )
         out.append(item)
     xmin, ymin, xmax, ymax = d.bounds(include_annotations=_annotation_only(d))
     tol = 0.001 * (25.4 if d.units == "mm" else 1.0)
@@ -558,8 +578,9 @@ def _partition_labels(draw, d: Dieline, px, small, normal, caption: bool = True)
     if not caption:
         return
     x, y = px((L / 2, 0))
-    label = f"piece {_fmt(L, 'in')} x {_fmt(H, 'in')} in" + (f", {len(slots)} slots from the {slots[0]['from']}"
-                                                              if slots else ", no slots")
+    label = f"piece {_fmt(L, 'in')} x {_fmt(H, 'in')} in" + (
+        f", {len(slots)} slots from the {slots[0]['from']}" if slots else ", no slots"
+    )
     tw = draw.textlength(label, font=normal)
     draw.text((x - tw / 2, y + 30), label, fill=(0, 0, 0), font=normal)
 
@@ -606,8 +627,10 @@ def render_set_png(plan, pieces: list[Dieline], labels: list[tuple[str, int]]) -
             t = _fmt(c, "in")
             draw.text((x - draw.textlength(t, font=small) - 6, y - 7), t, fill=(150, 60, 0), font=small)
     x, y = pv(plan.box_long / 2, plan.box_short)
-    t = (f"plan: {len(spec.long_cells)} x {len(spec.short_cells)} cells, box inside {_fmt(plan.box_long, 'in')} x "
-         f"{_fmt(plan.box_short, 'in')} in (installed cells labelled)")
+    t = (
+        f"plan: {len(spec.long_cells)} x {len(spec.short_cells)} cells, box inside {_fmt(plan.box_long, 'in')} x "
+        f"{_fmt(plan.box_short, 'in')} in (installed cells labelled)"
+    )
     draw.text((x - draw.textlength(t, font=normal) / 2, y + 6), t, fill=(0, 0, 0), font=normal)
 
     # The pieces, each in its own band, drawn with y up.
@@ -623,8 +646,10 @@ def render_set_png(plan, pieces: list[Dieline], labels: list[tuple[str, int]]) -
             _draw_segment(draw, s, px, scale)
         _partition_labels(draw, d, px, small, normal, caption=False)
         sl = d.meta.get("slots_in") or []
-        cap = (f"{label} x {qty} ({d.meta['board']}): {_fmt(d.meta['piece_in']['length'], 'in')} x "  # type: ignore[index]
-               f"{_fmt(H, 'in')} in, " + (f"{len(sl)} slots from the {sl[0]['from']}" if sl else "no slots"))
+        cap = (
+            f"{label} x {qty} ({d.meta['board']}): {_fmt(d.meta['piece_in']['length'], 'in')} x "  # type: ignore[index]
+            f"{_fmt(H, 'in')} in, " + (f"{len(sl)} slots from the {sl[0]['from']}" if sl else "no slots")
+        )
         draw.text((px((0, H))[0], px((0, H))[1] - 24), cap, fill=(0, 0, 0), font=normal)
         top = base + gap
     line1 = "partition set (not calibrated)   |   black = cut   |   plan view on top, then each piece"
@@ -633,5 +658,9 @@ def render_set_png(plan, pieces: list[Dieline], labels: list[tuple[str, int]]) -
     draw.text((10, h - LEGEND + 26), _fit(draw, line2, small, w - 20), fill=(60, 60, 60), font=small)
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
-    return buf.getvalue(), {"units": "in", "px_per_unit": round(scale, 3), "image_px": [w, h],
-                            "shows": "the set's plan view and each piece type"}
+    return buf.getvalue(), {
+        "units": "in",
+        "px_per_unit": round(scale, 3),
+        "image_px": [w, h],
+        "shows": "the set's plan view and each piece type",
+    }

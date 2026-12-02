@@ -31,9 +31,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from .artwork_sources import Sub, SourceError, parse_path
-from .curves import (MAX_IMPORT_SPLINE_POINTS, AxisEllipse, Bezier, CurveError, Nurbs, check_nurbs,
-                     reverse_curve)
+from .artwork_sources import SourceError, Sub, parse_path
+from .curves import MAX_IMPORT_SPLINE_POINTS, AxisEllipse, Bezier, CurveError, Nurbs, check_nurbs, reverse_curve
 from .shapes import Prim
 
 Point = tuple[float, float]
@@ -95,8 +94,9 @@ def apply(m: Affine, p: Point) -> Point:
 def _similar(m: Affine) -> bool:
     """Uniform scale, rotation and maybe a mirror: circles stay circles."""
     a, b, c, d = m[:4]
-    return abs(a * a + b * b - (c * c + d * d)) <= 1e-9 * (a * a + b * b + c * c + d * d) and \
-        abs(a * c + b * d) <= 1e-9 * (a * a + b * b + c * c + d * d)
+    return abs(a * a + b * b - (c * c + d * d)) <= 1e-9 * (a * a + b * b + c * c + d * d) and abs(
+        a * c + b * d
+    ) <= 1e-9 * (a * a + b * b + c * c + d * d)
 
 
 def _det(m: Affine) -> float:
@@ -140,8 +140,22 @@ _NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 _LEN = re.compile(rf"^\s*({_NUM})\s*([a-z%]*)\s*$")
 SHAPES = {"path", "rect", "circle", "ellipse", "line", "polygon", "polyline"}
 CONTAINERS = {"g", "a", "switch"}
-QUIET = {"title", "desc", "metadata", "defs", "symbol", "namedview", "style", "linearGradient", "radialGradient",
-         "stop", "pattern", "marker", "filter", "font-face"}
+QUIET = {
+    "title",
+    "desc",
+    "metadata",
+    "defs",
+    "symbol",
+    "namedview",
+    "style",
+    "linearGradient",
+    "radialGradient",
+    "stop",
+    "pattern",
+    "marker",
+    "filter",
+    "font-face",
+}
 
 
 def _tag(el: Any) -> str:
@@ -238,8 +252,15 @@ def _shape_subs(el: Any, tag: str, corrections: list[float]) -> list[Sub]:
     from .shapes import rounded_rect, transform  # noqa: PLC0415
 
     if tag == "path":
-        return parse_path(el.get("d") or "", what="an SVG path", canvas=False, corrections=corrections,
-                          strict_arcs=False, full=True, max_chars=MAX_IMPORT_PATH_CHARS)
+        return parse_path(
+            el.get("d") or "",
+            what="an SVG path",
+            canvas=False,
+            corrections=corrections,
+            strict_arcs=False,
+            full=True,
+            max_chars=MAX_IMPORT_PATH_CHARS,
+        )
     if tag == "rect":
         x, y, w, h = _num(el, "x", 0.0), _num(el, "y", 0.0), _num(el, "width"), _num(el, "height")
         rx, ry = el.get("rx"), el.get("ry")
@@ -253,14 +274,16 @@ def _shape_subs(el: Any, tag: str, corrections: list[float]) -> list[Sub]:
         # Elliptical corners: lines and quarter ellipses.
         pts = []
         cx0, cy0, cx1, cy1 = x + rxv, y + ryv, x + w - rxv, y + h - ryv
-        pieces: list[Any] = [Prim((cx0, y), (cx1, y)),
-                             AxisEllipse((cx1, cy0), (rxv, 0), (0, ryv), -math.pi / 2, math.pi / 2),
-                             Prim((x + w, cy0), (x + w, cy1)),
-                             AxisEllipse((cx1, cy1), (rxv, 0), (0, ryv), 0.0, math.pi / 2),
-                             Prim((cx1, y + h), (cx0, y + h)),
-                             AxisEllipse((cx0, cy1), (rxv, 0), (0, ryv), math.pi / 2, math.pi / 2),
-                             Prim((x, cy1), (x, cy0)),
-                             AxisEllipse((cx0, cy0), (rxv, 0), (0, ryv), math.pi, math.pi / 2)]
+        pieces: list[Any] = [
+            Prim((cx0, y), (cx1, y)),
+            AxisEllipse((cx1, cy0), (rxv, 0), (0, ryv), -math.pi / 2, math.pi / 2),
+            Prim((x + w, cy0), (x + w, cy1)),
+            AxisEllipse((cx1, cy1), (rxv, 0), (0, ryv), 0.0, math.pi / 2),
+            Prim((cx1, y + h), (cx0, y + h)),
+            AxisEllipse((cx0, cy1), (rxv, 0), (0, ryv), math.pi / 2, math.pi / 2),
+            Prim((x, cy1), (x, cy0)),
+            AxisEllipse((cx0, cy0), (rxv, 0), (0, ryv), math.pi, math.pi / 2),
+        ]
         del pts
         return [Sub([p for p in pieces if not isinstance(p, Prim) or math.dist(p.start, p.end) > 1e-12], True)]
     if tag == "circle":
@@ -302,8 +325,11 @@ def parse_svg(data: bytes) -> Parsed:
     wl, hl = _length(root.get("width"), "width"), _length(root.get("height"), "height")
     k = None
     physical = ("in", "mm", "cm", "pt", "pc")
-    ks = [dim[0] * UNITS_IN[dim[1]] / vb[idx] if len(vb) == 4 and vb[idx] > 0 else 1 / 96
-          for dim, idx in ((wl, 2), (hl, 3)) if dim and dim[1] in physical and dim[0] > 0]
+    ks = [
+        dim[0] * UNITS_IN[dim[1]] / vb[idx] if len(vb) == 4 and vb[idx] > 0 else 1 / 96
+        for dim, idx in ((wl, 2), (hl, 3))
+        if dim and dim[1] in physical and dim[0] > 0
+    ]
     if ks:
         k = ks[0]
     if len(ks) == 2 and abs(ks[0] - ks[1]) > 1e-6 * max(ks):
@@ -312,18 +338,23 @@ def parse_svg(data: bytes) -> Parsed:
         # uniform import can't do.
         par = (root.get("preserveAspectRatio") or "xMidYMid meet").split()
         if par and par[0] == "none":
-            raise ImportRefused("the SVG stretches its drawing to a width and height of another shape "
-                                "(preserveAspectRatio none); artwork is scaled uniformly, so fix the file's size or "
-                                "viewBox")
+            raise ImportRefused(
+                "the SVG stretches its drawing to a width and height of another shape "
+                "(preserveAspectRatio none); artwork is scaled uniformly, so fix the file's size or "
+                "viewBox"
+            )
         slice_ = len(par) > 1 and par[1] == "slice"
         k = max(ks) if slice_ else min(ks)
-        out.notes.append(f"the SVG's viewBox isn't the shape of its width and height, so it's scaled as SVG "
-                         f"{'slices' if slice_ else 'fits'} it ({'the larger' if slice_ else 'the smaller'} of the "
-                         "two scales)" + ("; what the slice clips off is imported whole" if slice_ else ""))
+        out.notes.append(
+            f"the SVG's viewBox isn't the shape of its width and height, so it's scaled as SVG "
+            f"{'slices' if slice_ else 'fits'} it ({'the larger' if slice_ else 'the smaller'} of the "
+            "two scales)" + ("; what the slice clips off is imported whole" if slice_ else "")
+        )
     out.units_in = k
     if k is None:
-        out.notes.append("the SVG has no physical size (px or no units), so the artwork needs a width, height or "
-                         "fit_box")
+        out.notes.append(
+            "the SVG has no physical size (px or no units), so the artwork needs a width, height or fit_box"
+        )
     ids: dict[str, Any] = {}
     count = 0
     for el in root.iter():
@@ -350,21 +381,25 @@ def parse_svg(data: bytes) -> Parsed:
         nonlocal drawn, visits
         visits += 1
         if visits > MAX_WALKED_ELEMENTS:
-            raise ImportRefused(f"the SVG has more than {MAX_WALKED_ELEMENTS} elements once its <use> references "
-                                "are expanded")
+            raise ImportRefused(
+                f"the SVG has more than {MAX_WALKED_ELEMENTS} elements once its <use> references are expanded"
+            )
         tag = _tag(el)
         st = _style(el)
         here = compose(m, _transform(el.get("transform")))
         if depth > MAX_DEPTH * 4:
             raise ImportRefused("the SVG nests too deeply")
-        hid = hidden or st.get("display") == "none" or st.get("visibility") in ("hidden", "collapse") or \
-            st.get("opacity") in ("0", "0.0")
+        hid = (
+            hidden
+            or st.get("display") == "none"
+            or st.get("visibility") in ("hidden", "collapse")
+            or st.get("opacity") in ("0", "0.0")
+        )
         if st.get("clip-path") not in (None, "none") or st.get("mask") not in (None, "none"):
             skip("clipping or masks (ignored: everything under them is imported whole)")
         if tag in QUIET:
             if tag == "style":
-                note("the SVG has a <style> sheet, which wasn't read: anything it hides or styles is imported as "
-                     "drawn")
+                note("the SVG has a <style> sheet, which wasn't read: anything it hides or styles is imported as drawn")
             return
         if tag in CONTAINERS or (tag == "svg" and depth == 0):
             for ch in el:
@@ -386,8 +421,14 @@ def parse_svg(data: bytes) -> Parsed:
                 walk(ref, t, depth + 1, hid, (*chain, href))
             return
         if tag not in SHAPES:
-            skip(f"<{tag}>" + (" (text is never imported; convert it to outlines, or use stencil_text)"
-                               if tag in ("text", "tspan", "textPath") else ""))
+            skip(
+                f"<{tag}>"
+                + (
+                    " (text is never imported; convert it to outlines, or use stencil_text)"
+                    if tag in ("text", "tspan", "textPath")
+                    else ""
+                )
+            )
             return
         if hid:
             skip("hidden elements (display none, visibility hidden or opacity 0): not imported")
@@ -407,11 +448,15 @@ def parse_svg(data: bytes) -> Parsed:
             note("stroke-only shapes are imported as their centre lines, not their stroke's outline")
         nonzero = (fill or "black") != "none" and len(subs) > 1 and st.get("fill-rule", "nonzero") == "nonzero"
         if nonzero and sum(1 for s in subs if s.closed) > MAX_NESTED_COMPARE:
-            note("a filled path has too many outlines to compare which way each runs (fill-rule nonzero), so the "
-                 "file may show solid what is cut: check the retained and discarded result")
+            note(
+                "a filled path has too many outlines to compare which way each runs (fill-rule nonzero), so the "
+                "file may show solid what is cut: check the retained and discarded result"
+            )
         elif nonzero and _same_way_nested(subs):
-            note("a filled path's inner outline runs the same way as its outer one (fill-rule nonzero), so the "
-                 "file shows it solid, but both outlines are cut: the inside comes out or stays as an island")
+            note(
+                "a filled path's inner outline runs the same way as its outer one (fill-rule nonzero), so the "
+                "file shows it solid, but both outlines are cut: the inside comes out or stays as an island"
+            )
         flip = (1.0, 0.0, 0.0, -1.0, 0.0, 0.0)  # y down to y up
         mm = compose(flip, here)
         for s in subs:
@@ -420,14 +465,17 @@ def parse_svg(data: bytes) -> Parsed:
 
     walk(root, IDENTITY, 0, False, ())
     if corrections:
-        note(f"{len(corrections)} arc{'s' if len(corrections) > 1 else ''} had radii too small for their ends and "
-             f"were enlarged (up to {max(corrections) * 100:.2f}%) as SVG does")
+        note(
+            f"{len(corrections)} arc{'s' if len(corrections) > 1 else ''} had radii too small for their ends and "
+            f"were enlarged (up to {max(corrections) * 100:.2f}%) as SVG does"
+        )
     out.unsupported = [f"{n} x {k}" if n > 1 else k for k, n in unsupported.items()]
     out.notes += notes
     if not out.subs:
-        raise ImportRefused("the SVG draws no outlines this importer reads (path, rect, circle, ellipse, line, "
-                            "polygon, polyline, use)" + (f"; it has {', '.join(out.unsupported)}" if out.unsupported
-                                                         else ""))
+        raise ImportRefused(
+            "the SVG draws no outlines this importer reads (path, rect, circle, ellipse, line, "
+            "polygon, polyline, use)" + (f"; it has {', '.join(out.unsupported)}" if out.unsupported else "")
+        )
     return out
 
 
@@ -439,9 +487,11 @@ def _same_way_nested(subs: list[Sub]) -> bool:
             continue
         pts = []
         for p in s.pieces:
-            pts += [p.start] if isinstance(p, Prim) and p.center is None else (
-                [p.point(i / 8) for i in range(8)] if not isinstance(p, Prim) else
-                _prim_points(p))
+            pts += (
+                [p.start]
+                if isinstance(p, Prim) and p.center is None
+                else ([p.point(i / 8) for i in range(8)] if not isinstance(p, Prim) else _prim_points(p))
+            )
         if len(pts) >= 3:
             polys.append(pts)
     for i, a in enumerate(polys):
@@ -511,7 +561,7 @@ def _pairs(text: str) -> list[tuple[int, str]]:
 class _Ent:
     type: str
     codes: list[tuple[int, str]]
-    vertices: list["_Ent"] = field(default_factory=list)
+    vertices: list[_Ent] = field(default_factory=list)
 
     def get(self, code: int, default: str | None = None) -> str | None:
         for c, v in self.codes:
@@ -627,8 +677,10 @@ def parse_dxf(data: bytes) -> Parsed:
     if insunits in INSUNITS_IN:
         out.units_in = INSUNITS_IN[insunits]
     else:
-        out.notes.append("the DXF doesn't say its units ($INSUNITS), so the artwork needs a width, height or fit_box"
-                         + (f" (code {insunits} isn't one this importer reads)" if insunits not in (None, 0) else ""))
+        out.notes.append(
+            "the DXF doesn't say its units ($INSUNITS), so the artwork needs a width, height or fit_box"
+            + (f" (code {insunits} isn't one this importer reads)" if insunits not in (None, 0) else "")
+        )
     unsupported: dict[str, int] = {}
     out_of_plane: list[str] = []
     count = 0
@@ -702,8 +754,9 @@ def parse_dxf(data: bytes) -> Parsed:
             return
         rule, off = colour_rule(e, inherited)
         if off:
-            unsupported["entities on layers that are off (not imported)"] = \
+            unsupported["entities on layers that are off (not imported)"] = (
                 unsupported.get("entities on layers that are off (not imported)", 0) + 1
+            )
             return
         try:
             if t == "LINE":
@@ -765,8 +818,9 @@ def parse_dxf(data: bytes) -> Parsed:
                 xs, ys = e.all(10), e.all(20)
                 ctrl = list(zip(xs, ys))
                 if not ctrl:
-                    unsupported["SPLINE given only by fit points"] = unsupported.get("SPLINE given only by fit "
-                                                                                     "points", 0) + 1
+                    unsupported["SPLINE given only by fit points"] = (
+                        unsupported.get("SPLINE given only by fit points", 0) + 1
+                    )
                     return
                 try:
                     check_nurbs(deg, knots, ctrl, weights)
@@ -785,8 +839,9 @@ def parse_dxf(data: bytes) -> Parsed:
                 u = (e.f(11), e.f(21))
                 ratio = e.f(40)
                 if not 1e-9 < ratio <= 1 + 1e-9 or math.hypot(*u) <= 1e-12:
-                    raise SourceError("an ELLIPSE with no size (its axis or ratio is zero, or the ratio isn't "
-                                      "between 0 and 1)")
+                    raise SourceError(
+                        "an ELLIPSE with no size (its axis or ratio is zero, or the ratio isn't between 0 and 1)"
+                    )
                 v = (-u[1] * ratio, u[0] * ratio) if nz > 0 else (u[1] * ratio, -u[0] * ratio)
                 t0, t1 = e.f(41, 0.0), e.f(42, math.tau)
                 span = (t1 - t0) % math.tau or math.tau
@@ -797,8 +852,9 @@ def parse_dxf(data: bytes) -> Parsed:
                 if depth >= MAX_DEPTH:
                     raise ImportRefused("blocks nest more than 8 deep")
                 if e.i(70, 1) > 1 or e.i(71, 1) > 1:
-                    unsupported["arrayed INSERT (rows or columns)"] = unsupported.get("arrayed INSERT (rows or "
-                                                                                      "columns)", 0) + 1
+                    unsupported["arrayed INSERT (rows or columns)"] = (
+                        unsupported.get("arrayed INSERT (rows or columns)", 0) + 1
+                    )
                     return
                 zcheck(e, 30)
                 name = e.get(2) or ""
@@ -812,9 +868,12 @@ def parse_dxf(data: bytes) -> Parsed:
                 r = math.radians(e.f(50, 0.0))
                 ins = (e.f(10, 0.0), e.f(20, 0.0))
                 t_ins: Affine = compose(
-                    compose((math.cos(r), math.sin(r), -math.sin(r), math.cos(r), ins[0], ins[1]),
-                            (sx, 0.0, 0.0, sy, 0.0, 0.0)),
-                    (1.0, 0.0, 0.0, 1.0, -base[0], -base[1]))
+                    compose(
+                        (math.cos(r), math.sin(r), -math.sin(r), math.cos(r), ins[0], ins[1]),
+                        (sx, 0.0, 0.0, sy, 0.0, 0.0),
+                    ),
+                    (1.0, 0.0, 0.0, 1.0, -base[0], -base[1]),
+                )
                 mm = compose(compose(m, ocs(e)), t_ins)
                 col = e.i(62, 256)
                 for ch in ents:
@@ -834,8 +893,10 @@ def parse_dxf(data: bytes) -> Parsed:
     out.subs = chain(pieces)
     _spline_budget(out.subs, ImportRefused)
     if not out.subs:
-        raise ImportRefused("the DXF draws no lines, arcs, circles, polylines, splines or ellipses"
-                            + (f"; it has {', '.join(out.unsupported)}" if out.unsupported else ""))
+        raise ImportRefused(
+            "the DXF draws no lines, arcs, circles, polylines, splines or ellipses"
+            + (f"; it has {', '.join(out.unsupported)}" if out.unsupported else "")
+        )
     return out
 
 
@@ -918,18 +979,39 @@ def to_json(subs: list[Sub]) -> list[dict[str, Any]]:
                 if p.center is None:
                     pieces.append({"l": [r(p.start[0]), r(p.start[1]), r(p.end[0]), r(p.end[1])]})
                 else:
-                    pieces.append({"a": [r(p.start[0]), r(p.start[1]), r(p.end[0]), r(p.end[1]), r(p.center[0]),
-                                         r(p.center[1]), int(p.clockwise), int(p.full)]})
+                    pieces.append(
+                        {
+                            "a": [
+                                r(p.start[0]),
+                                r(p.start[1]),
+                                r(p.end[0]),
+                                r(p.end[1]),
+                                r(p.center[0]),
+                                r(p.center[1]),
+                                int(p.clockwise),
+                                int(p.full),
+                            ]
+                        }
+                    )
             elif isinstance(p, Bezier):
                 pieces.append({"b": [[r(x), r(y)] for x, y in p.pts]})
             elif isinstance(p, AxisEllipse):
-                pieces.append({"e": [r(p.c[0]), r(p.c[1]), r(p.u[0]), r(p.u[1]), r(p.v[0]), r(p.v[1]), r(p.th0),
-                                     r(p.dth)]})
+                pieces.append(
+                    {"e": [r(p.c[0]), r(p.c[1]), r(p.u[0]), r(p.u[1]), r(p.v[0]), r(p.v[1]), r(p.th0), r(p.dth)]}
+                )
             elif isinstance(p, Nurbs):
                 # Knots, control points and weights at full precision: rounding can merge close knots (a smooth join
                 # read back as a corner) or zero a tiny weight.
-                pieces.append({"n": {"d": p.degree, "k": [float(k) for k in p.knots],
-                                     "c": [[float(x), float(y)] for x, y in p.ctrl], "w": [float(w) for w in p.weights]}})
+                pieces.append(
+                    {
+                        "n": {
+                            "d": p.degree,
+                            "k": [float(k) for k in p.knots],
+                            "c": [[float(x), float(y)] for x, y in p.ctrl],
+                            "w": [float(w) for w in p.weights],
+                        }
+                    }
+                )
             else:
                 raise SourceError(f"can't store a {type(p).__name__}")
         item: dict[str, Any] = {"closed": s.closed, "pieces": pieces}
@@ -947,8 +1029,11 @@ def from_json(raw: Any) -> list[Sub]:
     total = 0
 
     def nums(v: Any, n: int) -> list[float]:
-        if not isinstance(v, list) or len(v) != n or not all(
-                isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v):
+        if (
+            not isinstance(v, list)
+            or len(v) != n
+            or not all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)
+        ):
             raise SourceError("imported geometry has a malformed piece")
         return [float(x) for x in v]
 
@@ -967,7 +1052,7 @@ def from_json(raw: Any) -> list[Sub]:
                 raise SourceError("imported geometry is too large")
             if not isinstance(p, dict) or len(p) != 1:
                 raise SourceError("imported geometry has a malformed piece")
-            (k, v), = p.items()
+            ((k, v),) = p.items()
             if k == "l":
                 a = nums(v, 4)
                 pieces.append(Prim((a[0], a[1]), (a[2], a[3])))
@@ -1006,5 +1091,7 @@ def _spline_budget(subs: list[Sub], error: type[Exception]) -> None:
     the slow part of building it."""
     n = sum(len(p.ctrl) for s in subs for p in s.pieces if isinstance(p, Nurbs))
     if n > MAX_IMPORT_SPLINE_POINTS:
-        raise error(f"the file's splines have {n} control points in all, over the {MAX_IMPORT_SPLINE_POINTS} an "
-                    "import can take; simplify them or import the drawing in parts")
+        raise error(
+            f"the file's splines have {n} control points in all, over the {MAX_IMPORT_SPLINE_POINTS} an "
+            "import can take; simplify them or import the drawing in parts"
+        )

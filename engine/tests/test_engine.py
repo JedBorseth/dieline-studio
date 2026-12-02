@@ -19,8 +19,8 @@ from dieline_engine.settings import SettingsStore
 from dieline_engine.styles import Dims, get_style
 
 
-def rsc(l=14.0, w=8.0, d=6.0, board="32 B KR", **options) -> Dieline:
-    return get_style("reg-glio-nx").make(Dims(l, w, d), get_board(board), options)
+def rsc(length=14.0, w=8.0, d=6.0, board="32 B KR", **options) -> Dieline:
+    return get_style("reg-glio-nx").make(Dims(length, w, d), get_board(board), options)
 
 
 def test_rsc_follows_reg_glio_nx_formulas():
@@ -70,10 +70,21 @@ def test_cf2_round_trip():
 
 
 def test_cf2_reader_expands_subroutines_and_inches():
-    text = "\n".join([
-        "$BOF", "V2", "MAIN,test", "UI", "C,box,1,0,90,1,1", "END",
-        "SUB,box", "L,2,1,0,0,0,1,0,0,0", "L,2,2,0,0,0,0,1,0,0", "END", "$EOF",
-    ])
+    text = "\n".join(
+        [
+            "$BOF",
+            "V2",
+            "MAIN,test",
+            "UI",
+            "C,box,1,0,90,1,1",
+            "END",
+            "SUB,box",
+            "L,2,1,0,0,0,1,0,0,0",
+            "L,2,2,0,0,0,0,1,0,0",
+            "END",
+            "$EOF",
+        ]
+    )
     res = read_cf2(text)
     lines = res.dieline.segments
     assert len(lines) == 2
@@ -115,9 +126,14 @@ def test_export_writes_into_output_dir_only(tmp_path):
 def test_rpc_round_trip(tmp_path):
     out = io.StringIO()
     server = Server(out, SettingsStore(tmp_path / "settings.json"))
-    server._dispatch({"jsonrpc": "2.0", "id": 1, "method": "box.create",
-                      "params": {"style": "reg-glio-nx", "length": 14, "width": 8, "depth": 6,
-                                 "board": "32 B KR"}})
+    server._dispatch(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "box.create",
+            "params": {"style": "reg-glio-nx", "length": 14, "width": 8, "depth": 6, "board": "32 B KR"},
+        }
+    )
     server._dispatch({"jsonrpc": "2.0", "id": 2, "method": "nope"})
     server._dispatch({"jsonrpc": "2.0", "id": 3, "method": "box.create", "params": {"style": "x"}})
     replies = [json.loads(line) for line in out.getvalue().splitlines()]
@@ -166,11 +182,19 @@ def test_arc_overlap_uses_swept_intervals():
 
 def test_cf2_nested_rotation_under_mirror():
     # Outer call mirrors x; inner call rotates 90deg. (1,0) -> rot90 -> (0,1) -> mirror x -> (0,1).
-    text = "\n".join([
-        "MAIN,m", "C,outer,0,0,0,-1,1", "END",
-        "SUB,outer", "C,inner,0,0,90,1,1", "END",
-        "SUB,inner", "L,2,1,0,0,0,1,0,0,0", "END",
-    ])
+    text = "\n".join(
+        [
+            "MAIN,m",
+            "C,outer,0,0,0,-1,1",
+            "END",
+            "SUB,outer",
+            "C,inner,0,0,90,1,1",
+            "END",
+            "SUB,inner",
+            "L,2,1,0,0,0,1,0,0,0",
+            "END",
+        ]
+    )
     line = read_cf2(text).dieline.segments[0]
     assert line.end == pytest.approx((0.0, 1.0))
     # Mirror applies after rotation inside one call: (1,0) -> rot90 -> (0,1) -> flip y -> (0,-1).
@@ -206,7 +230,6 @@ from types import SimpleNamespace as NS  # noqa: E402
 
 from dieline_engine import agent as agent_mod  # noqa: E402
 
-
 FINISH = {"tool_use": "tool_calls", "end_turn": "stop", "refusal": "content_filter", "max_tokens": "length"}
 
 
@@ -216,15 +239,32 @@ def _chunks(response):
     calls = [b for b in response.content if b.type == "tool_use"]
     for b in response.content:
         if b.type == "text":
-            out.append(NS(model_extra={}, choices=[NS(finish_reason=None, delta=NS(
-                content=b.text, tool_calls=None, model_extra={}))]))
+            out.append(
+                NS(
+                    model_extra={},
+                    choices=[NS(finish_reason=None, delta=NS(content=b.text, tool_calls=None, model_extra={}))],
+                )
+            )
     for i, b in enumerate(calls):
         args = json.dumps(b.input)
         half = len(args) // 2  # arguments arrive in pieces
         for piece, first in ((args[:half], True), (args[half:], False)):
             fn = NS(name=b.name if first else None, arguments=piece)
-            out.append(NS(model_extra={}, choices=[NS(finish_reason=None, delta=NS(
-                content=None, tool_calls=[NS(index=i, id=b.id if first else None, function=fn)], model_extra={}))]))
+            out.append(
+                NS(
+                    model_extra={},
+                    choices=[
+                        NS(
+                            finish_reason=None,
+                            delta=NS(
+                                content=None,
+                                tool_calls=[NS(index=i, id=b.id if first else None, function=fn)],
+                                model_extra={},
+                            ),
+                        )
+                    ],
+                )
+            )
     out.append(NS(model_extra={}, choices=[NS(finish_reason=FINISH[response.stop_reason], delta=None)]))
     return out
 
@@ -321,8 +361,7 @@ def test_agent_refusal_discards_turn_but_keeps_the_shown_design(monkeypatch, tmp
 
 def test_agent_max_steps_discards_turn(monkeypatch, tmp_path):
     responses = [
-        NS(stop_reason="tool_use", content=[_tool_use(f"t{i}", "list_options", {})])
-        for i in range(agent_mod.MAX_STEPS)
+        NS(stop_reason="tool_use", content=[_tool_use(f"t{i}", "list_options", {})]) for i in range(agent_mod.MAX_STEPS)
     ]
     _, s, events, _ = _run(monkeypatch, tmp_path, responses)
     assert s.messages == []
@@ -405,8 +444,8 @@ def test_cancel_during_create_does_not_keep_an_unshown_design(monkeypatch, tmp_p
 
 # --- R&L standards ------------------------------------------------------------
 
-from dieline_engine.dxf import write_dxf  # noqa: E402
 from dieline_engine.checks import fmt_in  # noqa: E402
+from dieline_engine.dxf import write_dxf  # noqa: E402
 
 
 def _creases(d):
@@ -443,8 +482,9 @@ def test_glue_lug_is_on_the_left_like_rl_exports():
     assert {free_edge[0].start[1], free_edge[0].end[1]} == {0.0, height}
 
 
-@pytest.mark.parametrize("top,bottom", [("regular", "regular"), ("full_overlap", "cssc"), ("gap_lap", "regular"),
-                                        ("cssc", "full_overlap")])
+@pytest.mark.parametrize(
+    "top,bottom", [("regular", "regular"), ("full_overlap", "cssc"), ("gap_lap", "regular"), ("cssc", "full_overlap")]
+)
 @pytest.mark.parametrize("closure", ["inside", "outside"])
 def test_flap_styles_pass_geometry_checks(top, bottom, closure):
     d = rsc(24, 12, 10, "48 BC KR", top_flaps=top, bottom_flaps=bottom, closure=closure)
@@ -529,12 +569,15 @@ def test_dxf_matches_sample_table_format(tmp_path):
     assert text.count("LINE\r\n  8\r\nDesign\r\n  6\r\nCONTINUOUS\r\n 62\r\n1\r\n") == 34  # cuts
     assert write_dxf(read_cf2(write_cf2(d)).dieline) == text  # mm reader to inch DXF
     assert text.count(" 62\r\n2\r\n") == 12  # creases
-    out = designs.export(BoxParams(style="reg-glio-nx", length=14, width=8, depth=6), tmp_path, "RL26-0999",
-                         ["cf2", "dxf"])
+    out = designs.export(
+        BoxParams(style="reg-glio-nx", length=14, width=8, depth=6), tmp_path, "RL26-0999", ["cf2", "dxf"]
+    )
     assert [p.rsplit("/", 1)[-1].rsplit("\\", 1)[-1] for p in out["paths"]] == ["RL26-0999.cf2", "RL26-0999.dxf"]
     job = json.loads(open(out["job_path"]).read())
     assert out["job_path"].endswith("RL26-0999.dieline.json")
-    assert job["format"] == "dieline-studio-job" and [f.replace("\\", "/").rsplit("/", 1)[-1] for f in job["files"]] == ["RL26-0999.cf2", "RL26-0999.dxf"]
+    assert job["format"] == "dieline-studio-job" and [
+        f.replace("\\", "/").rsplit("/", 1)[-1] for f in job["files"]
+    ] == ["RL26-0999.cf2", "RL26-0999.dxf"]
     # The record rebuilds the same design.
     again = designs.create_box(BoxParams.model_validate(job["parts"][0]["params"]))
     assert again["cf2"] == designs.create_box(BoxParams(style="reg-glio-nx", length=14, width=8, depth=6))["cf2"]
@@ -587,9 +630,18 @@ def test_shop_fraction_notations():
 
 @pytest.mark.parametrize("style", ["reg-glio-nx", "reg-gli-ext"])
 def test_gap_lap_applies_independently_to_both_ends(style):
-    p = BoxParams(style=style, length=14, width=9, depth=6, options={
-        "top_flaps": "gap_lap", "bottom_flaps": "gap_lap", "top_lap": 3.0625, "bottom_lap": -0.5,
-    })
+    p = BoxParams(
+        style=style,
+        length=14,
+        width=9,
+        depth=6,
+        options={
+            "top_flaps": "gap_lap",
+            "bottom_flaps": "gap_lap",
+            "top_lap": 3.0625,
+            "bottom_lap": -0.5,
+        },
+    )
     summary = designs.build(p).meta
     assert summary["top_flaps_in"] == [6.03125, 6.03125]
     assert summary["bottom_flaps_in"] == [4.25, 4.25]
@@ -615,7 +667,7 @@ def test_export_never_mixes_file_sets(tmp_path):
 
 def test_dxf_can_go_to_a_separate_sample_folder(tmp_path):
     p = BoxParams(style="reg-glio-nx", length=14, width=8, depth=6)
-    out = designs.export(p, tmp_path / "cad", "RL26-0002", ["cf2", "dxf"], dxf_dir=tmp_path / "samples")
+    designs.export(p, tmp_path / "cad", "RL26-0002", ["cf2", "dxf"], dxf_dir=tmp_path / "samples")
     assert (tmp_path / "samples" / "RL26-0002.dxf").exists() and (tmp_path / "cad" / "RL26-0002.cf2").exists()
     # Another export folder's job of the same name owns the sample-table DXF: never touched, even to replace.
     with pytest.raises(publish.OwnedByAnother, match=r"RL26-0002 in .*cad"):
@@ -632,10 +684,19 @@ def test_same_second_replacements_keep_each_revision(tmp_path, monkeypatch):
     cad, samples = tmp_path / "cad", tmp_path / "samples"
     params = BoxParams.model_validate(BOX)
     for length in (14, 16, 18):
-        designs.export(params.model_copy(update={"length": length}), cad, "job", ["cf2", "dxf"],
-                       overwrite=True, dxf_dir=samples, confirm_pickup=True)
-    jobs = {p.parent.name: json.loads(p.read_text())["parts"][0]["params"]["length"]
-            for p in (cad / "superseded").glob("*/job.dieline.json")}
+        designs.export(
+            params.model_copy(update={"length": length}),
+            cad,
+            "job",
+            ["cf2", "dxf"],
+            overwrite=True,
+            dxf_dir=samples,
+            confirm_pickup=True,
+        )
+    jobs = {
+        p.parent.name: json.loads(p.read_text())["parts"][0]["params"]["length"]
+        for p in (cad / "superseded").glob("*/job.dieline.json")
+    }
     assert sorted(jobs.values()) == [14, 16]
     assert {p.parent.name for p in (publish.pending_dir(samples) / "superseded").glob("*/job.dxf")} == jobs.keys()
 
@@ -665,8 +726,15 @@ def test_export_rolls_back_when_a_rename_fails(tmp_path, monkeypatch, failure):
 
     hook_moves(monkeypatch, before=fail_once)
     with pytest.raises(PermissionError, match="injected"):
-        designs.export(params.model_copy(update={"length": 16}), cad, "job", ["cf2", "dxf"],
-                       overwrite=True, dxf_dir=samples, confirm_pickup=True)
+        designs.export(
+            params.model_copy(update={"length": 16}),
+            cad,
+            "job",
+            ["cf2", "dxf"],
+            overwrite=True,
+            dxf_dir=samples,
+            confirm_pickup=True,
+        )
     # Nothing changed, and nothing was left behind: no staging, journal, lock or empty archive.
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == original
 
@@ -732,10 +800,13 @@ def test_ui_and_agent_exports_compete_for_one_name(tmp_path):
             return None
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        ui = pool.submit(attempt, lambda: server._export(
-            {"params": {**BOX, "length": 16}, "filename": "job", "formats": ["dxf"]}))
-        chat = pool.submit(attempt, lambda: server.agent._dispatch(
-            turn, "export_files", {"filename": "job", "formats": ["cf2", "dxf"]}))
+        ui = pool.submit(
+            attempt, lambda: server._export({"params": {**BOX, "length": 16}, "filename": "job", "formats": ["dxf"]})
+        )
+        chat = pool.submit(
+            attempt,
+            lambda: server.agent._dispatch(turn, "export_files", {"filename": "job", "formats": ["cf2", "dxf"]}),
+        )
         ui_won, chat_won = ui.result() is not None, chat.result() is not None
     server._pool.shutdown()
     assert ui_won != chat_won
@@ -755,7 +826,6 @@ def test_stopped_agent_export_cannot_publish_after_staging(tmp_path, monkeypatch
     made = ag.store.mutate("s1", lambda cur: new_design(BoxParams.model_validate(BOX)))
     t.binding = (made["design_id"], made["revision"])
 
-
     write = publish.fsync_write
 
     def stop_after_stage(path, data):
@@ -771,10 +841,20 @@ def test_stopped_agent_export_cannot_publish_after_staging(tmp_path, monkeypatch
 def _v1(record):
     """The version 1 record the same export used to write: one part, at the top level."""
     part = record["parts"][0]
-    return {"format": "dieline-studio-job", "version": 1, "engine": record["engine"],
-            "exported_at": record["exported_at"], "name": record["name"], "stem": record["stem"],
-            "params": part["params"], "board": part["board"], "summary": part["summary"],
-            "geometry_sha256": part["geometry_sha256"], "checks": part["checks"], "files": record["files"]}
+    return {
+        "format": "dieline-studio-job",
+        "version": 1,
+        "engine": record["engine"],
+        "exported_at": record["exported_at"],
+        "name": record["name"],
+        "stem": record["stem"],
+        "params": part["params"],
+        "board": part["board"],
+        "summary": part["summary"],
+        "geometry_sha256": part["geometry_sha256"],
+        "checks": part["checks"],
+        "files": record["files"],
+    }
 
 
 def _with_part(record, **fields):
@@ -804,16 +884,28 @@ def test_open_job_reports_changes(tmp_path, monkeypatch):
         changed = designs.open_job(rec)
         assert any("IL was 1/8 in, now 1/16 in" in c for c in changed["changes"])
         assert any(c.startswith("body height") for c in changed["changes"])
-    bad_parts = ({"board": [1]}, {"board": {"cal_in": float("inf")}}, {"summary": "blank"},
-                 {"geometry_sha256": "bad"}, {"quantity": 0})
+    bad_parts = (
+        {"board": [1]},
+        {"board": {"cal_in": float("inf")}},
+        {"summary": "blank"},
+        {"geometry_sha256": "bad"},
+        {"quantity": 0},
+    )
     for overrides in bad_parts:
         with pytest.raises(ValueError):
             designs.open_job(_with_part(record, **overrides))
         if "quantity" not in overrides:
             with pytest.raises(ValueError):
                 designs.open_job({**_v1(record), **overrides})
-    for overrides in ({"version": 99}, {"version": True}, {"version": 0}, {"version": -1}, {"stem": 7},
-                      {"parts": []}, {"parts": [1]}):
+    for overrides in (
+        {"version": 99},
+        {"version": True},
+        {"version": 0},
+        {"version": -1},
+        {"stem": 7},
+        {"parts": []},
+        {"parts": [1]},
+    ):
         with pytest.raises(ValueError):
             designs.open_job({**record, **overrides})
     with pytest.raises(ValueError):
@@ -916,8 +1008,9 @@ def test_replacing_a_set_finds_its_dxf_in_an_earlier_sample_folder(tmp_path):
     with pytest.raises(designs.ExportExists) as exc:
         designs.export(b, tmp_path / "cad", "RL26-0010", ["cf2", "dxf"], dxf_dir=tmp_path / "samples-b")
     assert "RL26-0010.dxf" in exc.value.names
-    out = designs.export(b, tmp_path / "cad", "RL26-0010", ["cf2", "dxf"], overwrite=True,
-                         dxf_dir=tmp_path / "samples-b")
+    out = designs.export(
+        b, tmp_path / "cad", "RL26-0010", ["cf2", "dxf"], overwrite=True, dxf_dir=tmp_path / "samples-b"
+    )
     # Removing a file from the old sample folder is a replacement: it waits for the designer.
     assert out["sample_table"]["status"] == "pending"
     assert (tmp_path / "samples-a" / "RL26-0010.dxf").exists()
@@ -962,11 +1055,14 @@ def test_create_box_result_includes_a_picture(monkeypatch, tmp_path):
 def test_view_and_geometry_tools(monkeypatch, tmp_path):
     responses = [
         NS(stop_reason="tool_use", content=[_tool_use("t1", "create_box", BOX)]),
-        NS(stop_reason="tool_use", content=[
-            _tool_use("t2", "view_design", {"region": [0, 0, 4, 6]}),
-            _tool_use("t3", "get_geometry", {"line_type": "crease"}),
-            _tool_use("t4", "view_design", {"region": [4, 0, 1, 6]}),
-        ]),
+        NS(
+            stop_reason="tool_use",
+            content=[
+                _tool_use("t2", "view_design", {"region": [0, 0, 4, 6]}),
+                _tool_use("t3", "get_geometry", {"line_type": "crease"}),
+                _tool_use("t4", "view_design", {"region": [4, 0, 1, 6]}),
+            ],
+        ),
         NS(stop_reason="end_turn", content=[_text("Checked.")]),
     ]
     _, s, events, _ = _run(monkeypatch, tmp_path, responses)
@@ -1014,14 +1110,24 @@ def test_read_file_tool_returns_picture_and_scores(monkeypatch, tmp_path):
     designs.export(BoxParams(style="reg-glio-nx", length=14, width=8, depth=6), root, "RL26-0502", ["dxf"])
     store = SettingsStore(tmp_path / "settings.json")
     store.update({"reference_dirs": [str(root)]})
-    monkeypatch.setattr(agent_mod.openai, "OpenAI", _fake_client([
-        NS(stop_reason="tool_use", content=[
-            _tool_use("t1", "read_file", {"path": str(root / "RL26-0502.dxf")}),
-            _tool_use("t2", "get_geometry", {"path": str(root / "RL26-0502.dxf"), "line_type": "crease"}),
-            _tool_use("t3", "read_file", {"path": str(tmp_path / "settings.json")}),
-        ]),
-        NS(stop_reason="end_turn", content=[_text("ok")]),
-    ], []))
+    monkeypatch.setattr(
+        agent_mod.openai,
+        "OpenAI",
+        _fake_client(
+            [
+                NS(
+                    stop_reason="tool_use",
+                    content=[
+                        _tool_use("t1", "read_file", {"path": str(root / "RL26-0502.dxf")}),
+                        _tool_use("t2", "get_geometry", {"path": str(root / "RL26-0502.dxf"), "line_type": "crease"}),
+                        _tool_use("t3", "read_file", {"path": str(tmp_path / "settings.json")}),
+                    ],
+                ),
+                NS(stop_reason="end_turn", content=[_text("ok")]),
+            ],
+            [],
+        ),
+    )
     monkeypatch.setattr(store, "api_key", lambda: "sk-or-v1-test")
     ag = agent_mod.Agent(store, lambda e: None)
     s, t = _start(ag)
@@ -1101,14 +1207,22 @@ def test_reading_a_reference_marks_the_chat_private(monkeypatch, tmp_path):
     store = SettingsStore(tmp_path / "settings.json")
     store.update({"reference_dirs": [str(root)]})
     calls = []
-    monkeypatch.setattr(agent_mod.openai, "OpenAI", _fake_client([
-        NS(stop_reason="tool_use", content=[_tool_use("t1", "read_file", {"path": str(root / "spec.txt")})]),
-        NS(stop_reason="end_turn", content=[_text("ok")]),
-    ], calls))
+    monkeypatch.setattr(
+        agent_mod.openai,
+        "OpenAI",
+        _fake_client(
+            [
+                NS(stop_reason="tool_use", content=[_tool_use("t1", "read_file", {"path": str(root / "spec.txt")})]),
+                NS(stop_reason="end_turn", content=[_text("ok")]),
+            ],
+            calls,
+        ),
+    )
     seen_tools = []
     orig = agent_mod.tools_for
-    monkeypatch.setattr(agent_mod, "tools_for",
-                        lambda cfg, private=False: seen_tools.append(private) or orig(cfg, private))
+    monkeypatch.setattr(
+        agent_mod, "tools_for", lambda cfg, private=False: seen_tools.append(private) or orig(cfg, private)
+    )
     ag = agent_mod.Agent(store, lambda e: None)
     s, t = _start(ag)
     ag._run_turn(s, t, "sk-or-v1-test", ag.settings.settings)
@@ -1128,9 +1242,40 @@ def test_region_geometry_includes_segments_crossing_the_window():
 def test_dxf_reader_reports_what_it_skips():
     from dieline_engine.dxf import read_dxf
 
-    text = "\n".join(["0", "SECTION", "2", "ENTITIES", "0", "LWPOLYLINE", "8", "0", "0", "TEXT", "8", "0",
-                      "0", "LINE", "8", "0", "62", "1", "10", "0", "20", "0", "11", "1", "21", "0",
-                      "0", "ENDSEC", "0", "EOF"])
+    text = "\n".join(
+        [
+            "0",
+            "SECTION",
+            "2",
+            "ENTITIES",
+            "0",
+            "LWPOLYLINE",
+            "8",
+            "0",
+            "0",
+            "TEXT",
+            "8",
+            "0",
+            "0",
+            "LINE",
+            "8",
+            "0",
+            "62",
+            "1",
+            "10",
+            "0",
+            "20",
+            "0",
+            "11",
+            "1",
+            "21",
+            "0",
+            "0",
+            "ENDSEC",
+            "0",
+            "EOF",
+        ]
+    )
     d, warnings = read_dxf(text)
     assert len(d.segments) == 1
     assert any("1 LWPOLYLINE" in w and "1 TEXT" in w for w in warnings)

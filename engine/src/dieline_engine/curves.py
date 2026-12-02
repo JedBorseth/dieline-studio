@@ -68,7 +68,7 @@ class Curve:
         span = min(t + h, 1.0) - max(t - h, 0.0)
         return ((b[0] - a[0]) / span, (b[1] - a[1]) / span)
 
-    def map(self, f) -> "Curve":
+    def map(self, f) -> Curve:
         """The curve through an affine map f (points only)."""
         return Mapped(self, f)
 
@@ -77,7 +77,7 @@ class Curve:
         span and sit still in the rest, so sampling looks at every span, not only evenly along t."""
         return [0.0, 1.0]
 
-    def pieces(self) -> list["Curve"]:
+    def pieces(self) -> list[Curve]:
         """The curve cut where it may turn a corner (a spline's C0 knots), each piece its own curve on
         [0, 1]: differences taken inside a piece never reach across a corner."""
         return [self]
@@ -113,8 +113,12 @@ class Curve:
         for piece in self.pieces():
             brk = piece.breaks()
             # Evenly, and four through each span (a spline of thousands of spans stays quick).
-            ts = sorted({*(i / n for i in range(n + 1)),
-                         *(a + (b - a) * j / 4 for a, b in zip(brk, brk[1:]) if b > a for j in range(4))})
+            ts = sorted(
+                {
+                    *(i / n for i in range(n + 1)),
+                    *(a + (b - a) * j / 4 for a, b in zip(brk, brk[1:]) if b > a for j in range(4)),
+                }
+            )
             got = _radii(piece, brk, ts)
             # Refine round the tightest few: a hairpin's peak can sit between samples.
             for _ in range(6):  # each round narrows the bracket round each of the tightest
@@ -136,8 +140,13 @@ def sample_ts(curve: Curve, n: int = 48, per: int | None = None) -> list[float]:
     """t values along a curve: n evenly, and `per` (else the curve's own) through each span."""
     ts = curve.breaks()
     per = (per or curve.per_span()) if len(ts) > 2 else 1
-    return sorted({*(i / n for i in range(n + 1)),
-                   *(a + (b - a) * j / per for a, b in zip(ts, ts[1:]) if b > a for j in range(per)), 1.0})
+    return sorted(
+        {
+            *(i / n for i in range(n + 1)),
+            *(a + (b - a) * j / per for a, b in zip(ts, ts[1:]) if b > a for j in range(per)),
+            1.0,
+        }
+    )
 
 
 def sample_points(curve: Curve, n: int = 48) -> list[Point]:
@@ -243,21 +252,29 @@ class Bezier(Curve):
         p = self.pts
         u = 1 - t
         if len(p) == 3:
-            return (u * u * p[0][0] + 2 * u * t * p[1][0] + t * t * p[2][0],
-                    u * u * p[0][1] + 2 * u * t * p[1][1] + t * t * p[2][1])
-        return (u ** 3 * p[0][0] + 3 * u * u * t * p[1][0] + 3 * u * t * t * p[2][0] + t ** 3 * p[3][0],
-                u ** 3 * p[0][1] + 3 * u * u * t * p[1][1] + 3 * u * t * t * p[2][1] + t ** 3 * p[3][1])
+            return (
+                u * u * p[0][0] + 2 * u * t * p[1][0] + t * t * p[2][0],
+                u * u * p[0][1] + 2 * u * t * p[1][1] + t * t * p[2][1],
+            )
+        return (
+            u**3 * p[0][0] + 3 * u * u * t * p[1][0] + 3 * u * t * t * p[2][0] + t**3 * p[3][0],
+            u**3 * p[0][1] + 3 * u * u * t * p[1][1] + 3 * u * t * t * p[2][1] + t**3 * p[3][1],
+        )
 
     def deriv(self, t: float, h: float = 1e-6) -> Point:  # exact: h unused
         p = self.pts
         u = 1 - t
         if len(p) == 3:
-            return (2 * u * (p[1][0] - p[0][0]) + 2 * t * (p[2][0] - p[1][0]),
-                    2 * u * (p[1][1] - p[0][1]) + 2 * t * (p[2][1] - p[1][1]))
-        return (3 * u * u * (p[1][0] - p[0][0]) + 6 * u * t * (p[2][0] - p[1][0]) + 3 * t * t * (p[3][0] - p[2][0]),
-                3 * u * u * (p[1][1] - p[0][1]) + 6 * u * t * (p[2][1] - p[1][1]) + 3 * t * t * (p[3][1] - p[2][1]))
+            return (
+                2 * u * (p[1][0] - p[0][0]) + 2 * t * (p[2][0] - p[1][0]),
+                2 * u * (p[1][1] - p[0][1]) + 2 * t * (p[2][1] - p[1][1]),
+            )
+        return (
+            3 * u * u * (p[1][0] - p[0][0]) + 6 * u * t * (p[2][0] - p[1][0]) + 3 * t * t * (p[3][0] - p[2][0]),
+            3 * u * u * (p[1][1] - p[0][1]) + 6 * u * t * (p[2][1] - p[1][1]) + 3 * t * t * (p[3][1] - p[2][1]),
+        )
 
-    def map(self, f) -> "Curve":
+    def map(self, f) -> Curve:
         return Bezier(tuple(f(q) for q in self.pts))  # affine maps keep Béziers Béziers
 
 
@@ -289,7 +306,7 @@ class EllipseArc(Curve):
         for i in range(n + 1):
             th = self.th0 + self.dth * i / n
             s, c = math.sin(th), math.cos(th)
-            r = (self.rx ** 2 * s * s + self.ry ** 2 * c * c) ** 1.5 / (self.rx * self.ry)
+            r = (self.rx**2 * s * s + self.ry**2 * c * c) ** 1.5 / (self.rx * self.ry)
             out.append((r, self.point(i / n)))
         return out
 
@@ -315,13 +332,13 @@ class AxisEllipse(Curve):
         co, si = math.cos(th), math.sin(th)
         return ((-self.u[0] * si + self.v[0] * co) * self.dth, (-self.u[1] * si + self.v[1] * co) * self.dth)
 
-    def map(self, f) -> "Curve":
+    def map(self, f) -> Curve:
         o = f((0.0, 0.0))
         lin = lambda w: (f(w)[0] - o[0], f(w)[1] - o[1])  # noqa: E731
         return AxisEllipse(f(self.c), lin(self.u), lin(self.v), self.th0, self.dth)
 
 
-def axis_ellipse(e: "EllipseArc") -> AxisEllipse:
+def axis_ellipse(e: EllipseArc) -> AxisEllipse:
     cp, sp = math.cos(e.phi), math.sin(e.phi)
     return AxisEllipse(e.c, (e.rx * cp, e.rx * sp), (-e.ry * sp, e.ry * cp), e.th0, e.dth)
 
@@ -335,8 +352,9 @@ def reverse_curve(c: Curve) -> Curve:
         return EllipseArc(c.c, c.rx, c.ry, c.phi, c.th0 + c.dth, -c.dth)
     if isinstance(c, Nurbs):
         a, b = c.knots[0], c.knots[-1]
-        return Nurbs(c.degree, tuple(a + b - k for k in reversed(c.knots)), tuple(reversed(c.ctrl)),
-                     tuple(reversed(c.weights)))
+        return Nurbs(
+            c.degree, tuple(a + b - k for k in reversed(c.knots)), tuple(reversed(c.ctrl)), tuple(reversed(c.weights))
+        )
     raise CurveError(f"can't reverse a {type(c).__name__}")
 
 
@@ -387,8 +405,10 @@ class Nurbs(Curve):
 
     def _local(self, s: int) -> list[list[float]]:
         w = self.weights
-        return [[self.ctrl[j][0] * (w[j] if w else 1.0), self.ctrl[j][1] * (w[j] if w else 1.0), w[j] if w else 1.0]
-                for j in range(s - self.degree, s + 1)]
+        return [
+            [self.ctrl[j][0] * (w[j] if w else 1.0), self.ctrl[j][1] * (w[j] if w else 1.0), w[j] if w else 1.0]
+            for j in range(s - self.degree, s + 1)
+        ]
 
     def at(self, u: float, s: int) -> Point:
         """The point at knot value u, evaluated on span s (s's left end, or a knot's left limit)."""
@@ -407,7 +427,7 @@ class Nurbs(Curve):
         if not h > 0:
             return None
         off = max(0, s - p - 1)
-        k = tuple((x - a) / h for x in self.knots[off:s + p + 3])
+        k = tuple((x - a) / h for x in self.knots[off : s + p + 3])
         u, s_full, s = (u - a) / h, s, s - off
         q = self._local(s_full)
         c = _deboor(q, p, s, u, k, 0)
@@ -500,8 +520,10 @@ class Nurbs(Curve):
         u = k[p] + (k[n + 1] - k[p]) * min(max(t, 0.0), 1.0)
         s = self._span(u)
         w = self.weights
-        d = [(self.ctrl[j][0] * (w[j] if w else 1.0), self.ctrl[j][1] * (w[j] if w else 1.0), w[j] if w else 1.0)
-             for j in range(s - p, s + 1)]
+        d = [
+            (self.ctrl[j][0] * (w[j] if w else 1.0), self.ctrl[j][1] * (w[j] if w else 1.0), w[j] if w else 1.0)
+            for j in range(s - p, s + 1)
+        ]
         for r in range(1, p + 1):
             for j in range(p, r - 1, -1):
                 i = s - p + j
@@ -511,7 +533,7 @@ class Nurbs(Curve):
         x, y, ww = d[p]
         return (x / ww, y / ww)
 
-    def map(self, f) -> "Curve":
+    def map(self, f) -> Curve:
         return Nurbs(self.degree, self.knots, tuple(f(q) for q in self.ctrl), self.weights)
 
     def breaks(self) -> list[float]:
@@ -520,7 +542,7 @@ class Nurbs(Curve):
         lo, hi = k[p], k[len(self.ctrl)]
         if hi <= lo:
             return [0.0, 1.0]
-        return sorted({0.0, 1.0, *((u - lo) / (hi - lo) for u in k[p:len(self.ctrl) + 1])})
+        return sorted({0.0, 1.0, *((u - lo) / (hi - lo) for u in k[p : len(self.ctrl) + 1])})
 
     def pieces(self) -> list[Curve]:
         """Cut at each interior knot repeated degree times or more: only there can it turn a corner."""
@@ -528,7 +550,7 @@ class Nurbs(Curve):
         lo, hi = k[p], k[len(self.ctrl)]
         if hi <= lo:
             return [self]
-        runs = Counter(u for u in k[p + 1:len(self.ctrl)] if lo < u < hi)
+        runs = Counter(u for u in k[p + 1 : len(self.ctrl)] if lo < u < hi)
         cuts = sorted(u for u, m in runs.items() if m >= p)
         if not cuts:
             return [self]
@@ -538,7 +560,7 @@ class Nurbs(Curve):
         for a, b in zip(ts, ts[1:]):
             if b <= a:
                 continue
-            inner = brk[bisect.bisect_right(brk, a):bisect.bisect_left(brk, b)]
+            inner = brk[bisect.bisect_right(brk, a) : bisect.bisect_left(brk, b)]
             out.append(Window(self, a, b, sorted({0.0, 1.0, *((u - a) / (b - a) for u in inner)})))
         return out
 
@@ -575,8 +597,10 @@ def check_nurbs(degree: int, knots: list[float], ctrl: list[Point], weights: lis
     if len(ctrl) < degree + 1:
         raise CurveError("a spline with fewer control points than its degree needs")
     if len(knots) != len(ctrl) + degree + 1:
-        raise CurveError(f"a spline whose knot count ({len(knots)}) doesn't match its control points "
-                         f"({len(ctrl)}) and degree ({degree})")
+        raise CurveError(
+            f"a spline whose knot count ({len(knots)}) doesn't match its control points "
+            f"({len(ctrl)}) and degree ({degree})"
+        )
     if any(b < a for a, b in zip(knots, knots[1:])):
         raise CurveError("a spline whose knots go backwards")
     if knots[len(ctrl)] - knots[degree] <= 0:
@@ -588,7 +612,7 @@ def check_nurbs(degree: int, knots: list[float], ctrl: list[Point], weights: lis
     # A knot repeated past the degree can split the spline: fine where both sides meet, refused where
     # there's a gap (it would be drawn across, or a piece dropped).
     lo, hi = knots[degree], knots[len(ctrl)]
-    runs = Counter(u for u in knots[degree + 1:len(ctrl)] if lo < u < hi)
+    runs = Counter(u for u in knots[degree + 1 : len(ctrl)] if lo < u < hi)
     if any(m > degree for m in runs.values()):
         c = Nurbs(degree, tuple(knots), tuple(ctrl), tuple(weights))
         xs, ys = [q[0] for q in ctrl], [q[1] for q in ctrl]
@@ -601,8 +625,10 @@ def check_nurbs(degree: int, knots: list[float], ctrl: list[Point], weights: lis
             left = c.at(u, bisect.bisect_left(knots, u) - 1)
             right = c.at(u, c._span(u))
             if math.dist(left, right) > allow:
-                raise CurveError("a spline with a gap in it (a knot repeated past its degree, its two sides "
-                                 "apart); split it into separate curves")
+                raise CurveError(
+                    "a spline with a gap in it (a knot repeated past its degree, its two sides "
+                    "apart); split it into separate curves"
+                )
 
 
 # ------------------------------------------------------------------ SVG arcs
@@ -758,8 +784,10 @@ def prim_point_dist(pr: Prim, p: Point) -> float:
 
 def prim_points(pr: Prim, n: int = 8) -> list[Point]:
     if pr.center is None:
-        return [(pr.start[0] + (pr.end[0] - pr.start[0]) * i / n, pr.start[1] + (pr.end[1] - pr.start[1]) * i / n)
-                for i in range(n + 1)]
+        return [
+            (pr.start[0] + (pr.end[0] - pr.start[0]) * i / n, pr.start[1] + (pr.end[1] - pr.start[1]) * i / n)
+            for i in range(n + 1)
+        ]
     c = pr.center
     r = math.dist(c, pr.start)
     a0 = math.atan2(pr.start[1] - c[1], pr.start[0] - c[0])
@@ -771,8 +799,9 @@ def prim_points(pr: Prim, n: int = 8) -> list[Point]:
     return [(c[0] + r * math.cos(a0 + sweep * i / n), c[1] + r * math.sin(a0 + sweep * i / n)) for i in range(n + 1)]
 
 
-def _deviation(curve: Curve, ta: float, tb: float, prims: list[Prim],
-               extra: list[tuple[float, Point]] = (), tol: float = math.inf) -> float:
+def _deviation(
+    curve: Curve, ta: float, tb: float, prims: list[Prim], extra: list[tuple[float, Point]] = (), tol: float = math.inf
+) -> float:
     """Two-way: curve samples to the arcs, and arc samples to a dense polyline of the curve. `extra`
     are more samples, already evaluated (through each span of a spline, which even spacing can step
     over). Stops as soon as it's past tol: the caller only needs to know it didn't fit."""

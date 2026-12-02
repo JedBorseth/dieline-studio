@@ -19,7 +19,7 @@ dependencies = [
 dieline-engine = "dieline_engine.__main__:main"
 
 [dependency-groups]
-dev = ["pytest>=9.2"]
+dev = ["pytest>=9.2", "ruff==0.17.6"]
 bundle = ["pyinstaller>=6.22"]
 
 [build-system]
@@ -31,3 +31,15 @@ packages = ["src/dieline_engine"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    "E501",  # the formatter wraps code; long strings and comments may run over
+    "B905",  # zip(strict=) would turn quiet truncation into an error; decide per call, not in bulk
+    "B023",  # the engine's closures in loops are called within the same iteration
+]
