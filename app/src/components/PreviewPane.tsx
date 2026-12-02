@@ -173,6 +173,16 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
   const fileRef = useRef<HTMLInputElement>(null);
 
   const design = source?.kind === "design" ? source.design : null;
+  // Reset back to Flat when switching to another design (or raw file) that has no sheet layouts.
+  const designKey = design ? (design.design_id ?? design.id) : null;
+  const hasSheetLayouts = Boolean(design?.sheet_layouts?.length);
+  const prevDesignKeyRef = useRef<string | null>(designKey);
+  useEffect(() => {
+    if (designKey !== prevDesignKeyRef.current) {
+      prevDesignKeyRef.current = designKey;
+      if (!hasSheetLayouts) setViewMode("flat");
+    }
+  }, [designKey, hasSheetLayouts]);
   // A design with several parts shows one at a time, chosen by the tabs.
   type PartView = Design & { part_id?: string; label?: string; quantity?: number };
   const parts: PartView[] = design?.parts?.length ? design.parts : design ? [design] : [];
@@ -1996,6 +2006,7 @@ function LayoutView({
         session_id: sessionId,
         part: shownPartId,
         press,
+        max_ups: 48,
         allow_rotation: allowRot,
         common_line: commonLine,
       });

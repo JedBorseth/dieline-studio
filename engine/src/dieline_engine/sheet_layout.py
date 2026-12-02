@@ -52,6 +52,7 @@ PROVISIONAL = {
     "note": "Provisional die-board margins and web defaults; confirm per press before cutting a die.",
 }
 
+DEFAULT_MAX_UPS = 48
 MAX_UPS_LIMIT = 200
 MAX_CANDIDATES = 6
 MAX_REGISTRY_PER_SESSION = 60
@@ -139,16 +140,35 @@ class UpPlacement:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> UpPlacement:
+        if not isinstance(d, dict):
+            raise ValueError("sheet layout placement must be an object")
+        missing = [k for k in ("index", "part_id", "x", "y", "rotation_deg", "width_in", "height_in") if k not in d]
+        if missing:
+            raise ValueError(f"sheet layout placement is missing required field(s): {', '.join(missing)}")
+        try:
+            index = int(d["index"])
+            part_id = str(d["part_id"])
+            x = float(d["x"])
+            y = float(d["y"])
+            rotation_deg = int(d["rotation_deg"]) % 360
+            row = int(d.get("row", 0))
+            col = int(d.get("col", 0))
+            width_in = float(d["width_in"])
+            height_in = float(d["height_in"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"sheet layout placement has invalid numeric field: {exc}") from None
+        if not all(math.isfinite(v) for v in (x, y, width_in, height_in)) or width_in <= 0 or height_in <= 0:
+            raise ValueError("sheet layout placement coordinates and dimensions must be finite (positive size)")
         return cls(
-            index=int(d["index"]),
-            part_id=str(d["part_id"]),
-            x=float(d["x"]),
-            y=float(d["y"]),
-            rotation_deg=int(d["rotation_deg"]) % 360,
-            row=int(d.get("row", 0)),
-            col=int(d.get("col", 0)),
-            width_in=float(d["width_in"]),
-            height_in=float(d["height_in"]),
+            index=index,
+            part_id=part_id,
+            x=x,
+            y=y,
+            rotation_deg=rotation_deg,
+            row=row,
+            col=col,
+            width_in=width_in,
+            height_in=height_in,
         )
 
 
@@ -671,15 +691,40 @@ def _can_share_cut(
                 shared_len += math.dist(ov[0], ov[1])
     if shared_len < min_shared_in - 1e-6:
         return False, 0.0
-    # Verify non-cut segments of a don't touch/cross cuts of b (and vice versa) inside the shared zone,
-    # except at declared crease endpoints that already end on the outline (e.g. flap hinges).
-    for sa in segs_a:
-        if isinstance(sa, Arc):
-            for sb in segs_b:
-                if isinstance(sb, Line) and _pt_seg_dist(sa.center, sb.start, sb.end) < sa.radius + 1e-4:
-                    # Check sampled points on arc against sb.
-                    if any(_pt_seg_dist(pt, sb.start, sb.end) <= 1e-4 for pt in _sample_arc(sa)):
-                        return False, 0.0
+    # Verify arcs don't touch lines or arcs of the other up (checked symmetrically).
+    arcs_a = [s for s in segs_a if isinstance(s, Arc)]
+    arcs_b = [s for s in segs_b if isinstance(s, Arc)]
+    lines_a = [s for s in segs_a if isinstance(s, Line)]
+    lines_b = [s for s in segs_b if isinstance(s, Line)]
+
+    def _arc_touches_lines(arcs: list[Arc], lines: list[Line]) -> bool:
+        for arc in arcs:
+            sampled: list[Point] | None = None
+            for ln in lines:
+                if _pt_seg_dist(arc.center, ln.start, ln.end) < arc.radius + 1e-4:
+                    if sampled is None:
+                        sampled = _sample_arc(arc)
+                    if any(_pt_seg_dist(pt, ln.start, ln.end) <= 1e-4 for pt in sampled):
+                        return True
+        return False
+
+    if _arc_touches_lines(arcs_a, lines_b) or _arc_touches_lines(arcs_b, lines_a):
+        return False, 0.0
+    for aa in arcs_a:
+        for ab in arcs_b:
+            if math.dist(aa.center, ab.center) <= aa.radius + ab.radius + 1e-4:
+                pa_pts = _sample_arc(aa)
+                pb_pts = _sample_arc(ab)
+                if any(math.dist(p, q) <= 1e-4 for p in pa_pts for q in pb_pts):
+                    return False, 0.0
+
+    # Verify non-cut lines (creases, perforations, scores) don't run collinearly along a cut of the other up.
+    non_cuts_a = [s for s in lines_a if s.type != LineType.CUT]
+    non_cuts_b = [s for s in lines_b if s.type != LineType.CUT]
+    if any(_collinear_overlap(nc, lb) is not None for nc in non_cuts_a for lb in cuts_b):
+        return False, 0.0
+    if any(_collinear_overlap(nc, la) is not None for nc in non_cuts_b for la in cuts_a):
+        return False, 0.0
     return True, shared_len
 
 
@@ -714,10 +759,14 @@ def build_sheet_dieline(
     up_outline_lines: list[list[Line]] = []
     other_segments: list[Segment] = []
 
+    # Hoist outer-polygon tracing and bounding sizes once per distinct part rather than per up.
+    part_polys = {pid: extract_outer_polygon(src)[0] for pid, src in parts_in.items()}
+    part_sizes = {pid: src.size() for pid, src in parts_in.items()}
+
     for up in placements:
         src = parts_in[up.part_id]
-        bw, bh = src.size()
-        poly, _ = extract_outer_polygon(src)
+        bw, bh = part_sizes[up.part_id]
+        poly = part_polys[up.part_id]
         up_polys.append(_transform_poly(poly, bw, bh, up.rotation_deg, up.x, up.y))
 
         prefix = f"up{up.index}"
@@ -1246,6 +1295,9 @@ def _place_grid(
             return None
         return min_pitch_y(pa, pb, margins.gutter_in), False
 
+    # Hard cap on total ups (rows * cols), never just per-axis.
+    cap = min(DEFAULT_MAX_UPS if max_ups is None else max_ups, MAX_UPS_LIMIT)
+
     # Compute conservative column X positions across both row parities (so no row pair overlaps!).
     xs = [0.0]
     used_common_x = False
@@ -1280,7 +1332,7 @@ def _place_grid(
         if nx + rw > avail_w + _TOL:
             break
         xs.append(nx)
-        if len(xs) >= MAX_UPS_LIMIT:
+        if len(xs) >= cap:
             break
 
     # Compute row Y positions across both column parities.
@@ -1314,7 +1366,7 @@ def _place_grid(
         if ny + rh > avail_h + _TOL:
             break
         ys.append(ny)
-        if len(ys) >= MAX_UPS_LIMIT:
+        if len(ys) >= cap:
             break
 
     if common_x and (len(xs) < 2 or not used_common_x):
@@ -1323,24 +1375,31 @@ def _place_grid(
         return None, None
 
     cols, rows = len(xs), len(ys)
-    # Apply max_ups cap cleanly while keeping a compact rectangle (or partial last row).
-    if max_ups is not None and rows * cols > max_ups:
-        # Choose (r, c) <= (rows, cols) with r * c <= max_ups maximizing r*c (or exact max_ups).
+    # Cap total ups (rows * cols <= cap) while keeping a compact rectangle (or partial last row).
+    if rows * cols > cap:
+        min_c = 2 if (common_x and cap >= 2) else 1
+        min_r = 2 if (common_y and cap >= 2) else 1
         best_rc = None
-        for r_try in range(1, rows + 1):
-            for c_try in range(1, cols + 1):
-                if r_try * c_try <= max_ups:
+        for r_try in range(min_r, rows + 1):
+            for c_try in range(min_c, cols + 1):
+                if r_try * c_try <= cap:
                     if best_rc is None or (r_try * c_try, -abs(r_try - c_try)) > (
                         best_rc[0] * best_rc[1],
                         -abs(best_rc[0] - best_rc[1]),
                     ):
                         best_rc = (r_try, c_try)
-        if best_rc is not None and best_rc[0] * best_rc[1] == max_ups:
+        if best_rc is not None and best_rc[0] * best_rc[1] == cap:
+            rows, cols = best_rc
+            ys, xs = ys[:rows], xs[:cols]
+        elif best_rc is not None and (common_x or common_y) and cols >= cap:
             rows, cols = best_rc
             ys, xs = ys[:rows], xs[:cols]
         else:
-            # Fill row by row up to max_ups.
-            rows = min(rows, math.ceil(max_ups / cols))
+            # Fill row by row up to cap (keep cols bounded so partial last row stays compact).
+            if best_rc is not None and cols > cap:
+                cols = cap
+                xs = xs[:cols]
+            rows = min(rows, math.ceil(cap / cols))
             ys = ys[:rows]
 
     # Build placements anchored at (trim_left, gripper).
@@ -1348,7 +1407,7 @@ def _place_grid(
     idx = 0
     for r in range(rows):
         for c in range(cols):
-            if max_ups is not None and idx >= max_ups:
+            if idx >= cap:
                 break
             rot = cell_rot(r, c)
             pw, ph = _rot_size(bw, bh, rot)
@@ -1369,6 +1428,9 @@ def _place_grid(
 
     if not placements:
         return None, None
+
+    rows = max(p.row for p in placements) + 1
+    cols = max(p.col for p in placements) + 1
 
     used_w = max(p.x + p.width_in for p in placements) - margins.trim_left_in
     used_h = max(p.y + p.height_in for p in placements) - margins.gripper_in
@@ -1477,6 +1539,7 @@ def _compute_mixed_candidates(
     parts_in = {pid: _to_inches(d) for pid, d in parts_list}
     polys = {pid: extract_outer_polygon(d) for pid, d in parts_in.items()}
     flutes = {pid: part_flute_axis(d) for pid, d in parts_in.items()}
+    cap = min(DEFAULT_MAX_UPS if max_ups is None else max_ups, MAX_UPS_LIMIT)
 
     results: list[tuple[BuiltLayout, dict[str, Any]]] = []
     for max_w, max_h, min_w, min_h, sheet_flute, fixed_sheet in sheet_variants:
@@ -1545,13 +1608,15 @@ def _compute_mixed_candidates(
                 if cur_y + rh > max_h - margins.trim_top_in + _TOL:
                     ok = False
                     break
-                # Pack copies of this part across the row (respecting max_ups).
+                # Pack copies of this part across the row, reserving at least 1 up per remaining part.
+                remaining_parts = len(parts_in) - row_idx - 1
+                row_budget = cap - len(placements) - remaining_parts
                 col = 0
                 cur_x = margins.trim_left_in
                 row_polys: list[list[Point]] = []
                 row_segs: list[Segment] = []
-                while cur_x + rw <= max_w - margins.trim_right_in + _TOL:
-                    if max_ups is not None and len(placements) >= max_ups:
+                while cur_x + rw <= max_w - margins.trim_right_in + _TOL and col < row_budget:
+                    if len(placements) >= cap:
                         break
                     placements.append(
                         UpPlacement(
@@ -1575,8 +1640,6 @@ def _compute_mixed_candidates(
                     idx += 1
                     col += 1
                     cur_x += dx_step
-                    if col >= MAX_UPS_LIMIT:
-                        break
                 if col == 0:
                     ok = False
                     break
@@ -1686,6 +1749,7 @@ def compute_candidates(
         raise ValueError("max_ups must be a whole number of at least 1")
     if max_ups is not None and max_ups > MAX_UPS_LIMIT:
         raise ValueError(f"max_ups can be at most {MAX_UPS_LIMIT}")
+    effective_max_ups = DEFAULT_MAX_UPS if max_ups is None else max_ups
 
     mrg = margins or LayoutMargins()
     press_machine = resolve_press(press) if press is not None else None
@@ -1724,7 +1788,9 @@ def compute_candidates(
                 variants.append((mx_a, mx_b, mn_a, mn_b, fl, False))
 
     if len(parts) > 1:
-        raw = _compute_mixed_candidates(parts, variants, mrg, allow_rotation, common_line, max_ups, press_machine)
+        raw = _compute_mixed_candidates(
+            parts, variants, mrg, allow_rotation, common_line, effective_max_ups, press_machine
+        )
         return _rank_and_dedup(raw)
 
     part_id, d_orig = parts[0]
@@ -1779,7 +1845,7 @@ def compute_candidates(
                 col_rots,
                 cx,
                 cy,
-                max_ups,
+                effective_max_ups,
                 mode,
                 s_flute,
                 press_machine,
@@ -1871,7 +1937,8 @@ def rebuild_layout(spec: dict[str, Any], parts: dict[str, Dieline]) -> BuiltLayo
     )
     ov = overall(checks)
     sheet_area = sheet_w * sheet_h
-    net_total = sum(extract_outer_polygon(parts_in[p.part_id])[1] for p in placements)
+    part_areas = {pid: extract_outer_polygon(d)[1] for pid, d in parts_in.items()}
+    net_total = sum(part_areas[p.part_id] for p in placements)
     gross_total = sum(p.width_in * p.height_in for p in placements)
     yield_pct = round(min(100.0, (net_total / sheet_area) * 100.0), 2) if sheet_area > 0 else 0.0
     gross_pct = round(min(100.0, (gross_total / sheet_area) * 100.0), 2) if sheet_area > 0 else 0.0

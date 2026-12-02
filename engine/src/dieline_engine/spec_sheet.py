@@ -39,6 +39,7 @@ from pypdf.generic import (
     NameObject,
 )
 
+from . import rules
 from .geometry import Dieline, Line, LineType, Point
 from .sheet_layout import part_flute_axis
 
@@ -240,6 +241,7 @@ class SpecDrawing:
     flute_axis: str  # "x" or "y"
     flute_label: str
     calibrated: bool
+    unverified_rules: list[str]
     notices: list[str]
     spec_rows: list[tuple[str, str]]
     features_list: list[str]
@@ -321,6 +323,29 @@ def _face_labels(d: Dieline) -> list[tuple[Point, str]]:
     return out
 
 
+def _unverified_production_rules(dieline: Dieline) -> list[str]:
+    """Return distinct drawn rule types that are unverified or unsupported for CF2/DXF production."""
+    used = rules.rules_used(dieline)
+    flagged: list[str] = []
+    seen: set[str] = set()
+    for r in used:
+        cf2_status, _ = rules.capability("cf2", r)
+        dxf_status, _ = rules.capability("dxf", r)
+        if cf2_status != rules.VERIFIED or dxf_status != rules.VERIFIED:
+            word = rules._kind_word(r)
+            if word not in seen:
+                seen.add(word)
+                flagged.append(word)
+    points = {r.pointage for r in used if r.kind != "annotation"}
+    if len(points) > 1:
+        listed = "/".join(f"{p:g}" for p in sorted(points))
+        label = f"mixed pointage ({listed} pt)"
+        if label not in seen:
+            seen.add(label)
+            flagged.append(label)
+    return flagged
+
+
 def build_spec_drawing(
     dieline: Dieline,
     *,
@@ -379,7 +404,10 @@ def build_spec_drawing(
     flute_label = "Vertical (Y)" if flute_axis == "y" else "Horizontal (X)"
 
     calibrated = bool(meta.get("calibrated", False))
+    unverified_rules = _unverified_production_rules(dieline)
     notices: list[str] = []
+    if unverified_rules:
+        notices.append(f"UNVERIFIED FOR CF2/DXF PRODUCTION: {', '.join(unverified_rules)} (CAD/DXF export blocked).")
     if not calibrated:
         notices.append("NOT CALIBRATED: Verify allowances & scorelines before production.")
     if board_src and board_src != "artioscad":
@@ -472,6 +500,7 @@ def build_spec_drawing(
         flute_axis=flute_axis,
         flute_label=flute_label,
         calibrated=calibrated,
+        unverified_rules=unverified_rules,
         notices=notices,
         spec_rows=spec_rows,
         features_list=features_list,
@@ -779,8 +808,8 @@ def render_spec_pdf(drawing: SpecDrawing) -> bytes:
         sy -= 10.0
 
     # Folded 3D View box (hook-driven).
-    fold_h = 92.0
-    fold_y0 = SIDE_Y0 + 36.0
+    fold_h = 84.0 if drawing.unverified_rules else 92.0
+    fold_y0 = SIDE_Y0 + (46.0 if drawing.unverified_rules else 36.0)
     fold_w = SIDEBAR_W - 16.0
     c.stroke_rgb(0.70, 0.70, 0.70)
     c.fill_rgb(0.98, 0.98, 0.99)
@@ -809,8 +838,25 @@ def render_spec_pdf(drawing: SpecDrawing) -> bytes:
         c.fill_rgb(0.50, 0.50, 0.50)
         c.text(sx + 8, fold_y0 + fold_h / 2 - 3, "Available when 3D fold scene is attached", 6.5)
 
-    # Notices box at bottom of sidebar.
-    if drawing.notices:
+    # Notices / unverified production rules box at bottom of sidebar (directly above approval block).
+    if drawing.unverified_rules:
+        box_h = 38.0
+        box_y0 = SIDE_Y0 + 4.0
+        c.fill_rgb(1.0, 0.94, 0.92)
+        c.stroke_rgb(0.75, 0.18, 0.12)
+        c.line_width(0.6)
+        c.rect(sx, box_y0, fold_w, box_h, fill=True, stroke=True)
+        c.fill_rgb(0.68, 0.10, 0.08)
+        ny = box_y0 + box_h - 9.0
+        c.text(sx + 4, ny, "UNVERIFIED FOR CF2/DXF PRODUCTION:", 6.0, bold=True)
+        ny -= 8.5
+        rules_str = ", ".join(drawing.unverified_rules) + " (CAD/DXF export blocked)"
+        for line in _wrap_text(rules_str, 37)[:3]:
+            if ny < box_y0 + 2.5:
+                break
+            c.text(sx + 4, ny, line, 6.0)
+            ny -= 8.0
+    elif drawing.notices:
         c.fill_rgb(0.65, 0.28, 0.0)
         ny = SIDE_Y0 + 26.0
         for note in drawing.notices[:2]:
@@ -872,8 +918,12 @@ def render_spec_pdf(drawing: SpecDrawing) -> bytes:
     c.text(col2 + 8, tb_y0 + 10, f"1 : {ratio:.2f}  (Not to scale on print)", 7.5)
 
     # Cell 4 top/bottom: Approval sign-off
-    c.fill_rgb(0.45, 0.45, 0.45)
-    c.text(col3 + 8, tb_y1 - 12, "CUSTOMER APPROVAL", 6.5, bold=True)
+    if drawing.unverified_rules:
+        c.fill_rgb(0.68, 0.10, 0.08)
+        c.text(col3 + 8, tb_y1 - 12, "APPROVAL (CF2/DXF BLOCKED)", 6.0, bold=True)
+    else:
+        c.fill_rgb(0.45, 0.45, 0.45)
+        c.text(col3 + 8, tb_y1 - 12, "CUSTOMER APPROVAL", 6.5, bold=True)
     c.fill_rgb(0.25, 0.25, 0.25)
     c.text(col3 + 8, tb_y1 - 29, "Sign: ___________________", 7.2)
     c.fill_rgb(0.45, 0.45, 0.45)
@@ -1112,8 +1162,8 @@ def render_spec_svg(drawing: SpecDrawing) -> str:
     el.append("</g>")
 
     # Folded view box.
-    fold_h = 92.0
-    fold_y0 = SIDE_Y0 + 36.0
+    fold_h = 84.0 if drawing.unverified_rules else 92.0
+    fold_y0 = SIDE_Y0 + (46.0 if drawing.unverified_rules else 36.0)
     fold_w = SIDEBAR_W - 16.0
     el.append('<g id="folded-view">')
     el.append(
@@ -1142,6 +1192,39 @@ def render_spec_svg(drawing: SpecDrawing) -> str:
             f"Available when 3D fold scene is attached</text>"
         )
     el.append("</g>")
+
+    # Notices / unverified production rules box at bottom of sidebar (directly above approval block).
+    if drawing.unverified_rules:
+        box_h = 38.0
+        box_y0 = SIDE_Y0 + 4.0
+        el.append('<g id="production-warnings">')
+        el.append(
+            f'<rect x="{sx:.1f}" y="{svg_y(box_y0 + box_h):.1f}" width="{fold_w:.1f}" height="{box_h:.1f}" '
+            f'fill="#fff0eb" stroke="#bf2e1f" stroke-width="0.6"/>'
+        )
+        ny = box_y0 + box_h - 9.0
+        el.append(
+            f'<text x="{sx + 4:.1f}" y="{svg_y(ny):.1f}" font-size="6" font-weight="bold" fill="#ad1a14">'
+            f"UNVERIFIED FOR CF2/DXF PRODUCTION:</text>"
+        )
+        ny -= 8.5
+        rules_str = ", ".join(drawing.unverified_rules) + " (CAD/DXF export blocked)"
+        for line in _wrap_text(rules_str, 37)[:3]:
+            if ny < box_y0 + 2.5:
+                break
+            el.append(f'<text x="{sx + 4:.1f}" y="{svg_y(ny):.1f}" font-size="6" fill="#ad1a14">{e(line)}</text>')
+            ny -= 8.0
+        el.append("</g>")
+    elif drawing.notices:
+        el.append('<g id="notices">')
+        ny = SIDE_Y0 + 26.0
+        for note in drawing.notices[:2]:
+            for line in _wrap_text(note, 38)[:2]:
+                el.append(
+                    f'<text x="{sx:.1f}" y="{svg_y(ny):.1f}" font-size="6.2" font-weight="bold" fill="#a64700">{e(line)}</text>'
+                )
+                ny -= 8.0
+        el.append("</g>")
 
     # Title block.
     tb_y0 = BORDER
@@ -1172,6 +1255,19 @@ def render_spec_svg(drawing: SpecDrawing) -> str:
     rev_txt = f"Rev {drawing.revision}" if drawing.revision is not None else "Rev -"
     el.append(
         f'<text x="{col2 + 8:.1f}" y="{svg_y(tb_y1 - 28):.1f}" font-size="8.5" font-weight="bold" fill="#141414">{e(drawing.date_str)} ({e(rev_txt)})</text>'
+    )
+    if drawing.unverified_rules:
+        el.append(
+            f'<text x="{col3 + 8:.1f}" y="{svg_y(tb_y1 - 12):.1f}" font-size="6" font-weight="bold" fill="#ad1a14">'
+            f"APPROVAL (CF2/DXF BLOCKED)</text>"
+        )
+    else:
+        el.append(
+            f'<text x="{col3 + 8:.1f}" y="{svg_y(tb_y1 - 12):.1f}" font-size="6.5" font-weight="bold" fill="#737373">'
+            f"CUSTOMER APPROVAL</text>"
+        )
+    el.append(
+        f'<text x="{col3 + 8:.1f}" y="{svg_y(tb_y1 - 29):.1f}" font-size="7.2" fill="#404040">Sign: ___________________</text>'
     )
     el.append("</g>")
 

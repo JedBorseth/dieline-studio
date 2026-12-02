@@ -62,7 +62,11 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "integer",
                     "minimum": 1,
                     "maximum": sheet_layout.MAX_UPS_LIMIT,
-                    "description": "Optional maximum ups per sheet",
+                    "default": sheet_layout.DEFAULT_MAX_UPS,
+                    "description": (
+                        f"Maximum ups per sheet (default {sheet_layout.DEFAULT_MAX_UPS}, "
+                        f"max {sheet_layout.MAX_UPS_LIMIT})"
+                    ),
                 },
                 "allow_rotation": {
                     "type": "boolean",
@@ -264,7 +268,8 @@ def _layout_sheet(ag: Any, s: Any, args: dict[str, Any]) -> dict[str, Any]:
     if press is not None and not isinstance(press, str):
         raise ValueError("press must be a string")
     sheet = _parse_sheet(args.get("sheet"))
-    max_ups = args.get("max_ups")
+    raw_max_ups = args.get("max_ups")
+    max_ups = sheet_layout.DEFAULT_MAX_UPS if raw_max_ups is None else raw_max_ups
     allow_rotation = _bool(args, "allow_rotation", True)
     common_line = _bool(args, "common_line", True)
     sheet_flute = args.get("sheet_flute")
@@ -394,7 +399,8 @@ def compute_for_ui(ag: Any, session_id: str, params: dict[str, Any]) -> dict[str
     part_boards = [p.params.board for _, p in resolved]
     press = params.get("press")
     sheet = _parse_sheet(params.get("sheet"))
-    max_ups = params.get("max_ups")
+    raw_max_ups = params.get("max_ups")
+    max_ups = sheet_layout.DEFAULT_MAX_UPS if raw_max_ups is None else raw_max_ups
     allow_rotation = _bool(params, "allow_rotation", True)
     common_line = _bool(params, "common_line", True)
     sheet_flute = params.get("sheet_flute")

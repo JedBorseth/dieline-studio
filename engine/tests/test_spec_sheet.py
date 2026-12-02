@@ -240,3 +240,64 @@ def test_agent_export_files_supports_pdf(tmp_path: Path):
     res = agent._dispatch(turn, "export_files", {"filename": "RL26-4444", "formats": ["cf2", "pdf"]}, "c1")
     names = sorted(Path(p).name for p in res["paths"])
     assert names == ["RL26-4444-spec.pdf", "RL26-4444.cf2"]
+
+
+def test_spec_pdf_and_svg_warn_unverified_production_rules_near_signoff():
+    from dieline_engine.geometry import Dieline, LineType, Operation
+    from dieline_engine.rules import RuleSpec
+
+    # 1. Plain 2pt cut + crease RSC has no unverified production rules.
+    params = BoxParams(style="reg-glio-nx", length=12, width=10, depth=8, units="in", board="32 B KR")
+    d_plain = designs.build(params)
+    drawing_plain = spec_sheet.build_spec_drawing(d_plain, design_name="Plain RSC")
+    assert drawing_plain.unverified_rules == []
+    plain_pdf_text = PdfReader(io.BytesIO(spec_sheet.render_spec_pdf(drawing_plain))).pages[0].extract_text() or ""
+    assert "CF2/DXF BLOCKED" not in plain_pdf_text
+    assert "CUSTOMER APPROVAL" in plain_pdf_text
+
+    # 2. Box with perforation feature: spec PDF and SVG explicitly list perforation as unverified for CF2/DXF.
+    perf_params, _ = with_features(
+        params,
+        [
+            {
+                "kind": "perforation",
+                "route": {
+                    "faces": ["P2"],
+                    "direction": "horizontal",
+                    "at": {"from": "bottom_score", "distance": 3},
+                },
+            }
+        ],
+    )
+    d_perf = designs.build(perf_params)
+    drawing_perf = spec_sheet.build_spec_drawing(d_perf, design_name="Perf Box")
+    assert "perforation" in drawing_perf.unverified_rules
+    perf_pdf_text = PdfReader(io.BytesIO(spec_sheet.render_spec_pdf(drawing_perf))).pages[0].extract_text() or ""
+    assert "UNVERIFIED FOR CF2/DXF PRODUCTION" in perf_pdf_text
+    assert "perforation" in perf_pdf_text.lower()
+    assert "APPROVAL (CF2/DXF BLOCKED)" in perf_pdf_text
+
+    perf_svg = spec_sheet.render_spec_svg(drawing_perf)
+    assert "UNVERIFIED FOR CF2/DXF PRODUCTION" in perf_svg
+    assert "perforation" in perf_svg.lower()
+    assert "APPROVAL (CF2/DXF BLOCKED)" in perf_svg
+
+    # 3. Reverse crease, cut-score (partial cut), and 3pt mixed pointage are all named on the spec sheet.
+    d_mixed = Dieline(name="Mixed Rules", units="in", meta={"style": "custom", "board": "32 B KR", "calibrated": False})
+    d_mixed.add_op(Operation("outline", "outline", closed=True, rule=RuleSpec("cut", pointage=2.0)))
+    d_mixed.add_op(Operation("rev", "crease", rule=RuleSpec("crease", pointage=2.0, side="reverse")))
+    d_mixed.add_op(Operation("pscore", "cut_score", rule=RuleSpec("cut_score", pointage=2.0)))
+    d_mixed.add_op(Operation("heavy", "cut", rule=RuleSpec("cut", pointage=3.0)))
+    d_mixed.add_polyline([(0, 0), (10, 0), (10, 8), (0, 8)], LineType.CUT, closed=True, op="outline")
+    d_mixed.add_line((2, 0), (2, 8), LineType.CREASE, op="rev")
+    d_mixed.add_line((5, 0), (5, 8), LineType.SCORE, op="pscore")
+    d_mixed.add_line((7, 1), (7, 7), LineType.CUT, op="heavy")
+    drawing_mixed = spec_sheet.build_spec_drawing(d_mixed)
+    assert "reverse crease" in drawing_mixed.unverified_rules
+    assert "cut-score" in drawing_mixed.unverified_rules
+    assert "3 pt cut" in drawing_mixed.unverified_rules
+    assert any("mixed pointage" in r for r in drawing_mixed.unverified_rules)
+    mixed_pdf_text = PdfReader(io.BytesIO(spec_sheet.render_spec_pdf(drawing_mixed))).pages[0].extract_text() or ""
+    assert "reverse crease" in mixed_pdf_text
+    assert "cut-score" in mixed_pdf_text
+    assert "APPROVAL (CF2/DXF BLOCKED)" in mixed_pdf_text

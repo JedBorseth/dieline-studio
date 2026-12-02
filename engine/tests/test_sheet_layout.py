@@ -12,9 +12,16 @@ from dieline_engine.agent import Agent, Turn
 from dieline_engine.cf2 import read_cf2
 from dieline_engine.checks import MACHINES
 from dieline_engine.designs import BoxParams
-from dieline_engine.designstore import DesignStore, new_design, remove_part, set_sheet_layout
+from dieline_engine.designstore import (
+    DesignStore,
+    add_part,
+    design_from_parts,
+    new_design,
+    remove_part,
+    set_sheet_layout,
+)
 from dieline_engine.dxf import read_dxf
-from dieline_engine.geometry import Dieline, LineType, Operation
+from dieline_engine.geometry import Arc, Dieline, Line, LineType, Operation
 from dieline_engine.rpc import Server
 from dieline_engine.settings import SettingsStore
 from dieline_engine.topology import validate
@@ -393,3 +400,167 @@ def test_removed_part_marks_layout_stale():
     payload = store.payload(s3)
     assert any(c["status"] == "stale" and "sl_test" in c["id"] for c in payload["design_checks"])
     assert payload["overall"] == "fail"
+
+
+def test_tiny_part_on_jumbo_press_is_bounded_and_fast():
+    import time
+
+    tiny = _rect_part(2.0, 2.0)
+    t0 = time.monotonic()
+    cands = sheet_layout.compute_candidates([("p1", tiny)], press="Jumbo 66 x 190")
+    elapsed = time.monotonic() - t0
+    assert cands
+    assert elapsed < 5.0, f"tiny part on Jumbo took too long: {elapsed:.2f}s"
+    for built, summ in cands:
+        assert summ["ups"] <= sheet_layout.DEFAULT_MAX_UPS
+        assert (
+            summ["rows"] * summ["cols"] <= sheet_layout.DEFAULT_MAX_UPS or summ["ups"] <= sheet_layout.DEFAULT_MAX_UPS
+        )
+        assert len(summ["placements"]) == summ["ups"]
+        assert validate(built.dieline).ok
+
+    # Mixed tiny parts on the largest press also stay bounded and include every part.
+    tiny2 = _rect_part(2.5, 2.0)
+    t1 = time.monotonic()
+    mixed = sheet_layout.compute_candidates([("p1", tiny), ("p2", tiny2)], press="Jumbo 66 x 190")
+    elapsed_m = time.monotonic() - t1
+    assert mixed
+    assert elapsed_m < 5.0, f"mixed tiny parts on Jumbo took too long: {elapsed_m:.2f}s"
+    for built, summ in mixed:
+        assert summ["ups"] <= sheet_layout.DEFAULT_MAX_UPS
+        assert {p["part_id"] for p in summ["placements"]} == {"p1", "p2"}
+        assert validate(built.dieline).ok
+
+
+def test_committed_layout_built_once_per_payload_and_cached(monkeypatch: pytest.MonkeyPatch):
+    store = DesignStore()
+    p1, d1 = _rsc(8, 6, 4)
+    cands = sheet_layout.compute_candidates([("p1", d1)], press="Flatbed 60 x 46")
+    spec = {**cands[0][0].spec, "id": "sl_cache"}
+    state = set_sheet_layout(new_design(p1), spec)
+
+    calls = 0
+    orig = sheet_layout.rebuild_layout
+
+    def counting_rebuild(sp, parts):
+        nonlocal calls
+        calls += 1
+        return orig(sp, parts)
+
+    monkeypatch.setattr(sheet_layout, "rebuild_layout", counting_rebuild)
+
+    # One payload() call must build the layout at most once (not once for checks and once for payload).
+    p_first = store.payload(state)
+    assert calls == 1
+    assert len(p_first["sheet_layouts"]) == 1
+
+    # Repeated payload() and check_exportable() with unchanged part params hit the cache.
+    store.payload(state)
+    store.check_exportable(state)
+    assert calls == 1
+
+    # Resizing the part invalidates the cache and rebuilds once.
+    from dieline_engine.designstore import update_part
+
+    p1_resized, _ = _rsc(9, 6, 4)
+    state2 = update_part(state, "p1", p1_resized)
+    store.payload(state2)
+    assert calls == 2
+
+
+def test_can_share_cut_arc_and_non_cut_checks_are_symmetric():
+    # Part A: plain 4x4 square at [0..4] x [0..4].
+    poly_a = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+    segs_a = [
+        Line((0.0, 0.0), (4.0, 0.0), LineType.CUT, "outline"),
+        Line((4.0, 0.0), (4.0, 4.0), LineType.CUT, "outline"),
+        Line((4.0, 4.0), (0.0, 4.0), LineType.CUT, "outline"),
+        Line((0.0, 4.0), (0.0, 0.0), LineType.CUT, "outline"),
+    ]
+    # Part B: 4x4 square at [4..8] x [0..4] with a tangent arc (CW from bottom to top -> passes through (4, 2)).
+    poly_b = [(4.0, 0.0), (8.0, 0.0), (8.0, 4.0), (4.0, 4.0)]
+    segs_b = [
+        Line((4.0, 0.0), (8.0, 0.0), LineType.CUT, "outline"),
+        Line((8.0, 0.0), (8.0, 4.0), LineType.CUT, "outline"),
+        Line((8.0, 4.0), (4.0, 4.0), LineType.CUT, "outline"),
+        Line((4.0, 4.0), (4.0, 0.0), LineType.CUT, "outline"),
+        Arc((4.5, 1.5), (4.5, 2.5), (4.5, 2.0), True, LineType.CUT, False, "hole"),
+    ]
+    # Both orders (A, B) and (B, A) must refuse because the arc touches the shared edge x=4.
+    assert sheet_layout._can_share_cut(segs_a, segs_b, poly_a, poly_b)[0] is False
+    assert sheet_layout._can_share_cut(segs_b, segs_a, poly_b, poly_a)[0] is False
+
+    # Collinear crease along the shared edge is also refused symmetrically.
+    segs_b_crease = segs_b[:-1] + [Line((4.0, 0.5), (4.0, 3.5), LineType.CREASE, "crease")]
+    assert sheet_layout._can_share_cut(segs_a, segs_b_crease, poly_a, poly_b)[0] is False
+    assert sheet_layout._can_share_cut(segs_b_crease, segs_a, poly_b, poly_a)[0] is False
+
+
+def test_design_from_parts_validates_sheet_layouts_and_set_replaces_unordered():
+    p1, _ = _rsc(8, 6, 4)
+    p2, _ = _rsc(10, 8, 6)
+    raw_parts = [{"part_id": "p1", "label": "box1", "params": p1, "quantity": 1}]
+
+    # Missing required placement keys must raise ValueError cleanly (never KeyError).
+    with pytest.raises(ValueError, match="missing required field"):
+        design_from_parts(
+            raw_parts,
+            sheet_layouts=[
+                {
+                    "id": "sl_bad",
+                    "part_ids": ["p1"],
+                    "sheet_in": {"width": 40, "height": 30},
+                    "placements": [{"part_id": "p1"}],
+                }
+            ],
+        )
+
+    # Missing sheet_in raises ValueError cleanly.
+    with pytest.raises(ValueError, match="sheet_in"):
+        design_from_parts(
+            raw_parts,
+            sheet_layouts=[
+                {
+                    "id": "sl_nosheet",
+                    "part_ids": ["p1"],
+                    "placements": [
+                        {
+                            "index": 0,
+                            "part_id": "p1",
+                            "x": 1.0,
+                            "y": 1.0,
+                            "rotation_deg": 0,
+                            "width_in": 10.0,
+                            "height_in": 10.0,
+                        }
+                    ],
+                }
+            ],
+        )
+
+    # set_sheet_layout treats part_ids as a set: ["p2", "p1"] replaces ["p1", "p2"].
+    s = add_part(new_design(p1), p2, label="box2")
+    base_placements = [
+        {"index": 0, "part_id": "p1", "x": 1.0, "y": 1.0, "rotation_deg": 0, "width_in": 10.0, "height_in": 10.0},
+        {"index": 1, "part_id": "p2", "x": 12.0, "y": 1.0, "rotation_deg": 0, "width_in": 10.0, "height_in": 10.0},
+    ]
+    s1 = set_sheet_layout(
+        s,
+        {
+            "id": "sl_a",
+            "part_ids": ["p1", "p2"],
+            "sheet_in": {"width": 40.0, "height": 30.0},
+            "placements": base_placements,
+        },
+    )
+    s2 = set_sheet_layout(
+        s1,
+        {
+            "id": "sl_b",
+            "part_ids": ["p2", "p1"],
+            "sheet_in": {"width": 40.0, "height": 30.0},
+            "placements": base_placements,
+        },
+    )
+    assert len(s2.sheet_layouts) == 1
+    assert s2.sheet_layouts[0]["id"] == "sl_b"
