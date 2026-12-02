@@ -68,7 +68,7 @@ class BuilderParams(BaseModel):
             p = get_preset(self.preset.get("id"))
             params = p.resolve(self.preset.get("params"))
             object.__setattr__(self, "preset", {"id": p.id, "params": params})
-            object.__setattr__(self, "structure", p.make(params, self.units))
+            object.__setattr__(self, "structure", p.build_structure(params, self.units, self.board))
         if not self.structure:
             raise ValueError("a builder part needs a structure or a preset")
         if len(json.dumps(self.structure)) > 60_000:

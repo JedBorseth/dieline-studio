@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from ..geometry import Dieline, LineType, Operation
 from . import geom as g
 from .geom import Pt, Seg
+from .kinds import get_kind
 from .model import EDGE_ENDS, BuilderRefused, Corner, Node, Structure
 
 WRAP_SLOT = 3 / 8  # the default inter-flap slot on a wrap spine (spec)
@@ -192,8 +193,14 @@ def _place_child(n: Node, parent: Placed, insets: list[float], mitres: list[bool
     insets = [insets[0] - ext[0], insets[1] - ext[1]]
     if insets[0] + insets[1] >= w - MIN_EDGE:
         raise BuilderRefused(f"the slots at {n.name}'s ends leave nothing of its {w:.4g} in hinge")
-    path, edges = _profile_path(n, w, n.depth, insets, mitres)
-    pl = Placed(n, origin, x, nrm, w, n.depth, path, edges, (S0, S1), list(insets), list(mitres))
+    custom = get_kind(n.kind).custom_path(n, w, n.depth, insets, mitres, g.same(origin, S0, 1e-6))
+    if custom is not None:
+        path, edges = custom
+        h = n.depth if n.depth > 1e-9 else max((p[1] for p in g.sample(path, 6)), default=0.0)
+    else:
+        path, edges = _profile_path(n, w, n.depth, insets, mitres)
+        h = n.depth
+    pl = Placed(n, origin, x, nrm, w, h, path, edges, (S0, S1), list(insets), list(mitres))
     if ext[0] > 0 or ext[1] > 0:
         pl.crease_span = (pl.to_flat((min(insets[0], 0.0), 0.0)), pl.to_flat((w - min(insets[1], 0.0), 0.0)))
     return pl
@@ -439,10 +446,12 @@ def _union(st: Structure, placed: dict[str, Placed], paths: dict[str, list[Seg]]
 
     for child, segs in creases.items():
         n = placed[child].node
-        rule = RuleSpec("crease", side="reverse") if n.fold == "reverse_crease" else None
+        krule = get_kind(n.kind).hinge_rule(n)
+        rule = krule if krule is not None else (RuleSpec("crease", side="reverse") if n.fold == "reverse_crease" else None)
+        ltype = LineType.PERFORATION if (rule is not None and rule.kind == "perforation") else LineType.CREASE
         op = d.add_op(Operation(f"hinge_{child}", "hinge", open_ends="on", ends_on=ends, rule=rule))
         for s in g.merge_lines(segs):
-            _emit(d, s, LineType.CREASE, op)
+            _emit(d, s, ltype, op)
     out_slits = []
     for k, (pair, segs) in enumerate(sorted(slits.items(), key=lambda kv: sorted(kv[0]))):
         a, b = sorted(pair)

@@ -468,14 +468,20 @@ def assemble(st: Structure, placed: dict[str, Placed], board: Any, locks: Any = 
     """Fold in sequence order, each panel swept from flat in 10 degree steps. Locks (locks.Lock) are
     checked on their own: a tab may only meet its mate inside its opening, and only in its final pose (else
     it comes in on an arc and needs flex); a weave or a friction tuck is checked in its final pose only.
-    Contact between a lock and its mate is the only exception besides the band along each hinge."""
+    Contact between a lock (or declared kind contact pair) and its mate is the only exception besides the band
+    along each hinge."""
+    from .kinds import get_kind  # noqa: PLC0415
     from .locks import motion  # noqa: PLC0415
 
     folded = [n for n in st.sequence if st.nodes[n].fold]
     if not folded:
         return Assembly("none", "no folds")
     targets = {n.name: n.angle for n in st.nodes.values() if not n.is_root}
-    exempt = {frozenset((lk.tab, lk.mate)) for lk in locks if lk.mate}
+    exempt: set[frozenset[str]] = {frozenset((lk.tab, lk.mate)) for lk in locks if lk.mate}
+    for n in st.nodes.values():
+        if not n.is_root:
+            for a, b in get_kind(n.kind).contact_pairs(n):
+                exempt.add(frozenset((a, b)))
     done: set[str] = set()
     flex: list[tuple[str, str]] = []
     rank = {n: i for i, n in enumerate(folded)}

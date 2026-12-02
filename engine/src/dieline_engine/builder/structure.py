@@ -67,6 +67,7 @@ class ParseContext:
         self.env = env
         self.k = 1.0 if units == "in" else 1 / 25.4
         self.resolved = resolved
+        self.nodes: dict[str, Node] = {}
 
     def length(self, value: Any, what: str, *, zero: bool = False) -> float:
         """A length in inches from a number, fraction or expression in the structure's units."""
@@ -244,6 +245,7 @@ def parse(raw: Any, board: Any, part_units: str = "in") -> Structure:
         if cur.name != root_name:
             raise BuilderRefused(f"{node.name} doesn't hang from the root {root_name}")
 
+    pc.nodes = nodes
     for node, a, kind in pending:
         parent = nodes[node.parent]  # type: ignore[index]
         _common(node, a, parent, kind, pc)

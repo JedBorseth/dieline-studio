@@ -80,10 +80,38 @@ class Kind:
     def paths(self, st: Any, placed: Any, paths: Any) -> None:  # noqa: B027
         """Change flat outlines before they're joined into the blank."""
 
+    def custom_path(
+        self,
+        node: Node,
+        w: float,
+        d: float,
+        insets: list[float],
+        mitres: list[bool],
+        origin_is_s0: bool,
+    ) -> tuple[list[Any], dict[str, tuple[Any, Any]]] | None:
+        """Optional custom face-frame outline (path, edges); None uses the standard profile."""
+        return None
+
+    def hinge_rule(self, node: Node) -> Any:
+        """Optional RuleSpec for this node's hinge; None uses the default crease/reverse_crease."""
+        return None
+
+    def contact_pairs(self, node: Node) -> list[tuple[str, str]]:
+        """Declared local contact pairs (glue seams, locks) exempt from assembly flex/clash."""
+        return []
+
     def finish(self, part: Any) -> None:  # noqa: B027
         """Extra operations and constraints once the part is laid out and folded."""
 
+    def keep_outs(self, part: Any) -> list[tuple[str, Any]]:
+        """Optional (face_id, KeepOut) entries to attach to the face map."""
+        return []
+
     def checks(self, part: Any) -> list[Any]:
+        return []
+
+    def read_back_notes(self, part: Any) -> list[str]:
+        """Optional plain-words notes (seams, locks) appended to read_back."""
         return []
 
     def describe(self) -> dict[str, Any]:

@@ -205,6 +205,36 @@ def convex_overlap(p: list[Pt], q: list[Pt], tol: float = 1e-5) -> bool:
     return True
 
 
+def clip_convex(subject: list[Pt], clip: list[Pt]) -> list[Pt]:
+    """Intersection of two polygons where `clip` is convex (Sutherland-Hodgman)."""
+    if len(subject) < 3 or len(clip) < 3:
+        return []
+    clip_ccw = list(reversed(clip)) if area(clip) < 0 else list(clip)
+    out = list(subject)
+    for a, b in zip(clip_ccw, clip_ccw[1:] + clip_ccw[:1]):
+        edge = sub(b, a)
+        if math.hypot(*edge) <= EPS:
+            continue
+        inp = out
+        out = []
+        if not inp:
+            break
+        s = inp[-1]
+        s_in = cross(edge, sub(s, a)) >= -1e-9
+        for e in inp:
+            e_in = cross(edge, sub(e, a)) >= -1e-9
+            if e_in != s_in:
+                ds = sub(e, s)
+                den = cross(edge, ds)
+                if abs(den) > 1e-12:
+                    t = cross(edge, sub(a, s)) / den
+                    out.append(add(s, mul(ds, max(0.0, min(1.0, t)))))
+            if e_in:
+                out.append(e)
+            s, s_in = e, e_in
+    return out if len(out) >= 3 else []
+
+
 def on_segment(p: Pt, a: Pt, b: Pt, eps: float = 1e-6) -> float | None:
     """The distance along a→b where p lies on it (None if it's off the segment)."""
     d = sub(b, a)
