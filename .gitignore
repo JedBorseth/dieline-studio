@@ -12,6 +12,7 @@ app/dist/
 app/src-tauri/target/
 app/src-tauri/gen/
 app/src-tauri/binaries/
+app/src-tauri/tauri.updater.conf.json
 
 # Engine sidecar packaging (PyInstaller)
 engine/build/

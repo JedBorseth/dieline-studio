@@ -1,5 +1,6 @@
 import { DiamondIcon, PlusIcon, SettingsIcon } from "lucide-react";
 
+import { AppUpdates } from "./AppUpdates";
 import type { OverallStatus } from "../lib/protocol";
 import type { Session } from "../lib/store";
 import { cn } from "../lib/utils";
@@ -82,6 +83,7 @@ export function Sidebar({ sessions, activeId, onNew, onSelect, onSettings, engin
         </nav>
       </ScrollArea>
 
+      <AppUpdates />
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-t px-3">
         <span
           className={cn(

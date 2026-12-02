@@ -1,6 +1,7 @@
-"""Writes <dist>/latest.json: the build's name, app version, commit and time,
+"""Writes <dist>/build.json: the build's name, app version, commit and time,
 and the name, size and SHA-256 of every installer in <dist>. The nightly
 release publishes it last, so whoever reads it never finds a file missing.
+(latest.json is the updater's manifest; see write_updater_manifest.py.)
 
 Usage: python write_manifest.py <dist dir> <build, e.g. v0.5.0 or 1a2b3c4>
 Run from the repository root.
@@ -41,7 +42,7 @@ def main() -> None:
         "files": files,
     }
     text = json.dumps(manifest, indent=2) + "\n"
-    (dist / "latest.json").write_text(text, encoding="utf-8")
+    (dist / "build.json").write_text(text, encoding="utf-8")
     print(text, end="")
 
 

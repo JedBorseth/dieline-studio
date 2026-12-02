@@ -10,8 +10,8 @@ publishes them from `main` and from tags.
 | Job | Runs on | What it does |
 | --- | --- | --- |
 | Linux (lint, tests) | Ubuntu 24.04 | Engine: `ruff check`, `ruff format --check`, `pytest`. UI: `pnpm typecheck`, `pnpm test`. Shell: `cargo fmt --check` |
-| Windows (tests, installers) | Windows | The engine tests again (paths, file locks, and export transactions behave differently on Windows), the UI build and clippy with `-D warnings`, then the engine sidecar (`engine/scripts/build-sidecar.ps1`, which smoke-tests the `.exe`), the NSIS and MSI installers, and `latest.json`, uploaded as one artifact |
-| Publish | Ubuntu | `main`: replaces the files on the `nightly` pre-release. `v*` tags: publishes a GitHub Release. Runs only after both jobs above pass |
+| Windows (tests, installers) | Windows | The engine tests again (paths, file locks, and export transactions behave differently on Windows), the UI build and clippy with `-D warnings`, then the engine sidecar (`engine/scripts/build-sidecar.ps1`, which smoke-tests the `.exe`), the NSIS and MSI installers, and `build.json`, uploaded as one artifact. Tags also sign the installers and write the updater's `latest.json` |
+| Publish | Ubuntu | `main`: replaces the files on the `nightly` pre-release. `v*` tags: publishes a GitHub Release (draft first, published once every file is on it). Runs only after both jobs above pass |
 | CI passed | Ubuntu | Passes only when every other job passed or was skipped |
 
 `CI passed` is the one check the `Protect main` ruleset requires, so jobs can
@@ -30,14 +30,14 @@ before it merges:
 
 - `dieline-studio-<build>-windows-x64-setup.exe` (NSIS, per machine)
 - `dieline-studio-<build>-windows-x64.msi`
-- `latest.json` (`.github/scripts/write_manifest.py`): the build, the app
+- `build.json` (`.github/scripts/write_manifest.py`): the build, the app
   version, the commit, and every installer's size and SHA-256
 
 The installers are not code-signed, so Windows SmartScreen warns before the
 first run.
 
 On `main`, the publish job replaces the files on the `nightly` pre-release
-(`.github/scripts/publish-nightly.sh`), uploading `latest.json` last so a
+(`.github/scripts/publish-nightly.sh`), uploading `build.json` last so a
 reader never sees a half-published build. Nightly builds carry the last
 release's version number (Tauri and MSI need a plain `x.y.z`), so installing
 one over that release is a reinstall, not an upgrade.
@@ -45,9 +45,33 @@ one over that release is a reinstall, not an upgrade.
 The `nightly` release and its tag are made once by hand (see the top of
 `publish-nightly.sh`); the workflow only replaces its files and notes.
 
-To release, bump the version in `app/package.json`,
-`app/src-tauri/tauri.conf.json`, `app/src-tauri/Cargo.toml` and
-`engine/pyproject.toml` in a pull request, merge it, then tag `main`:
+## Signed releases and in-app updates
+
+Installed copies of the app check `releases/latest/download/latest.json` on
+launch and offer **Install and restart** when it names a newer version. Only
+tag builds turn the updater on and are signed:
+
+1. **Configure signed updates** checks that the tag is a stable `vX.Y.Z`
+   matching the app version, that `TAURI_SIGNING_PUBLIC_KEY` is a Tauri
+   updater public key, and that the private key secret is set. It then writes
+   `tauri.updater.conf.json` (the public key, the endpoint, and
+   `requireSignedVersion`).
+2. The installers build with that config and the signing key, which reaches
+   tag builds only. `collect-installers.sh` copies each `.sig` beside its
+   installer and fails without them.
+3. `write_updater_manifest.py` checks each signature's key ID against the
+   public key and its signed version against the tag, then writes
+   `latest.json` pointing at the release's installers.
+4. The publish job refuses a tag whose release is already published, uploads
+   every file to a draft, confirms they are all there, and only then publishes
+   it as the latest release. Installed copies never see a `latest.json` whose
+   installers are missing.
+
+The `nightly` pre-release is never "latest", so installed copies never update
+to it. The signing setup is in the [README](../README.md#publishing-app-updates).
+
+To release, bump the version (see the README) in a pull request, merge it,
+then tag `main`:
 
 ```sh
 git switch main && git pull --ff-only

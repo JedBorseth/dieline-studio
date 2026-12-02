@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,6 +30,14 @@ const EVENT: &str = "engine-event";
 const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const EXIT_GRACE: Duration = Duration::from_secs(2);
+
+// Engine lifecycle (`Engine::state`), set while holding `running`; the one exception is
+// `with_engine_stopped`'s guard, which only moves UPDATING back to ACTIVE.
+const ACTIVE: u8 = 0;
+/// Stopped while an installer replaces the sidecar; requests fail instead of restarting it.
+const UPDATING: u8 = 1;
+/// The app is exiting; nothing may start the engine again.
+const SHUTTING_DOWN: u8 = 2;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EngineError {
@@ -76,6 +84,7 @@ pub struct Engine {
     pending: Pending,
     next_id: AtomicU64,
     generation: AtomicU64,
+    state: Arc<AtomicU8>,
 }
 
 impl Engine {
@@ -85,12 +94,26 @@ impl Engine {
             pending: Arc::new(Mutex::new(HashMap::new())),
             next_id: AtomicU64::new(1),
             generation: AtomicU64::new(0),
+            state: Arc::new(AtomicU8::new(ACTIVE)),
+        }
+    }
+
+    /// Refuse to start or use the engine while an update installs or the app exits.
+    /// Call with `running` held.
+    fn check_active(&self) -> Result<(), EngineError> {
+        match self.state.load(Ordering::SeqCst) {
+            UPDATING => Err(EngineError::new(
+                "the engine is stopped while an app update installs",
+            )),
+            SHUTTING_DOWN => Err(EngineError::new("Dieline Studio is closing")),
+            _ => Ok(()),
         }
     }
 
     /// Spawn the engine if it isn't running.
     pub async fn ensure_started(&self, app: &AppHandle) -> Result<(), EngineError> {
         let mut running = self.running.lock().await;
+        self.check_active()?;
         if running.is_none() {
             *running = Some(self.spawn(app)?);
         }
@@ -181,6 +204,7 @@ impl Engine {
         let (tx, rx) = oneshot::channel();
         {
             let mut running = self.running.lock().await;
+            self.check_active()?;
             if running.is_none() {
                 *running = Some(self.spawn(app)?);
             }
@@ -224,11 +248,53 @@ impl Engine {
 
     /// Stop the engine when the app exits: close stdin so it finishes cleanly,
     /// then kill it if it hasn't exited after a short grace period.
+    /// An update in progress never holds `running`, so this can't wait on it.
     pub async fn shutdown(&self) {
         let mut slot = self.running.lock().await;
+        self.state.store(SHUTTING_DOWN, Ordering::SeqCst);
         if let Some(r) = slot.take() {
-            reap(r).await;
+            self.reap_and_fail(r).await;
         }
+    }
+
+    /// Keep the engine stopped while an operation replaces its executable.
+    /// `running` is released before the operation runs (it may wait on a UAC
+    /// prompt), so requests fail fast and app exit isn't blocked meanwhile.
+    #[cfg(windows)]
+    pub async fn with_engine_stopped<T>(
+        &self,
+        app: &AppHandle,
+        operation: impl std::future::Future<Output = T>,
+    ) -> Result<T, EngineError> {
+        // Back to ACTIVE when done (or if this future is dropped at any point after
+        // UPDATING is set), unless the app started exiting meanwhile.
+        struct Resume(Arc<AtomicU8>);
+        impl Drop for Resume {
+            fn drop(&mut self) {
+                let _ =
+                    self.0
+                        .compare_exchange(UPDATING, ACTIVE, Ordering::SeqCst, Ordering::SeqCst);
+            }
+        }
+        let _resume;
+        {
+            let mut slot = self.running.lock().await;
+            self.check_active()?;
+            self.state.store(UPDATING, Ordering::SeqCst);
+            _resume = Resume(self.state.clone());
+            if let Some(r) = slot.take() {
+                let code = self.reap_and_fail(r).await;
+                let _ = app.emit(EVENT, json!({ "type": "engine.exit", "code": code }));
+            }
+        }
+        Ok(operation.await)
+    }
+
+    async fn reap_and_fail(&self, running: Running) -> Option<i32> {
+        let generation = running.generation;
+        let code = reap(running).await;
+        fail_generation(&self.pending, generation, "engine was stopped").await;
+        code
     }
 }
 

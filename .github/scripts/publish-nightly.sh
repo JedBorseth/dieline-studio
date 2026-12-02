@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publishes <dist dir> as the rolling `nightly` pre-release: the newest build of
-# main's installers. Installers are uploaded first and latest.json last, so a
+# main's installers. Installers are uploaded first and build.json last, so a
 # reader never finds a manifest whose files are missing. The previous build's
 # installers stay one more round for anyone who read the old manifest a moment
 # ago; older ones are removed.
@@ -17,27 +17,27 @@ set -euo pipefail
 
 dist=$1
 tag=nightly
-build=$(jq -r .build "$dist/latest.json")
+build=$(jq -r .build "$dist/build.json")
 
 if ! gh release view "$tag" >/dev/null 2>&1; then
   echo "::error::There is no '$tag' release. Create it once by hand; see the top of $0." >&2
   exit 1
 fi
 
-previous=$(gh release download "$tag" --pattern latest.json --output - 2>/dev/null |
+previous=$(gh release download "$tag" --pattern build.json --output - 2>/dev/null |
   jq -r '.files[].file' 2>/dev/null || true)
 
 gh release upload "$tag" "$dist"/*.exe "$dist"/*.msi --clobber
-gh release upload "$tag" "$dist/latest.json" --clobber
+gh release upload "$tag" "$dist/build.json" --clobber
 
 gh release edit "$tag" --prerelease --title "Nightly ($build)" --notes "$(cat <<NOTES
-The latest build of \`main\`: [$build]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA), version $(jq -r .version "$dist/latest.json"), published $(jq -r .published "$dist/latest.json").
+The latest build of \`main\`: [$build]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA), version $(jq -r .version "$dist/build.json"), published $(jq -r .published "$dist/build.json").
 
 Not a release: it carries the last release's version number, so Windows treats it as a reinstall of that version. Install \`-setup.exe\` (or the \`.msi\`).
 NOTES
 )"
 
-keep=$(jq -r '.files[].file' "$dist/latest.json"; echo "$previous")
+keep=$(jq -r '.files[].file' "$dist/build.json"; echo "$previous")
 gh release view "$tag" --json assets --jq '.assets[].name' | while read -r asset; do
   [[ "$asset" == *.exe || "$asset" == *.msi ]] || continue
   if ! grep -qxF "$asset" <<<"$keep"; then
