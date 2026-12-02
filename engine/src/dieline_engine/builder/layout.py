@@ -48,6 +48,9 @@ class Placed:
     hinge: tuple[Pt, Pt] | None = None  # flat: the span on the parent's edge (unordered)
     insets: list[float] = field(default_factory=lambda: [0.0, 0.0])  # face x at the left and right hinge ends
     mitres: list[bool] = field(default_factory=lambda: [False, False])
+    # flat: where its crease may run, when a kind extends the hinge past the span (a lapping wall at a
+    # dust-flap corner); None: the span
+    crease_span: tuple[Pt, Pt] | None = None
 
     def to_flat(self, p: Pt) -> Pt:
         return (
@@ -99,6 +102,8 @@ def _root_edges(w: float, h: float) -> dict[str, tuple[Pt, Pt]]:
 
 def _profile_path(n: Node, w: float, d: float, insets: list[float], mitres: list[bool]) -> tuple[list[Seg], dict]:
     """The panel in its own frame: hinge along y = 0 from x = 0 to w, free edge at y = d."""
+    if "outline" in n.extra:  # a kind draws this face's outline (a dust flap)
+        return n.extra["outline"](n, w, d, insets, mitres)
     p = n.profile
     iL, iR = insets
     tl = math.tan(math.radians(max(p.left_deg if p.kind == "tapered" else 0.0, 45.0 if mitres[0] else 0.0)))
@@ -182,10 +187,16 @@ def _place_child(n: Node, parent: Placed, insets: list[float], mitres: list[bool
     x = (-nrm[1], nrm[0])
     origin = S0 if g.dot(S0, x) <= g.dot(S1, x) else S1
     w = math.dist(S0, S1)
+    # A kind may move the hinge's ends: + extends it past the span, - sets it in (face-left end first).
+    ext = n.extra.get("hinge_ext") or (0.0, 0.0)
+    insets = [insets[0] - ext[0], insets[1] - ext[1]]
     if insets[0] + insets[1] >= w - MIN_EDGE:
         raise BuilderRefused(f"the slots at {n.name}'s ends leave nothing of its {w:.4g} in hinge")
     path, edges = _profile_path(n, w, n.depth, insets, mitres)
-    return Placed(n, origin, x, nrm, w, n.depth, path, edges, (S0, S1), list(insets), list(mitres))
+    pl = Placed(n, origin, x, nrm, w, n.depth, path, edges, (S0, S1), list(insets), list(mitres))
+    if ext[0] > 0 or ext[1] > 0:
+        pl.crease_span = (pl.to_flat((min(insets[0], 0.0), 0.0)), pl.to_flat((w - min(insets[1], 0.0), 0.0)))
+    return pl
 
 
 def place(st: Structure, insets: dict[str, list[float]] | None = None, mitres: dict[str, list[bool]] | None = None):
@@ -340,6 +351,10 @@ def draw(st: Structure, name: str) -> Flat:
                 paths[fname], hit = cut, True
         if not hit:
             raise BuilderRefused(f"the relief between {c.a} and {c.b} has no panel corner to cut")
+    from .kinds import ordered  # noqa: PLC0415
+
+    for kind in ordered(n.kind for n in st.nodes.values() if not n.is_root):
+        kind.paths(st, placed, paths)
     d, creases, slits = _union(st, placed, paths, name)
     return Flat(placed, corners, nb, paths, d, creases, slits)
 
@@ -351,7 +366,7 @@ def _no_overlaps(placed: dict[str, Placed]) -> None:
         for B in items[i + 1 :]:
             if A.node.parent == B.node.name or B.node.parent == A.node.name:
                 continue
-            if g.convex_overlap(polys[A.node.name], polys[B.node.name]):
+            if g.overlap(polys[A.node.name], polys[B.node.name]):
                 corner = _corner_flaps(placed, A, B)
                 if corner:
                     raise BuilderRefused(f"panels {A.node.name} and {B.node.name} overlap in the flat blank: {corner}")
@@ -392,11 +407,13 @@ def _union(st: Structure, placed: dict[str, Placed], paths: dict[str, list[Seg]]
         a, b = pc.owners
         child = a if placed[a].node.parent == b else b if placed[b].node.parent == a else None
         if child is not None and _on_hinge(placed[child], pc.seg):
+            if placed[child].node.extra.get("seam") == "none":
+                continue  # one piece of board with its parent (a lock tab): no line between them
             creases.setdefault(child, []).append(pc.seg)
         else:
             slits.setdefault(frozenset((a, b)), []).append(pc.seg)
     for n in placed.values():
-        if n.hinge is not None and not creases.get(n.node.name):
+        if n.hinge is not None and n.node.extra.get("seam") != "none" and not creases.get(n.node.name):
             raise BuilderRefused(
                 f"{n.node.name}'s hinge is cut away entirely (by slots or reliefs), so it would fall off; make the "
                 "corners smaller"
@@ -439,7 +456,7 @@ def _union(st: Structure, placed: dict[str, Placed], paths: dict[str, list[Seg]]
 
 def _on_hinge(p: Placed, s: Seg) -> bool:
     assert p.hinge is not None
-    a, b = p.hinge
+    a, b = p.crease_span or p.hinge
     return all(g.on_segment(q, a, b, 1e-6) is not None for q in (s.a, s.b))
 
 

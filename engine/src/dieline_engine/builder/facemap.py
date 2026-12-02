@@ -124,7 +124,7 @@ def build(flat: Flat, model: FoldModel, d: Any) -> BuilderFaceMap:
                     "right": ("right_edge", side_kind("right")),
                 },
             )
-            f.parent, f.hinge = n.parent, f"hinge_{name}"
+            f.parent, f.hinge = n.parent, (None if n.extra.get("seam") == "none" else f"hinge_{name}")
             left = _box_side(model, name, (0.0, p.height / 2))
             right = _box_side(model, name, (p.width, p.height / 2))
             fold = f"{n.fold.replace('_', ' ')} {n.angle:g} deg" if n.fold else "flat"

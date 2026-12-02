@@ -101,6 +101,28 @@ def _fold_term(mode: str, fold: str, angle: float, board: Any, end: str) -> Term
     return None
 
 
+def _wrapped(st: Structure, board: Any, mode: str, end: str, stacked: list[str]) -> Term:
+    """One CAL per layer stacked against the wall, unless the layer's kind says how far it really moves the
+    wall's innermost surface (a rollover's inner wall, a dust flap)."""
+    sign = 1 if mode == "inside" else -1
+    k = len(stacked)
+    own = {z: get_kind(st.nodes[z].kind).layer(st.nodes[z], st, board) for z in stacked}
+    if all(v is None for v in own.values()):
+        return Term(
+            "wrapped_layers",
+            sign * k * board.cal,
+            end,
+            f"{'+' if sign > 0 else '-'} CAL {fmt_in(board.cal)} x {k} wrapped layer"
+            f"{'s' if k > 1 else ''} ({', '.join(stacked)})",
+        )
+    total, bits = 0.0, []
+    for z, v in own.items():
+        t, why = v if v is not None else (board.cal, "CAL")
+        total += t
+        bits.append(f"{z} {fmt_in(round(t, 4))} ({why})")
+    return Term("wrapped_layers", sign * total, end, f"{'+' if sign > 0 else '-'} layers inside the wall: " + "; ".join(bits))
+
+
 def solve(
     st: Structure,
     board: Any,
@@ -131,20 +153,12 @@ def solve(
                     a.terms.append(t)
                 stacked = layers.get((node.name, dim), {}).get(end, [])
                 if stacked and fold == "crease":
-                    k = len(stacked)
-                    sign = 1 if node.mode == "inside" else -1
-                    a.terms.append(
-                        Term(
-                            "wrapped_layers",
-                            sign * k * board.cal,
-                            end,
-                            f"{'+' if sign > 0 else '-'} CAL {fmt_in(board.cal)} x {k} wrapped layer"
-                            f"{'s' if k > 1 else ''} ({', '.join(stacked)})",
-                        )
-                    )
+                    a.terms.append(_wrapped(st, board, node.mode, end, stacked))
                 for w in walls:
                     a.terms += get_kind(w.kind).allowance_terms(node, end, {"board": board, "dim": dim, "wall": w})
             a.score = a.requested + sum(t.value for t in a.terms)
+            if not node.is_root:
+                get_kind(node.kind).adjust(node, a, st, board)
             if a.score <= 1e-6:
                 raise BuilderRefused(
                     f"{node.name}'s {dim} comes to {a.score:.4g} in score to score after its allowances; it's too small"

@@ -251,18 +251,47 @@ def parse(raw: Any, board: Any, part_units: str = "in") -> Structure:
 
     # --- kinds may make several faces from one attachment
     expanded: dict[str, Node] = {root_name: root}
+    made: dict[str, list[str]] = {}
     for node, _a, kind in pending:
         faces = kind.expand(node, pc)
+        made[node.name] = [f.name for f in faces]
         for f in faces:
-            if f.name in expanded:
+            if f.name in expanded or (f.name in declared and f.name not in made[node.name]):
                 raise BuilderRefused(f"{node.name} makes a face named {f.name}, which another panel already uses")
             expanded[f.name] = f
     if len(expanded) > MAX_PANELS:
         raise BuilderRefused(f"a builder part has at most {MAX_PANELS} panels; this one makes {len(expanded)}")
+    for f in expanded.values():
+        if f.parent is not None and f.parent not in expanded:
+            raise BuilderRefused(
+                f"{f.name} attaches to {f.parent}, which makes several faces ({', '.join(made[f.parent])}); "
+                "attach it to one of them"
+            )
+    expanded = _parents_first(expanded)
 
     corners = _corners(raw.get("corners"), expanded, pc)
-    sequence, given = _sequence(raw.get("sequence"), expanded)
-    return Structure(units, flute, pc.k, expanded, corners, sequence, given, resolved, dict(_names(env)), raw)
+    sequence, given = _sequence(raw.get("sequence"), expanded, made)
+    needs = sorted({n.kind for n in expanded.values() if not n.is_root and get_kind(n.kind).needs_sequence})
+    if needs and not given:
+        raise BuilderRefused(
+            f"sequence is required for a part with {', '.join(needs)}: the folding order decides what is already "
+            "folded when each lock goes in"
+        )
+    st = Structure(units, flute, pc.k, expanded, corners, sequence, given, resolved, dict(_names(env)), raw)
+    st.attachments = made
+    return st
+
+
+def _parents_first(nodes: dict[str, Node]) -> dict[str, Node]:
+    """The nodes with every parent before its children (otherwise in the order given)."""
+    out: dict[str, Node] = {}
+    todo = list(nodes.values())
+    while todo:
+        ready = [n for n in todo if n.parent is None or n.parent in out]
+        for n in ready:
+            out[n.name] = n
+        todo = [n for n in todo if n.name not in out]
+    return out
 
 
 def _names(env: Env) -> dict[str, float]:
@@ -319,8 +348,8 @@ def _common(node: Node, a: dict[str, Any], parent: Node, kind: Any, pc: ParseCon
         angle = pc.number(a.get("angle", 90), f"{name}.angle", 0.0, 180.0, lo_open=True)
         if angle > 90 + 1e-9:
             raise BuilderRefused(
-                f"{name}.angle is {angle:g} degrees; a hinge folds at most 90 (more than that is a rollover, "
-                "which is not yet supported)"
+                f"{name}.angle is {angle:g} degrees; a hinge folds at most 90 (to fold a wall back over itself, "
+                "attach a kind: rollover on its free edge)"
             )
         node.angle = angle
     node.profile = _profile(a.get("profile", "square"), name, pc)
@@ -357,7 +386,10 @@ def _profile(v: Any, name: str, pc: ParseContext) -> Profile:
     if v == "square":
         return Profile()
     if v == "tuck" or (isinstance(v, dict) and set(v) == {"tuck"}):
-        raise BuilderRefused(f"{name}: a tuck profile is not yet supported (tuck_flap is on the roadmap)")
+        raise BuilderRefused(
+            f"{name}: a tuck isn't a profile; attach a kind: tuck_flap on the panel's free edge (it draws the shop's "
+            "tuck profile)"
+        )
     if isinstance(v, dict) and len(v) == 1 and "tapered" in v:
         t = v["tapered"]
         if isinstance(t, list):
@@ -441,18 +473,26 @@ def default_sequence(nodes: dict[str, Node]) -> list[str]:
     ]
 
 
-def _sequence(v: Any, nodes: dict[str, Node]) -> tuple[list[str], bool]:
+def _sequence(v: Any, nodes: dict[str, Node], made: dict[str, list[str]] | None = None) -> tuple[list[str], bool]:
+    """The folding order. Naming an attachment that made several faces (a rollover, a pair of tabs) names
+    all of them, in the order it made them."""
+    made = made or {}
     default = default_sequence(nodes)
     if v is None:
         return default, False
     if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
         raise BuilderRefused("sequence must list panel names in folding order")
     for x in v:
-        if x not in nodes:
+        if x not in nodes and x not in made:
             raise BuilderRefused(f"sequence names {x!r}, which isn't a panel here")
-        if nodes[x].is_root:
+        if x in nodes and nodes[x].is_root:
             raise BuilderRefused(f"sequence names the root {x}; it doesn't fold")
     dup = sorted({x for x in v if v.count(x) > 1})
     if dup:
         raise BuilderRefused(f"sequence lists {', '.join(dup)} more than once")
-    return list(v) + [n for n in default if n not in v], True
+    out: list[str] = []
+    for x in v:
+        for f in made.get(x, [x]):
+            if f not in out:
+                out.append(f)
+    return out + [n for n in default if n not in out], True
