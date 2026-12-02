@@ -529,3 +529,34 @@ def test_rollover_trays_fold_in_the_3d_preview():
     m = fold3d.transforms(sc, 1.0, shown=False)
     assert m["locks_back_1"] == m["roll_back"] and m["locks_back_2"] == m["roll_back"]
     assert "hinge_locks_back_1" not in {h["id"] for h in sc["hinges"]}
+
+
+def test_trays_export_and_reopen(tmp_path):
+    import json
+    from pathlib import Path
+
+    from dieline_engine import exports
+
+    parts = [
+        exports.ExportPart(
+            "p1", "tray", part(preset={"id": "dc_tray_2_rollovers", "params": {"L": 12, "W": 8, "D": 3}})
+        ),
+        exports.ExportPart("p2", "can", part(preset={"id": "can_style_tray", "params": {"L": 20, "W": 15, "D": 4}})),
+        exports.ExportPart("p3", "cow", part(preset={"id": "cow", "params": {"L": 20, "W": 12, "D": 2}})),
+    ]
+    out = exports.export_design(parts, tmp_path, "RL26-0901", ["cf2", "dxf"], design_id="d1", revision=1)
+    record = json.loads(Path(out["job_path"]).read_text())
+    assert {p["part_id"] for p in record["parts"]} == {"p1", "p2", "p3"}
+    assert exports.open_job(record)["changes"] == []
+
+
+def test_a_rollover_tray_in_millimetres():
+    s = copy.deepcopy(ROLLOVER_TRAY)
+    s["units"] = "mm"
+    s["dims"] = {"L": 300, "W": 200, "D": 75}
+    s["attach"][4]["length"] = s["attach"][5]["length"] = "W/2 - 6"
+    s["attach"][6]["tabs"] = {"pair": {"inset": 25, "length": 50}}
+    p = part(s, units="mm")
+    d, bp = built(p)
+    assert validate(d).ok and {x.id: x for x in checks_for(p)}["builder_measure"].status == "pass"
+    assert all(math.isclose(lk.length, 50 / 25.4 + 2 / 32) for lk in bp.locks)
