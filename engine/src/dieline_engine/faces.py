@@ -132,6 +132,8 @@ class Face:
     polygon: list[Point] = field(default_factory=list)  # its exact outline on the flat blank
     edges: list[EdgeSpan] = field(default_factory=list)  # its boundary, piece by piece, as drawn
     up: str = ""  # in words, for a model: which way is up and what's on each side
+    # Reference names this face refuses, with why (a builder base refuses generic left/right).
+    refused: dict[str, str] = field(default_factory=dict)
 
     def to_flat(self, p: Point) -> Point:
         return (
@@ -224,6 +226,8 @@ class FaceMap:
     # The folding order, when the source gives one (the panel builder's `sequence`): face ids,
     # or lists of face ids that fold together. None: the fold preview picks a default.
     sequence: list[str | list[str]] | None = None
+    # Opposite faces for mirrored placements, when the part defines them (builder parts); None: the standards'.
+    pairs: list[tuple[str, str]] | None = None
 
     def resolve(self, selector: str | list[str]) -> list[str]:
         """Face ids for a selector, a face id, or a list of either (duplicates removed, order kept)."""
@@ -797,6 +801,8 @@ def _same_dir(ln: RefLine, a: Point, b: Point) -> bool:
 
 def opposite_pairs(fm: FaceMap) -> list[tuple[str, str]]:
     """Opposite faces on the folded box, for mirrored placements: P1↔P3, P2↔P4, and their flaps."""
+    if fm.pairs is not None:
+        return list(fm.pairs)
     pairs = [("P1", "P3"), ("P2", "P4")]
     for end in ("top", "bottom"):
         for a, b in (("1", "3"), ("2", "4")):

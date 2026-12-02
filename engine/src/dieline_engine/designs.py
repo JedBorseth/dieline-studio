@@ -56,6 +56,75 @@ def parse_length(value: Any) -> float:
     raise ValueError(f"not a length: {value!r} (use a number or a fraction like 14 1/8)")
 
 
+def check_features(v: Any) -> list[dict[str, Any]]:
+    from .features import MAX_FEATURES, normalize  # noqa: PLC0415
+
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        raise ValueError("features must be a list")
+    if len(v) > MAX_FEATURES:
+        raise ValueError(f"a part can have at most {MAX_FEATURES} features")
+    out, seen, n = [], set(), 0
+    for item in v:
+        fid = item.get("id") if isinstance(item, dict) else None
+        if fid is None:  # given without ids (a hand-written record): number them
+            n += 1
+            while f"f{n}" in seen or any(isinstance(x, dict) and x.get("id") == f"f{n}" for x in v):
+                n += 1
+            fid = f"f{n}"
+        if not isinstance(fid, str) or not (len(fid) > 1 and fid[0] == "f" and fid[1:].isdigit()):
+            raise ValueError(f"feature id {fid!r} isn't a feature id (f1, f2, ...)")
+        if fid in seen:
+            raise ValueError(f"feature {fid} is listed twice")
+        seen.add(fid)
+        out.append(normalize(item, fid))
+    return out
+
+
+def check_artwork(v: Any) -> list[dict[str, Any]]:
+    from .artwork import MAX_ARTWORK, normalize  # noqa: PLC0415
+
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        raise ValueError("artwork must be a list")
+    if len(v) > MAX_ARTWORK:
+        raise ValueError(f"a part can have at most {MAX_ARTWORK} artwork items")
+    out, seen, n = [], set(), 0
+    given = {x["id"] for x in v if isinstance(x, dict) and isinstance(x.get("id"), str)}
+    for item in v:
+        aid = item.get("id") if isinstance(item, dict) else None
+        if aid is None:  # given without an id (a hand-written record): the next id nothing else has
+            n += 1
+            while f"a{n}" in seen or f"a{n}" in given:
+                n += 1
+            aid = f"a{n}"
+        if not isinstance(aid, str) or not (len(aid) > 1 and aid[0] == "a" and aid[1:].isdigit()):
+            raise ValueError(f"artwork id {aid!r} isn't an artwork id (a1, a2, ...)")
+        if aid in seen:
+            raise ValueError(f"artwork {aid} is listed twice")
+        seen.add(aid)
+        out.append(normalize(item, aid, trusted=True))
+    return out
+
+
+def check_acks(v: Any) -> list[str]:
+    if v is None:
+        return []
+    if not isinstance(v, list) or len(v) > 200 or not all(isinstance(x, str) and 0 < len(x) <= 80 for x in v):
+        raise ValueError("acknowledged must be a list of acknowledgement keys")
+    return sorted(set(v))
+
+
+def drop_empty(out: dict[str, Any]) -> dict[str, Any]:
+    """A part without features, artwork or acknowledgements reads exactly as before."""
+    for k in ("features", "artwork", "acknowledged"):
+        if not out.get(k):
+            out.pop(k, None)
+    return out
+
+
 class BoxParams(BaseModel):
     """Everything an agent (or the form) may choose. No coordinates."""
 
@@ -74,29 +143,7 @@ class BoxParams(BaseModel):
     @field_validator("features", mode="before")
     @classmethod
     def _features(cls, v: Any) -> list[dict[str, Any]]:
-        from .features import MAX_FEATURES, normalize  # noqa: PLC0415
-
-        if v is None:
-            return []
-        if not isinstance(v, list):
-            raise ValueError("features must be a list")
-        if len(v) > MAX_FEATURES:
-            raise ValueError(f"a part can have at most {MAX_FEATURES} features")
-        out, seen, n = [], set(), 0
-        for item in v:
-            fid = item.get("id") if isinstance(item, dict) else None
-            if fid is None:  # given without ids (a hand-written record): number them
-                n += 1
-                while f"f{n}" in seen or any(isinstance(x, dict) and x.get("id") == f"f{n}" for x in v):
-                    n += 1
-                fid = f"f{n}"
-            if not isinstance(fid, str) or not (len(fid) > 1 and fid[0] == "f" and fid[1:].isdigit()):
-                raise ValueError(f"feature id {fid!r} isn't a feature id (f1, f2, ...)")
-            if fid in seen:
-                raise ValueError(f"feature {fid} is listed twice")
-            seen.add(fid)
-            out.append(normalize(item, fid))
-        return out
+        return check_features(v)
 
     # Artwork (artwork.py): cut-outs and lettering placed on one face, each with a stable id (a1, a2, ...).
     artwork: list[dict[str, Any]] = Field(default_factory=list, description="Artwork (see set_artwork)")
@@ -107,50 +154,16 @@ class BoxParams(BaseModel):
     @field_validator("artwork", mode="before")
     @classmethod
     def _artwork(cls, v: Any) -> list[dict[str, Any]]:
-        from .artwork import MAX_ARTWORK, normalize  # noqa: PLC0415
-
-        if v is None:
-            return []
-        if not isinstance(v, list):
-            raise ValueError("artwork must be a list")
-        if len(v) > MAX_ARTWORK:
-            raise ValueError(f"a part can have at most {MAX_ARTWORK} artwork items")
-        out, seen, n = [], set(), 0
-        given = {x["id"] for x in v if isinstance(x, dict) and isinstance(x.get("id"), str)}
-        for item in v:
-            aid = item.get("id") if isinstance(item, dict) else None
-            if aid is None:  # given without an id (a hand-written record): the next id nothing else has
-                n += 1
-                while f"a{n}" in seen or f"a{n}" in given:
-                    n += 1
-                aid = f"a{n}"
-            if not isinstance(aid, str) or not (len(aid) > 1 and aid[0] == "a" and aid[1:].isdigit()):
-                raise ValueError(f"artwork id {aid!r} isn't an artwork id (a1, a2, ...)")
-            if aid in seen:
-                raise ValueError(f"artwork {aid} is listed twice")
-            seen.add(aid)
-            out.append(normalize(item, aid, trusted=True))
-        return out
+        return check_artwork(v)
 
     @field_validator("acknowledged", mode="before")
     @classmethod
     def _acks(cls, v: Any) -> list[str]:
-        if v is None:
-            return []
-        if not isinstance(v, list) or len(v) > 200 or not all(isinstance(x, str) and 0 < len(x) <= 80 for x in v):
-            raise ValueError("acknowledged must be a list of acknowledgement keys")
-        return sorted(set(v))
+        return check_acks(v)
 
     @model_serializer(mode="wrap")
     def _dump(self, handler: Any) -> dict[str, Any]:
-        out = handler(self)
-        if not out.get("features"):
-            out.pop("features", None)  # a part without features reads exactly as before
-        if not out.get("artwork"):
-            out.pop("artwork", None)
-        if not out.get("acknowledged"):
-            out.pop("acknowledged", None)
-        return out
+        return drop_empty(handler(self))
 
     @field_validator("length", "width", "depth", mode="before")
     @classmethod
@@ -173,9 +186,13 @@ def build(params: BoxParams | PartParams) -> Dieline:
         from . import partitions
 
         return partitions.build(params)  # type: ignore[arg-type]
-    style = get_style(params.style)
     board = get_board(params.board)
-    d = style.make(params.dims_in(), board, params.options)
+    if _is_builder(params):
+        from . import builder  # noqa: PLC0415
+
+        d = builder.build(params)
+    else:
+        d = get_style(params.style).make(params.dims_in(), board, params.options)
     if params.features:
         from . import features  # noqa: PLC0415
 
@@ -230,6 +247,10 @@ def _is_partition(params: Any) -> bool:
     return getattr(params, "style", None) == "partition-slotted"
 
 
+def _is_builder(params: Any) -> bool:
+    return getattr(params, "style", None) == "builder"
+
+
 def parse_params(raw: Any) -> Any:
     """A part's parameters from JSON (a job record, the UI): a standard box or a partition piece."""
     if isinstance(raw, BaseModel):
@@ -238,13 +259,17 @@ def parse_params(raw: Any) -> Any:
         from .partitions import PartitionParams
 
         return PartitionParams.model_validate(raw)
+    if isinstance(raw, dict) and raw.get("style") == "builder":
+        from .builder import BuilderParams  # noqa: PLC0415
+
+        return BuilderParams.model_validate(raw)
     return BoxParams.model_validate(raw)
 
 
 def record_params(params: Any, dieline: Dieline) -> dict:
     """Parameters as a job record keeps them: options resolved to their values,
     so a later default change can't alter a reopened job."""
-    if _is_partition(params):
+    if _is_partition(params) or _is_builder(params):
         return params.model_dump()
     return {**params.model_dump(), "options": dieline.meta.get("options", params.options)}
 
@@ -265,6 +290,10 @@ def _validated(params: Any) -> tuple[Dieline, list]:
         from . import partitions
 
         results += partitions.checks_for(params)
+    if _is_builder(params):
+        from . import builder  # noqa: PLC0415
+
+        results += builder.checks_for(params)
     return dieline, results
 
 
@@ -283,6 +312,10 @@ def create_box(params: Any) -> dict:
         # Each export target's readiness: a target-specific block (an unverified rule) isn't in overall.
         "targets": readiness(dieline),
     }
+    if _is_builder(params):
+        from . import builder  # noqa: PLC0415
+
+        out["read_back"] = builder.read_back(params)
     if getattr(params, "features", None) or getattr(params, "artwork", None):
         out["features"] = [b.to_dict() for b in dieline.extras.get("features", [])] + [
             a.to_dict() for a in dieline.extras.get("artwork", [])
@@ -469,6 +502,7 @@ def open_job(record: Any, mode: str = "regenerate") -> dict:
 
 
 def catalog() -> dict:
+    from .builder import catalog as builder_catalog  # noqa: PLC0415
     from .features import HANDHOLE, KINDS, PROVISIONAL  # noqa: PLC0415
     from .rules import table  # noqa: PLC0415
 
@@ -480,6 +514,7 @@ def catalog() -> dict:
             "provisional": PROVISIONAL,
         },
         "export_capability": table(),
+        "builder": builder_catalog(),
         "styles": [s.to_dict() for s in STYLES.values()],
         "boards": [
             {

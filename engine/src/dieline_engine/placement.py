@@ -222,9 +222,11 @@ def _ref(f: Face, name: str, axis: str, datum: str, where: str):
         fid, _, name = name.partition(".")
         if fid != f.id:
             raise PlacementError(f"{where}: reference {fid}.{name} is on {fid}, not on {f.id}")
+    if name in f.refused:
+        raise PlacementError(f"{where}: {f.id} doesn't take {name!r}: {f.refused[name]}")
     ln = f.lines.get(name)
     if ln is None:
-        listed = ", ".join(sorted(f.lines))
+        listed = ", ".join(sorted(n for n in f.lines if n not in f.refused))
         raise PlacementError(f"{where}: {f.id} has no reference line {name!r}; it has {listed}")
     vertical = abs(ln.start[0] - ln.end[0]) <= TOL
     horizontal = abs(ln.start[1] - ln.end[1]) <= TOL

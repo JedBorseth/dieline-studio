@@ -381,7 +381,12 @@ def check_features(d: Dieline) -> list[CheckResult]:
         f0 = fm.faces[c.faces[0]]
         along_y_face = abs(f0.y_axis[1]) > 0.5  # a body panel's frame y is flat y
         strip_vertical = runs_vertical == along_y_face
-        if (flute == "vertical" and strip_vertical) or (flute == "horizontal" and not strip_vertical):
+        flat_axis = meta.get("flute_axis")
+        if flat_axis in ("x", "y"):  # a builder part names the flat axis itself: compare in the flat
+            along = runs_vertical == (flat_axis == "y")
+        else:
+            along = (flute == "vertical" and strip_vertical) or (flute == "horizontal" and not strip_vertical)
+        if along:
             add(f"feature_{b.id}_flute", "warn", f"{b.name} runs along the flutes; the tear may wander", b, region)
     # ---- the read-back, and what's provisional
     placed = "; ".join(f"{b.name}: {b.words}" for b in live)

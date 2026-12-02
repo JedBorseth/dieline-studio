@@ -551,6 +551,16 @@ def _outside_by(poly: list[Point], p: Point) -> float:
 
 
 def _env(params: Any, board: Any) -> Env:
+    if getattr(params, "style", None) == "builder":  # its structure's L, W, D (in the part's units)
+        dims = (params.structure.get("dims") or {}) if isinstance(params.structure, dict) else {}
+        values = {}
+        base = env_for(params.units, board)
+        for k, v in dims.items():
+            try:
+                values[k] = evaluate(v, base, "length")
+            except ExpressionError:
+                continue
+        return env_for(params.units, board, values)
     dims = {"L": params.length, "W": params.width, "D": params.depth}
     return env_for(params.units, board, dims)
 
