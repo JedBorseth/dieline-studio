@@ -47,6 +47,7 @@ import {
   type FeatureInfo,
   isBuilderParams,
   isBuilderSummary,
+  type OverrideInfo,
   isPartitionParams,
   isPartitionSummary,
   type JobPart,
@@ -874,6 +875,7 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
         </Alert>
       )}
       {shown && <Summary design={shown} />}
+      {shown?.overrides?.length ? <OverrideList overrides={shown.overrides} /> : null}
       {shown?.features?.length ? (
         <FeatureList
           features={shown.features}
@@ -1337,8 +1339,11 @@ function Summary({ design }: { design: Design }) {
   // An HSC tray's one flap row is the bottom of the folded box (the drawing has it at the top).
   const tray = s.options?.use === "tray";
   if (s.options?.use !== undefined) rows.push(["Use", tray ? "Tray (flaps down)" : "Lid (flaps up)"]);
-  if (s.top_flaps_in) rows.push([tray ? "Bottom flaps" : "Top flaps", s.top_flaps_in.map(fmtIn).join(" / ")]);
-  if (s.bottom_flaps_in) rows.push(["Bottom flaps", s.bottom_flaps_in.map(fmtIn).join(" / ")]);
+  // Per panel once an override changed the row; a removed flap shows as a dash.
+  const flaps = (row: (number | null)[]) => row.map((v) => (v === null ? "—" : fmtIn(v))).join(" / ");
+  if (s.top_flaps_in) rows.push([tray ? "Bottom flaps" : "Top flaps", flaps(s.top_flaps_in)]);
+  if (s.bottom_flaps_in) rows.push(["Bottom flaps", flaps(s.bottom_flaps_in)]);
+  if (s.modified_from) rows.push(["Modified from", s.modified_from]);
   rows.push(["Blank", `${fmtIn(s.blank_in.width)} × ${fmtIn(s.blank_in.height)}`]);
   if (s.blank_area_sqft !== undefined) rows.push(["Area", `${s.blank_area_sqft.toFixed(2)} sq ft`]);
   if (s.rule_length_in)
@@ -1373,6 +1378,45 @@ function Summary({ design }: { design: Design }) {
           </dl>
           <p className="px-3 pb-3 text-[11px] text-muted-foreground">{footnote}</p>
         </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+/** The part's changes to its standard, listed with its features: what each does and what it removed. */
+function OverrideList({ overrides }: { overrides: OverrideInfo[] }) {
+  const stale = overrides.filter((o) => o.status === "stale").length;
+  return (
+    <Collapsible className="shrink-0 border-t" defaultOpen>
+      <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 px-3 text-left text-xs outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+        <span className="font-medium">Overrides</span>
+        <span className="text-muted-foreground">{overrides.length}</span>
+        {stale > 0 && <span className="text-destructive-foreground">· {stale} stale (blocks export)</span>}
+        <span className="flex-1" />
+        <ChevronRightIcon className="size-3.5 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <ul className="scroll-thin flex max-h-32 flex-col gap-0.5 overflow-y-auto px-1.5 pb-2">
+          {overrides.map((o) => (
+            <li
+              key={o.id}
+              className="flex items-start gap-2 rounded-md px-1.5 py-1 text-xs"
+              title={o.status === "stale" ? o.reason : `writes ${o.writes.join(", ")}`}
+            >
+              <span className="flex h-[1lh] items-center" aria-hidden>
+                {o.status === "stale" ? CHECK_ICON.stale : <span className="size-3.5 shrink-0" />}
+              </span>
+              <span className="min-w-0 wrap-anywhere">
+                <span className="font-medium">{o.id}</span>{" "}
+                <span className="text-muted-foreground">
+                  {o.status === "stale"
+                    ? `stale: ${o.reason ?? ""}`
+                    : o.summary + (o.removes?.length ? ` (removes ${o.removes.join(", ")})` : "")}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
       </CollapsiblePanel>
     </Collapsible>
   );

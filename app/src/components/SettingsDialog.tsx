@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { cleanPathInput, formatModelSummary, parsePathList } from "../lib/chat";
 import { request } from "../lib/engine";
+import { codesUpdate, draftsFrom } from "../lib/fixture";
+import { FixturePanel } from "./FixturePanel";
 import type { OpenRouterModel, SearchProvider, Settings, SettingsUpdate } from "../lib/protocol";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
@@ -38,6 +40,7 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
   const [models, setModels] = useState<OpenRouterModel[] | null>(null);
   const [refDirs, setRefDirs] = useState((settings.reference_dirs ?? []).join("\n"));
   const [apiKey, setApiKey] = useState("");
+  const [codeDrafts, setCodeDrafts] = useState(() => draftsFrom(settings.rule_codes));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const modelInputRef = useRef<HTMLInputElement>(null);
@@ -85,7 +88,7 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
     // Mounted only while open (see App), so the dialog is always open here.
     // While a write is pending the dialog stays open, so its outcome is always shown.
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogPopup className="max-w-md" bottomStickOnMobile={false}>
+      <DialogPopup className="max-w-lg" bottomStickOnMobile={false}>
         <form
           className="flex min-h-0 flex-col"
           onSubmit={(e) => {
@@ -99,13 +102,23 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
               reference_dirs: parsePathList(refDirs),
             };
             if (apiKey.trim()) update.api_key = apiKey.trim();
+            try {
+              const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local date
+              const codes = codesUpdate(settings.rule_codes, codeDrafts, today);
+              if (codes) update.rule_codes = codes;
+            } catch (err) {
+              setError(err instanceof Error ? err.message : String(err));
+              return;
+            }
             if (provider !== "off" && searchKey.trim()) update[`${provider}_api_key`] = searchKey.trim();
             void save(update, true);
           }}
         >
           <DialogHeader>
             <DialogTitle className="text-lg">Settings</DialogTitle>
-            <DialogDescription>Chat model (via OpenRouter), API keys, folders and web search.</DialogDescription>
+            <DialogDescription>
+              Chat model (via OpenRouter), API keys, folders, web search and the import and cut test.
+            </DialogDescription>
           </DialogHeader>
 
           <DialogPanel className="space-y-5">
@@ -311,6 +324,9 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
                   Remove {providerLabel} key
                 </Button>
               )}
+            </div>
+            <div className="border-t pt-4">
+              <FixturePanel drafts={codeDrafts} onDrafts={setCodeDrafts} />
             </div>
           </DialogPanel>
 

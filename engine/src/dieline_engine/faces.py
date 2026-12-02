@@ -228,6 +228,9 @@ class FaceMap:
     sequence: list[str | list[str]] | None = None
     # Opposite faces for mirrored placements, when the part defines them (builder parts); None: the standards'.
     pairs: list[tuple[str, str]] | None = None
+    # Reference lines ("P1.right") an override removed part of or changed the meaning of, with the
+    # override ids (overrides.py): a feature measuring from one is stale until it's placed again.
+    changed: dict[str, list[str]] = field(default_factory=dict)
 
     def resolve(self, selector: str | list[str]) -> list[str]:
         """Face ids for a selector, a face id, or a list of either (duplicates removed, order kept)."""

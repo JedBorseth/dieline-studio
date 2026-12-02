@@ -298,6 +298,48 @@ def set_features(
     return update_part(d, old.id, params), old.id, touched
 
 
+def with_overrides(
+    params: BoxParams, items: list[Any] | None, remove: list[Any] | None = None
+) -> tuple[BoxParams, list[str]]:
+    """A part's parameters with overrides upserted by id (docs/DESIGN-SYSTEM.md, "Changes to a
+    standard"). A conflict refuses the change, naming the override it conflicts with. Features
+    and artwork stay: any whose reference the change removes or alters is stale until placed again."""
+    from . import overrides  # noqa: PLC0415
+
+    if not isinstance(params, BoxParams):
+        raise ValueError("overrides go on standard box parts only; partition pieces can't take them")
+    ovs, touched = overrides.upsert(params.overrides, items, remove)
+    base = {
+        k: v for k, v in params.model_dump().items() if k not in ("overrides", "features", "artwork", "acknowledged")
+    }
+    fm = _designs.build(BoxParams.model_validate(base)).faces if ovs else None
+    if fm is not None:
+        overrides.check_compatible(ovs, fm)  # type: ignore[arg-type]
+    return BoxParams.model_validate({**params.model_dump(), "overrides": ovs}), touched
+
+
+def set_overrides(
+    d: DesignState, ref: str | None, items: list[Any] | None, remove: list[Any] | None = None
+) -> tuple[DesignState, str, list[str]]:
+    """Upsert and remove one part's overrides. Returns the new state, the part id and the ids touched."""
+    old = d.part(ref)
+    params, touched = with_overrides(old.params, items, remove)
+    return update_part(d, old.id, params), old.id, touched
+
+
+def refuse_stale_overrides(payload: dict[str, Any], part_id: str, ids: list[str]) -> None:
+    """A call that adds or changes an override is refused if that override can't be applied:
+    the previous revision stays. (Only a resize or a style change may leave one stale.)"""
+    part = next((p for p in payload.get("parts", []) if p.get("part_id") == part_id), None)
+    if part is None:
+        return
+    bad = [o for o in part.get("overrides", []) if o["id"] in ids and o["status"] == "stale"]
+    if bad:
+        raise ValueError(
+            "; ".join(f"override {o['id']} ({o['summary']}) can't be applied: {o.get('reason')}" for o in bad)
+        )
+
+
 def with_artwork(
     params: BoxParams, items: list[Any] | None, remove: list[Any] | None = None, *, trusted: bool = False
 ) -> tuple[BoxParams, list[str]]:

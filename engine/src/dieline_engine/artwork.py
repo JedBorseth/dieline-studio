@@ -96,7 +96,19 @@ FIELDS: dict[str, set[str]] = {
     "sketch": {"sketch", "width", "height", "closed"},
     "import": {"path", "width", "height", "fit_box", "units", "closed"},
 }
-COMMON = {"id", "kind", "label", "rule", "loop_rules", "islands", "bridge_width", "placement", "bound", "pointage"}
+COMMON = {
+    "id",
+    "kind",
+    "label",
+    "rule",
+    "loop_rules",
+    "islands",
+    "bridge_width",
+    "placement",
+    "bound",
+    "bound_refs",
+    "pointage",
+}
 TRUSTED = {"source"}  # an import's stored file facts and geometry: only from the designer's approval or a record
 UNITS = ("in", "mm", "cm", "pt", "px")
 UNITS_IN = {"in": 1.0, "mm": 1 / 25.4, "cm": 1 / 2.54, "pt": 1 / 72, "px": 1 / 96}
@@ -132,7 +144,7 @@ def normalize(item: Any, aid: str | None = None, *, trusted: bool = False) -> di
     if unknown:
         raise ArtworkError(
             f"{what} has no field(s) {', '.join(unknown)}; a {kind} takes "
-            f"{', '.join(sorted(FIELDS[kind] | (COMMON - {'id', 'kind', 'bound'})))}"
+            f"{', '.join(sorted(FIELDS[kind] | (COMMON - {'id', 'kind', 'bound', 'bound_refs'})))}"
         )
     if not trusted and "source" in item:
         raise ArtworkError(
@@ -195,6 +207,8 @@ def normalize(item: Any, aid: str | None = None, *, trusted: bool = False) -> di
         out["pointage"] = float(p)
     if isinstance(item.get("bound"), dict):
         out["bound"] = {str(k): str(v) for k, v in item["bound"].items()}
+    if isinstance(item.get("bound_refs"), dict):
+        out["bound_refs"] = {str(k): str(v) for k, v in item["bound_refs"].items()}
     try:
         out["placement"] = pl.normalize(item.get("placement"), what=f"{what}.placement")
     except pl.PlacementError as exc:
@@ -339,7 +353,9 @@ def upsert(
                 )
             n += 1
             aid = f"a{n}"
-            new = normalize({k: v for k, v in item.items() if k not in ("id", "bound")}, aid, trusted=trusted)
+            new = normalize(
+                {k: v for k, v in item.items() if k not in ("id", "bound", "bound_refs")}, aid, trusted=trusted
+            )
             arts.append(new)
             by_id[aid] = new
         else:
@@ -357,7 +373,7 @@ def upsert(
                     f"{aid}: an import's file can only change through a new import the designer "
                     "approves; remove it and import the other file"
                 )
-            merged = {**old, **{k: v for k, v in item.items() if k != "bound"}}
+            merged = {**old, **{k: v for k, v in item.items() if k not in ("bound", "bound_refs")}}
             if isinstance(item.get("placement"), dict) and isinstance(old.get("placement"), dict):
                 merged["placement"] = {**old["placement"], **item["placement"]}
             for key in ("width", "height", "fit_box"):  # a new size replaces the old one
@@ -368,6 +384,7 @@ def upsert(
                         if other != key:
                             merged.pop(other, None)
             merged.pop("bound", None)
+            merged.pop("bound_refs", None)
             new = normalize(merged, aid, trusted=True)
             arts[arts.index(old)] = new
             by_id[aid] = new
@@ -388,6 +405,14 @@ def bind(arts: list[dict[str, Any]], fm: FaceMap | None, ids: list[str]) -> list
             names = on if isinstance(on, list) else [on]
             bound = {x: fm.faces[x].role for x in names if isinstance(x, str) and x in fm.faces}
             a = {**a, "bound": bound} if bound else {k: v for k, v in a.items() if k != "bound"}
+            from .overrides import bound_refs  # noqa: PLC0415
+
+            try:
+                faces = fm.resolve(on)
+            except ValueError:
+                faces = []
+            refs = bound_refs(a, faces, fm)
+            a = {**a, "bound_refs": refs} if refs else {k: v for k, v in a.items() if k != "bound_refs"}
         out.append(a)
     return out
 
@@ -1418,8 +1443,21 @@ def apply(d: Dieline, items: list[dict[str, Any]], params: Any, board: Any) -> N
             _stale_by_role(a, fm)
             if a.status == "ok":
                 _draft(a, ctx, part_pointage)
+                from .overrides import stale_reason  # noqa: PLC0415
+
+                why = stale_reason(a.spec, [a.face] if a.face else [], fm, a.name)
+                if why:
+                    a.status, a.reason = "stale", why
         except (ArtworkError, src.SourceError, pl.PlacementError, ExpressionError, FeatureError, ValueError) as exc:
             a.status, a.reason = "stale", str(exc)
+        before = d.extras.get("faces_before")
+        if a.status == "stale" and isinstance(before, FaceMap):
+            # Overrides changed the part: its ghost shows where it was placed, on the standard as it was.
+            drawn = a.drawn
+            try:
+                _draft(a, Ctx(ctx.d, before, ctx.env, ctx.k, ctx.cal, ctx.units), part_pointage)
+            except (ArtworkError, src.SourceError, pl.PlacementError, ExpressionError, FeatureError, ValueError):
+                a.drawn = drawn
         arts.append(a)
 
     def compose(ok: list[Art]) -> Dieline:

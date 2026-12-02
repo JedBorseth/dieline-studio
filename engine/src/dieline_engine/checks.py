@@ -376,7 +376,23 @@ def check_standard(d: Dieline) -> list[CheckResult]:
         )
     elif rounded:
         out.append(CheckResult("rounding", "pass", "the standard's rounded values are already on 1/16"))
-    if not meta.get("calibrated", False):
+    if meta.get("modified_from"):
+        # A changed standard is never calibrated, whatever the standard itself is.
+        listed = "; ".join(o["summary"] for o in meta.get("overrides") or [] if o.get("status") == "ok")  # type: ignore[union-attr]
+        out.append(
+            CheckResult(
+                "calibration",
+                "warn",
+                f"modified from {meta['modified_from']} ({listed}): the overrides aren't calibrated against an "
+                "ArtiosCAD design"
+                + (
+                    ""
+                    if meta.get("calibrated", False)
+                    else ", and the standard's formulas aren't verified by an ArtiosCAD rebuild"
+                ),
+            )
+        )
+    elif not meta.get("calibrated", False):
         out.append(
             CheckResult(
                 "calibration",
@@ -407,6 +423,10 @@ def run_checks(d: Dieline, report: Report | None = None) -> list[CheckResult]:
     results = [check_line_types(d), *check_topology(d, report), check_machines(d)]
     results += check_standard(d)
     results += check_preflight(d)
+    if d.extras.get("overrides"):
+        from .overrides import check_overrides  # noqa: PLC0415
+
+        results += check_overrides(d)
     if d.extras.get("features"):
         from .feature_checks import check_features  # noqa: PLC0415
 

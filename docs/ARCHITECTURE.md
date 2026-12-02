@@ -16,7 +16,7 @@ How the app is put together. For the reasons behind it see [CONTEXT.md](CONTEXT.
 │  Tauri shell (app/src-tauri/src/engine.rs)                                  │
 │                           │ JSON-RPC lines on stdin/stdout                  │
 │  Python sidecar: dieline-engine (engine/)                                   │
-│    rpc.py ─ designs.py ─ styles/ ─ builder/ ─ features.py ─ artwork.py ─ cf2/dxf│
+│    rpc.py ─ designs ─ styles/ builder/ overrides features artwork ─ cf2/dxf │
 │       └─ agent.py ── HTTPS ──► OpenRouter (user's API key) ──► model provider│
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -97,6 +97,13 @@ Features (phase 2 of [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md)): a part's features ar
 - `expressions.py`: typed length and scalar expressions for distances and sizes (`W/2 - 1/4`, `2*CAL`, `2:12`, `50mm`), never run through `eval`.
 - `shapes.py`: library outlines in lines and true arcs: obround, rounded rectangle, circle, D-shape, a four-centre oval for ellipses, hand-flap profiles (with the secant hinge) and notch profiles.
 - `features.py`: handholes, hand flaps, vents, windows, extra scores, notches, perforations and tear strips, built as typed operations that declare their contacts (a hand-flap cut ends on its hinge, a score on the outline, a perforation crosses a crease). Scores, perforations and tear strips follow a straight route across hinged faces, with continuous stationing over jumped slots. A feature that can't be placed is stale: ghosted, not manufactured, export blocked.
+Overrides (phase 5 step 4 of [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md), "Changes to a standard"): a part's changes to its standard (`BoxParams.overrides`, ids `o1`, `o2`, ...), applied after the standard and before the features:
+
+- `overrides.py`: `flap_depth`, `flap_profile` (rounded, tapered), `remove_flap` and `cut_down` (straight or U-cut), each naming one face and declaring what it reads and writes. It edits the outline as one closed loop (replacing the run between two points the face map gives) and rebuilds the face map from the result: face sizes, polygons, reference lines, keep-outs, selectors and hinges. It works from face roles (body panels, flaps, the glue lug), so any slotted style with a face map gets overrides without code of its own. It also records which reference lines it removed or changed (`FaceMap.changed`); a feature or artwork item measuring from one is stale until it's placed again (`bound_refs` on the item), and is ghosted where it was placed (drafted on the face map before the overrides), notches included. Its checks: each override's state, flap fold-flat, minimum depth and overlap, the glue lug's length and landing, and `not_applicable` flap closure after a flap is removed.
+- `override_tools.py`: `set_overrides` and the `overrides` argument of `create_box` and `update_part`.
+
+Import and cut fixture (`fixture.py`, RPC `fixture.write` and `fixture.read_back`): writes a test sheet (CF2 and sample-table DXF) covering obround and circular arcs, mirrored arcs, perforation, reverse crease, partial cut and mixed pointage, with the checklist in [IMPORT-FIXTURE.md](IMPORT-FIXTURE.md); reads back the CF2 and DXF the designer exports from ArtiosCAD after retyping the lines, listing each item's codes. The Settings dialog runs it (`FixturePanel.tsx`: write the files, read back a picked file, record codes). Confirmed codes are recorded in `Settings.rule_codes` (unverified by default); exports of those rules stay blocked until a reviewed change wires them in.
+
 Artwork (phase 4 of [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md)): decorative cut-outs and lettering on one face, drawn after the features (`BoxParams.artwork`, ids `a1`, `a2`, ...):
 
 - `curves.py`: Béziers, elliptical arcs and (rational) splines fitted with biarcs within 0.002 in at final size; chords only where arcs can't fit, counted. SVG endpoint arcs to centre form, with the radius correction.
@@ -125,6 +132,7 @@ Checks:
 - machines report what they can make as well as the sheets they take: a part with a die-cut feature lists only machines that can die-cut (the slotter's die-cutting isn't confirmed, so it isn't listed)
 - partition pieces: slot fit, residual web, mouths and rims, height against the box depth, orientation notes, calibration (`partitions.piece_checks`). Refused before a set exists: slots that don't overlap (usable depths, round bottoms counted), a slot that cuts through, a slot narrower than its mating board, slots or mouths that run together, cells of 0 or less, a 1 × n set without `confirm_degenerate`, and 1 × 1.
 - the design's own checks (`fit.py`): partition sets, fit links and stacks, shown above the part tabs
+- overrides (`overrides.check_overrides`): a stale override (blocks export), flaps that won't fold flat or are under 1", flaps that now overlap on a regular box, a glue lug under 2" or with nothing to land on, and flap closure `not_applicable` once a flap is removed. A modified part's calibration note says "modified from" its standard.
 - artwork (`artwork_checks.py`): islands (fail until bridged, stencilled, partial-cut or accepted as a drop-out), aggregated tooling checks with a count, the worst value and up to five places, edge clearance and keep-outs, an info note for agent-drawn artwork, and suspicious-artwork flags that block export until the designer acknowledges them. An acknowledgement is for the artwork exactly as drawn; the store refuses any chat change that adds one.
 
 Each check has a category; geometry, feature, fold, partition, artwork and fit are actionable and shown apart from calibration, board and machine notices.

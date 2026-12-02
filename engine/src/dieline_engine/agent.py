@@ -32,6 +32,7 @@ from . import (
     exports,
     files,
     models,
+    override_tools,
     partition_tools,
     render,
     telescope_tools,
@@ -45,10 +46,12 @@ from .designstore import (
     design_from_parts,
     new_design,
     refuse_stale,
+    refuse_stale_overrides,
     remove_part,
     set_features,
     update_part,
     with_features,
+    with_overrides,
 )
 from .features import KINDS as _FEATURE_KINDS
 from .layouts import Registry
@@ -165,7 +168,7 @@ Features are parameters and placements; the engine draws them. Add or change the
 - Every distance says whether it runs to the feature's near_edge, far_edge or centre. If the user didn't say ("2 inches down from the top"), ask which before placing it. "centred" means the assembled face centre, so opposite panels match.
 - Opposite faces (P1 and P3, P2 and P4) are mirrored left for right by default (mirror: position_only), so "2 in from the corner with P2" stays by P2 on both. Other multi-face selections need mirror: none or explicit pairs.
 - Defaults: the handhole is the shop's File_Box_1 obround, 3 5/8 x 1 3/8 with full-radius ends, long side horizontal; the perforation is its 3/16 cut / 3/16 tie rule. Every other default and every feature limit is provisional.
-- Check levels: geometry that can't exist (a feature touching or crossing another or a score, or outside its face) is refused with the reason; rule breaks are warnings (clearance, carry web, side web, glue zone, ...); notes are info. A feature that stops fitting after a resize becomes stale, isn't drawn and blocks export until it's placed again or removed.
+- Check levels: geometry that can't exist (a feature touching or crossing another or a score, or outside its face) is refused with the reason; rule breaks are warnings (clearance, carry web, side web, glue zone, ...); notes are info. A feature that stops fitting after a resize, or whose reference an override removed or changed, becomes stale: it's drawn ghosted, isn't cut and blocks export until it's placed again or removed.
 - Perforations, reverse creases and cut-scores aren't verified for CF2 or the sample table yet: those formats are blocked for such a design (the result's export_targets says why); the design itself is fine to show.
 - Read-back: after any feature change, restate each feature in plain words before moving on: its faces, its size, and whether each distance runs to the edge or the centre (the tool result's summary has these). Mention features in your reply as links, e.g. [handhole f1](feature:p1/f1), scoped to their part.
 
@@ -194,6 +197,7 @@ warning checks in a sentence or two. Export only when the user asks.\
     + telescope_tools.PROMPT
     + artwork_tools.PROMPT
     + builder_tools.PROMPT
+    + override_tools.PROMPT
 )
 
 
@@ -415,6 +419,11 @@ def _tools() -> list[dict[str, Any]]:
                     "label": {"type": "string", "description": "A short name for the part, e.g. 'base' or 'lid'"},
                     "quantity": {"type": "integer", "minimum": 1, "description": "How many per design (default 1)"},
                     "features": {**FEATURE_LIST, "description": "Features to add with it (see set_features)"},
+                    "overrides": {
+                        **override_tools.LIST,
+                        "description": "Changes to the standard to make with it (see set_overrides); applied "
+                        "before the features",
+                    },
                     "dry_run": {"type": "boolean", "description": "Build and check it without changing the design"},
                 },
                 "required": ["style", "length", "width", "depth", "units", "board"],
@@ -425,8 +434,10 @@ def _tools() -> list[dict[str, Any]]:
             "name": "update_part",
             "description": (
                 "Change one part of the current design: any of its style, dimensions, units, board, options, "
-                "label or quantity. Omitted fields keep their values. Give part (its id or label) when the design "
-                "has more than one part."
+                "label or quantity, plus feature and override changes in the same call. Omitted fields keep their "
+                "values. A resize keeps every feature and override: one that no longer fits becomes stale (export "
+                "blocked) and the resize still succeeds. Give part (its id or label) when the design has more than "
+                "one part."
             ),
             "input_schema": {
                 "type": "object",
@@ -445,6 +456,15 @@ def _tools() -> list[dict[str, Any]]:
                         "type": "object",
                         "description": "Feature changes in the same call (see set_features)",
                         "properties": {"items": FEATURE_LIST, "remove": {"type": "array", "items": {"type": "string"}}},
+                        "additionalProperties": False,
+                    },
+                    "overrides": {
+                        "type": "object",
+                        "description": "Override changes in the same call (see set_overrides)",
+                        "properties": {
+                            "items": override_tools.LIST,
+                            "remove": {"type": "array", "items": {"type": "string"}},
+                        },
                         "additionalProperties": False,
                     },
                     "dry_run": {"type": "boolean"},
@@ -707,6 +727,7 @@ def tools_for(cfg: Settings, private: bool = False) -> list[dict[str, Any]]:
         *telescope_tools.TOOLS,
         *artwork_tools.TOOLS,
         *builder_tools.TOOLS,
+        *override_tools.TOOLS,
         *INSPECT_TOOLS,
         *FILE_TOOLS,
     ]
@@ -745,6 +766,7 @@ TOOL_KEYS = {
         "label",
         "quantity",
         "features",
+        "overrides",
         "dry_run",
     },
     "update_part": {
@@ -759,11 +781,26 @@ TOOL_KEYS = {
         "label",
         "quantity",
         "features",
+        "overrides",
         "dry_run",
     },
     "remove_part": {"part", "dry_run"},
     "set_features": {"part", "items", "remove", "dry_run"},
 }
+
+
+def _refusals(part_id: str, features: list[str], overrides: list[str]):
+    """The accept hook refusing a call whose own new or changed features or overrides can't be placed."""
+    if not features and not overrides:
+        return None
+
+    def accept(payload: dict[str, Any]) -> None:
+        if overrides:
+            refuse_stale_overrides(payload, part_id, overrides)
+        if features:
+            refuse_stale(payload, part_id, features)
+
+    return accept
 
 
 def _feature_args(v: Any, what: str) -> tuple[list[Any] | None, list[Any] | None]:
@@ -1485,6 +1522,8 @@ class Agent:
             return artwork_tools.dispatch(self, s, name, args, call_id)
         if name in builder_tools.NAMES:
             return builder_tools.dispatch(self, s, name, args, call_id)
+        if name in override_tools.NAMES:
+            return override_tools.dispatch(self, s, name, args, call_id)
         if name in ("create_box", "update_part", "remove_part", "set_features"):
             replay = self.store.replay(s.id, self._request_id(s, call_id) or "")
             if replay is not None:  # a retry of a call already applied: its result, nothing done twice
@@ -1499,9 +1538,18 @@ class Agent:
             if name != "create_box":
                 self._check_bound(s)
         if name == "create_box":
-            fields = {k: v for k, v in args.items() if k not in ("action", "label", "quantity", "dry_run", "features")}
+            fields = {
+                k: v
+                for k, v in args.items()
+                if k not in ("action", "label", "quantity", "dry_run", "features", "overrides")
+            }
             params = BoxParams.model_validate(fields)
             touched: list[str] = []
+            touched_o: list[str] = []
+            if args.get("overrides") is not None:
+                if not isinstance(args["overrides"], list):
+                    raise ValueError("overrides must be a list of overrides")
+                params, touched_o = with_overrides(params, args["overrides"], None)
             if args.get("features") is not None:
                 if not isinstance(args["features"], list):
                     raise ValueError("features must be a list of features")
@@ -1520,7 +1568,7 @@ class Agent:
                 focus = "p1"
             else:
                 raise ValueError("action must be replace_design or add")
-            accept = (lambda p: refuse_stale(p, focus, touched)) if touched else None  # noqa: E731
+            accept = _refusals(focus, touched, touched_o)
             payload = self._mutate(s, change, call_id, dry, focus, accept)
             return self._design_view(payload, focus)
         if name == "update_part":
@@ -1566,6 +1614,10 @@ class Agent:
                 options = {**base.get("options", {}), **(args.get("options") or {})}
             changed = bool(fields) or "options" in args
             params = BoxParams.model_validate({**base, **fields, "options": options}) if changed else None
+            o_items, o_remove = override_tools.override_args(args.get("overrides"), "overrides")
+            touched_o: list[str] = []
+            if o_items or o_remove:
+                params, touched_o = with_overrides(params or part.params, o_items, o_remove)
             items, remove = _feature_args(args.get("features"), "features")
             touched = []
             if items or remove:
@@ -1574,9 +1626,9 @@ class Agent:
             quantity = _quantity_arg(args, None)
             if params is None and label is None and quantity is None:
                 raise ValueError("update_part needs at least one field to change")
-            # A resize keeps every feature and re-resolves it: one that no longer fits becomes stale
-            # (and blocks export). Only the features this call adds or changes must fit.
-            accept = (lambda p: refuse_stale(p, part.id, touched)) if touched else None  # noqa: E731
+            # A resize keeps every feature and override and re-resolves it: one that no longer fits becomes
+            # stale (and blocks export). Only the features and overrides this call adds or changes must fit.
+            accept = _refusals(part.id, touched, touched_o)
             payload = self._mutate(
                 s,
                 lambda d: update_part(d, part.id, params, label, quantity),

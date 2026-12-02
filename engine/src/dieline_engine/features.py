@@ -108,7 +108,7 @@ FIELDS: dict[str, set[str]] = {
     "tear_strip": {"route", "width", "start", "tab", "tab_length", "rails", "glue_joint"},
     "notch": {"shape", "width", "depth", "corner_radius", "on", "edge", "along", "pattern", "mirror", "pairs"},
 }
-COMMON = {"id", "kind", "label", "bound", "pointage"}
+COMMON = {"id", "kind", "label", "bound", "bound_refs", "pointage"}
 SHAPES = {
     "handhole": ("obround", "rect", "d_shape", "circle"),
     "vent": ("circle", "obround", "rect"),
@@ -146,6 +146,8 @@ def normalize(item: Any, fid: str | None = None) -> dict[str, Any]:
         out["pointage"] = float(p)
     if isinstance(item.get("bound"), dict):
         out["bound"] = {str(k): str(v) for k, v in item["bound"].items()}
+    if isinstance(item.get("bound_refs"), dict):  # the overrides behind its references when placed
+        out["bound_refs"] = {str(k): str(v) for k, v in item["bound_refs"].items()}
     if kind in SHAPES:
         default_shape = {"handhole": "obround", "vent": "circle", "window": "rect"}[kind]
         shape = _str_enum(item, "shape", SHAPES[kind], default_shape, what)
@@ -326,7 +328,7 @@ def upsert(
         if fid is None:
             n += 1
             fid = f"f{n}"
-            new = normalize({k: v for k, v in item.items() if k not in ("id", "bound")}, fid)
+            new = normalize({k: v for k, v in item.items() if k not in ("id", "bound", "bound_refs")}, fid)
             feats.append(new)
             by_id[fid] = new
         else:
@@ -337,10 +339,11 @@ def upsert(
             old = by_id[fid]
             if "kind" in item and item["kind"] != old["kind"]:
                 raise FeatureError(f"{fid} is a {old['kind']}; remove it and add a {item['kind']} instead")
-            merged = {**old, **{k: v for k, v in item.items() if k != "bound"}}
+            merged = {**old, **{k: v for k, v in item.items() if k not in ("bound", "bound_refs")}}
             if "placement" in item and isinstance(item["placement"], dict) and isinstance(old.get("placement"), dict):
                 merged["placement"] = {**old["placement"], **item["placement"]}
             merged.pop("bound", None)
+            merged.pop("bound_refs", None)
             new = normalize(merged, fid)
             feats[feats.index(old)] = new
             by_id[fid] = new
@@ -362,6 +365,15 @@ def bind(features: list[dict[str, Any]], fm: FaceMap | None, ids: list[str]) -> 
             names = on if isinstance(on, list) else [on]
             bound = {n: fm.faces[n].role for n in names if isinstance(n, str) and n in fm.faces}
             f = {**f, "bound": bound} if bound else {k: v for k, v in f.items() if k != "bound"}
+            # The overrides behind the references it measures from, as placed now (overrides.py).
+            from .overrides import bound_refs  # noqa: PLC0415
+
+            try:
+                faces = fm.resolve(on)
+            except ValueError:
+                faces = []
+            refs = bound_refs(f, faces, fm)
+            f = {**f, "bound_refs": refs} if refs else {k: v for k, v in f.items() if k != "bound_refs"}
         out.append(f)
     return out
 
@@ -593,12 +605,18 @@ def apply(d: Dieline, features: list[dict[str, Any]], params: Any, board: Any) -
             _stale_by_role(b, fm)
             if b.status == "ok":
                 _draft(b, ctx)
-                if b.kind == "notch":  # on its own first, so its own mistakes are its own
+                # A reference an override removed or changed: drawn as a ghost where it would be.
+                from .overrides import stale_reason  # noqa: PLC0415
+
+                why = stale_reason(b.spec, b.faces(), fm, b.name)
+                if why:
+                    b.status, b.reason = "stale", why
+                elif b.kind == "notch":  # on its own first, so its own mistakes are its own
                     _apply_notches(Dieline(d.name, d.units, list(base.segments), d.meta, dict(base.ops)), [b])
         except (FeatureError, pl.PlacementError, ExpressionError, ValueError) as exc:
             b.status, b.reason = "stale", str(getattr(exc, "message", None) or exc)
-            if b.kind == "notch":
-                b.copies = []
+        if b.status == "stale":
+            _ghost_before_overrides(b, ctx, d)
         built.append(b)
 
     def compose(ok: list[Built]) -> Dieline:
@@ -669,6 +687,48 @@ def apply(d: Dieline, features: list[dict[str, Any]], params: Any, board: Any) -
     d.extras["tags"] = tags
     d.extras["stations"] = stations
     d.extras["report"] = report
+
+
+def _ghost_before_overrides(b: Built, ctx: Ctx, d: Dieline) -> None:
+    """A stale feature is never silently dropped: when overrides changed the part, it's drafted on
+    the standard as it was before them, so its ghost shows where it was placed. A notch's ghost is
+    its profile on its edge (the outline itself isn't touched)."""
+    before = d.extras.get("faces_before")
+    if isinstance(before, FaceMap):
+        kept = (b.copies, b.notch_plan, b.words)
+        b.copies, b.notch_plan = [], []
+        try:
+            _draft(b, Ctx(ctx.d, before, ctx.env, ctx.k, ctx.cal, ctx.units))
+        except (FeatureError, pl.PlacementError, ExpressionError, ValueError):
+            b.copies, b.notch_plan = kept[0], kept[1]  # what it had, if anything
+        b.words = kept[2] or b.words
+    if b.kind == "notch":
+        b.copies = _notch_ghosts(b)
+
+
+def _notch_ghosts(b: Built) -> list[Placed]:
+    """Each planned notch's profile, laid on its edge in the flat drawing, for a ghost."""
+    out: list[Placed] = []
+    for f, edge, c_along, prof, _w, _depth, idx, of, _callout, src in b.notch_plan:
+        ln = f.lines.get(edge)
+        if ln is None or ln.inward is None:
+            continue
+        if edge in ("top", "bottom"):
+            p_face, along = (c_along, ln.start[1]), (1.0, 0.0)
+        else:
+            p_face, along = (ln.start[0], c_along), (0.0, 1.0)
+        pc = f.to_flat(p_face)
+        ua = f.to_flat((p_face[0] + along[0], p_face[1] + along[1]))
+        ui = f.to_flat((p_face[0] + ln.inward[0], p_face[1] + ln.inward[1]))
+        ux, uy, nx, ny = ua[0] - pc[0], ua[1] - pc[1], ui[0] - pc[0], ui[1] - pc[1]
+
+        def f_(p, pc=pc, ux=ux, uy=uy, nx=nx, ny=ny):
+            return (pc[0] + ux * p[0] + nx * p[1], pc[1] + uy * p[0] + ny * p[1])
+
+        reflects = (ux * ny - uy * nx) < 0
+        segs = [q.map(f_, reflects).segment(LineType.CUT, None) for q in prof]
+        out.append(Placed(f.id, idx, of, [], segs, [], src))
+    return out
 
 
 class NotchError(FeatureError):

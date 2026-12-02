@@ -72,6 +72,8 @@ test("Generate asks before replacing features or extra parts", () => {
   assert.equal(replaceLoses(base), null);
   const withFeatures = { ...base, params: { ...base.params, features: [{ id: "f1", kind: "handhole" }] } } as Design;
   assert.match(replaceLoses(withFeatures) ?? "", /^Replace the current design\? Its features, overrides and extra parts will be lost \(1 feature\)/);
+  const modified = { ...base, params: { ...base.params, overrides: [{ id: "o1", kind: "remove_flap", face: "top_flap_P1" }] } } as Design;
+  assert.match(replaceLoses(modified) ?? "", /\(1 override\)/);
   const twoParts = { ...base, parts: [{ ...base, part_id: "p1" }, { ...base, part_id: "p2" }] } as unknown as Design;
   assert.match(replaceLoses(twoParts) ?? "", /1 other part/);
   const builder = {

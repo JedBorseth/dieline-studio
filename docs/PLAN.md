@@ -43,6 +43,8 @@
 
 **Progress (2026-12-02):** design-system phase 5 steps 1 and 2 are built: the panel builder core (structure parsing and refusals, a kind registry, the allowance policy with its independent fold-model check, corners, the hinge tree, layer stacks and the assembly sweep), pads and layer pads, and wraps, with `build_part` and presets. The `5pw` preset reproduces the shop's 5PW formulas; where they differ from the generic wrap rules is recorded in DESIGN-SYSTEM.md, "Builder as built". Trays (rollovers, dust flaps, lock tabs) are next.
 
+**Progress (2026-12-02):** design-system phase 5 step 4, changes to a standard, is built: `flap_depth`, `flap_profile`, `remove_flap` and `cut_down` (straight or U-cut) on the slotted standards, through `set_overrides` and `overrides` on `create_box` / `update_part`, with the compatibility rules, glue-lug and flap checks, and features or artwork whose references an override changes going stale (ghosted, export blocked) until placed again. Phase 2's import and cut fixture is in place too (`fixture.write`, [IMPORT-FIXTURE.md](IMPORT-FIXTURE.md)); perforation, reverse crease, partial cut and mixed pointage stay blocked until the designer runs it and the confirmed codes are wired in.
+
 ## Open questions
 
 - ~~Which box styles does the company use most?~~ From this year's designs: REG-GLIO-NX (RSC) by far, then REG_GLI_EXT, HSC_GL, MEATBOX wing-lock, Tube_Glued, die-cut trays, 5PW.
