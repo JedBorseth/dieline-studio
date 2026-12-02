@@ -31,7 +31,8 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 
-// Engine lifecycle (`Engine::state`), changed only while holding `running`.
+// Engine lifecycle (`Engine::state`), set while holding `running`; the one exception is
+// `with_engine_stopped`'s guard, which only moves UPDATING back to ACTIVE.
 const ACTIVE: u8 = 0;
 /// Stopped while an installer replaces the sidecar; requests fail instead of restarting it.
 const UPDATING: u8 = 1;
@@ -263,24 +264,25 @@ impl Engine {
         app: &AppHandle,
         operation: impl std::future::Future<Output = T>,
     ) -> Result<T, EngineError> {
-        {
-            let mut slot = self.running.lock().await;
-            self.check_active()?;
-            self.state.store(UPDATING, Ordering::SeqCst);
-            if let Some(r) = slot.take() {
-                let code = self.reap_and_fail(r).await;
-                let _ = app.emit(EVENT, json!({ "type": "engine.exit", "code": code }));
-            }
-        }
-        // Back to ACTIVE when done (or if this future is dropped), unless the app
-        // started exiting meanwhile.
+        // Back to ACTIVE when done (or if this future is dropped at any point after
+        // UPDATING is set), unless the app started exiting meanwhile.
         struct Resume(Arc<AtomicU8>);
         impl Drop for Resume {
             fn drop(&mut self) {
                 let _ = self.0.compare_exchange(UPDATING, ACTIVE, Ordering::SeqCst, Ordering::SeqCst);
             }
         }
-        let _resume = Resume(self.state.clone());
+        let _resume;
+        {
+            let mut slot = self.running.lock().await;
+            self.check_active()?;
+            self.state.store(UPDATING, Ordering::SeqCst);
+            _resume = Resume(self.state.clone());
+            if let Some(r) = slot.take() {
+                let code = self.reap_and_fail(r).await;
+                let _ = app.emit(EVENT, json!({ "type": "engine.exit", "code": code }));
+            }
+        }
         Ok(operation.await)
     }
 
