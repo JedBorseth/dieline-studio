@@ -20,7 +20,7 @@ import Markdown, { type Components, defaultUrlTransform } from "react-markdown";
 
 import { formatToolLabel } from "../lib/chat";
 import { focusFeature, keepFeatureLinks, parseFeatureHref } from "../lib/features";
-import type { LayoutCandidate, OverallStatus, Settings } from "../lib/protocol";
+import type { LayoutCandidate, OverallStatus, Settings, SheetLayoutCandidate } from "../lib/protocol";
 import { fmtIn } from "../lib/units";
 import type { ChatItem, Session } from "../lib/store";
 import { cn } from "../lib/utils";
@@ -42,6 +42,8 @@ interface Props {
   onOpenSettings: () => void;
   /** The designer clicked a layout candidate's card; rejects with the engine's reason (e.g. expired). */
   onChooseLayout?: (candidateId: string) => Promise<void>;
+  /** The designer clicked a multi-up sheet-layout candidate card. */
+  onChooseSheetLayout?: (candidateId: string) => Promise<void>;
   /** The designer approved an artwork import on its card; rejects with the engine's reason. */
   onApproveImport?: (importId: string, withoutUnsupported: boolean) => Promise<void>;
 }
@@ -66,6 +68,7 @@ export function ChatPanel({
   onStop,
   onOpenSettings,
   onChooseLayout,
+  onChooseSheetLayout,
   onApproveImport,
 }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -132,6 +135,7 @@ export function ChatPanel({
                 item={item}
                 onInspectImage={setLightbox}
                 onChooseLayout={onChooseLayout}
+                onChooseSheetLayout={onChooseSheetLayout}
                 onApproveImport={onApproveImport}
               />
             ))
@@ -192,11 +196,13 @@ const Item = memo(function Item({
   item,
   onInspectImage,
   onChooseLayout,
+  onChooseSheetLayout,
   onApproveImport,
 }: {
   item: ChatItem;
   onInspectImage: (img: { src: string; title: string }) => void;
   onChooseLayout?: (candidateId: string) => Promise<void>;
+  onChooseSheetLayout?: (candidateId: string) => Promise<void>;
   onApproveImport?: (importId: string, withoutUnsupported: boolean) => Promise<void>;
 }) {
   switch (item.kind) {
@@ -238,6 +244,9 @@ const Item = memo(function Item({
           <ToolCard item={item} onInspectImage={onInspectImage} />
           {item.name === "create_partition" && item.status === "done" && onChooseLayout && (
             <LayoutCards result={item.result} onChoose={onChooseLayout} />
+          )}
+          {item.name === "layout_sheet" && item.status === "done" && onChooseSheetLayout && (
+            <SheetLayoutCards result={item.result} onChoose={onChooseSheetLayout} />
           )}
           {item.name === "set_artwork" && item.status === "done" && onApproveImport && (
             <ImportCard result={item.result} onApprove={onApproveImport} />
@@ -410,6 +419,100 @@ function LayoutCards({ result, onChoose }: { result: unknown; onChoose: (candida
       {error && <p className="text-destructive-foreground text-xs wrap-anywhere">{error}</p>}
       <p className="text-muted-foreground text-[11px]">
         Not calibrated: partition allowances are industry defaults. Cards expire when the design changes.
+      </p>
+    </div>
+  );
+}
+
+/** Multi-up sheet layout candidates as cards: the designer picks one to commit onto the design. */
+function SheetLayoutCards({
+  result,
+  onChoose,
+}: {
+  result: unknown;
+  onChoose: (candidateId: string) => Promise<void>;
+}) {
+  const candidates = (result as { candidates?: SheetLayoutCandidate[] } | undefined)?.candidates;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  const isDry = candidates.every((c) => c.id.startsWith("dry_"));
+  const choose = async (id: string) => {
+    setBusy(id);
+    setError(null);
+    try {
+      await onChoose(id);
+      setChosen(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2" role="group" aria-label="Sheet layout candidates">
+      <div className="grid gap-2 sm:grid-cols-2">
+        {candidates.map((c) => (
+          <div
+            key={c.id}
+            className={cn(
+              "flex flex-col gap-1.5 rounded-lg border bg-card p-3 text-xs shadow-xs/5",
+              chosen === c.id && "border-success/60",
+            )}
+          >
+            <div className="flex flex-wrap items-baseline gap-1.5">
+              <span className="font-mono text-muted-foreground">{c.id}</span>
+              <span className="font-medium text-sm">{c.ups}-up</span>
+              <span className="text-muted-foreground">
+                ({c.cols} × {c.rows})
+              </span>
+              <Badge variant="success" size="sm">
+                {c.yield_pct.toFixed(1)}% yield
+              </Badge>
+              {c.common_line && (
+                <Badge variant="info" size="sm">
+                  shared cut
+                </Badge>
+              )}
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 tabular-nums">
+              <dt className="text-muted-foreground">Sheet</dt>
+              <dd>
+                {fmtIn(c.sheet_in.width)} × {fmtIn(c.sheet_in.height)} in
+              </dd>
+              <dt className="text-muted-foreground">Press</dt>
+              <dd>{c.press ?? "Custom sheet"}</dd>
+              <dt className="text-muted-foreground">Mode</dt>
+              <dd>
+                {c.mode.replaceAll("_", " ")} · flute {c.sheet_flute.toUpperCase()}
+              </dd>
+              {c.shared_cut_count > 0 && (
+                <>
+                  <dt className="text-muted-foreground">Shared cuts</dt>
+                  <dd>
+                    {c.shared_cut_count} ({fmtIn(c.shared_cut_length_in)} in saved)
+                  </dd>
+                </>
+              )}
+            </dl>
+            {!isDry && (
+              <Button
+                size="xs"
+                variant={chosen === c.id ? "outline" : "secondary"}
+                disabled={busy !== null || chosen !== null}
+                onClick={() => void choose(c.id)}
+              >
+                {busy === c.id ? <Spinner size="sm" /> : null}
+                {chosen === c.id ? "Committed" : "Use this layout"}
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+      {error && <p className="text-destructive-foreground text-xs wrap-anywhere">{error}</p>}
+      <p className="text-muted-foreground text-[11px]">
+        Provisional trim, gripper and gutter margins. Cards expire when the design changes.
       </p>
     </div>
   );

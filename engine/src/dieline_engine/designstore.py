@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import threading
 import uuid
 from collections import OrderedDict
@@ -81,6 +82,7 @@ class DesignState:
     parts: tuple[Part, ...]
     groups: tuple[Group, ...] = ()
     links: tuple[FitLink, ...] = ()
+    sheet_layouts: tuple[dict[str, Any], ...] = ()
     next_part: int = 1
     seq: int = 0  # the session's commit order, across replacements (ids alone can't order them)
 
@@ -134,7 +136,9 @@ def add_part(d: DesignState, params: BoxParams, label: str | None = None, quanti
     return replace(d, parts=(*d.parts, Part(pid, name, params, qty)), next_part=d.next_part + 1)
 
 
-def design_from_parts(parts: list[dict[str, Any]], groups: Any = (), links: Any = ()) -> DesignState:
+def design_from_parts(
+    parts: list[dict[str, Any]], groups: Any = (), links: Any = (), sheet_layouts: Any = ()
+) -> DesignState:
     """A new design rebuilt from a job record's parts, keeping their ids, labels and quantities
     (so fit links and groups still point at the same parts)."""
     built: list[Part] = []
@@ -180,7 +184,64 @@ def design_from_parts(parts: list[dict[str, Any]], groups: Any = (), links: Any 
         if isinstance(lk, dict) and all(isinstance(lk.get(k), str) for k in ("id", "container", "contained"))
     ]
     top = max(int(p.id[1:]) for p in built)
-    return DesignState(uuid.uuid4().hex[:12], 1, tuple(built), tuple(gs), tuple(lks), next_part=top + 1)
+    if sheet_layouts is None:
+        raw_sls: list[Any] = []
+    elif isinstance(sheet_layouts, (list, tuple)):
+        raw_sls = list(sheet_layouts)
+    else:
+        raise ValueError("job file sheet_layouts must be a list")
+    sls = tuple(_validate_sheet_layout(sl) for sl in raw_sls)
+    return DesignState(uuid.uuid4().hex[:12], 1, tuple(built), tuple(gs), tuple(lks), sls, next_part=top + 1)
+
+
+def _validate_sheet_layout(sl: Any) -> dict[str, Any]:
+    """Validate a committed sheet layout spec and its placements cleanly (no KeyError later)."""
+    if not isinstance(sl, dict):
+        raise ValueError("sheet layout entry must be an object")
+    lid = sl.get("id")
+    if not isinstance(lid, str) or not lid.strip():
+        raise ValueError("sheet layout needs a non-empty id")
+    part_ids = sl.get("part_ids")
+    if not isinstance(part_ids, list) or not part_ids or not all(isinstance(p, str) and p for p in part_ids):
+        raise ValueError(f"sheet layout {lid!r} needs a non-empty part_ids list")
+    sheet = sl.get("sheet_in")
+    if not isinstance(sheet, dict):
+        raise ValueError(f"sheet layout {lid!r} needs sheet_in {{width, height}}")
+    for dim in ("width", "height"):
+        val = sheet.get(dim)
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val) or val <= 0:
+            raise ValueError(f"sheet layout {lid!r} sheet_in.{dim} must be a positive finite number")
+    placements = sl.get("placements")
+    if not isinstance(placements, list) or not placements:
+        raise ValueError(f"sheet layout {lid!r} needs a non-empty placements list")
+    part_id_set = set(part_ids)
+    for i, p in enumerate(placements):
+        if not isinstance(p, dict):
+            raise ValueError(f"sheet layout {lid!r} placement #{i} must be an object")
+        missing = [k for k in ("index", "part_id", "x", "y", "rotation_deg", "width_in", "height_in") if k not in p]
+        if missing:
+            raise ValueError(f"sheet layout {lid!r} placement #{i} is missing required field(s): {', '.join(missing)}")
+        idx = p["index"]
+        if isinstance(idx, bool) or not isinstance(idx, int) or idx < 0:
+            raise ValueError(f"sheet layout {lid!r} placement #{i} index must be a non-negative integer")
+        pid = p["part_id"]
+        if not isinstance(pid, str) or pid not in part_id_set:
+            raise ValueError(f"sheet layout {lid!r} placement #{i} part_id {pid!r} is not in part_ids")
+        rot = p["rotation_deg"]
+        if isinstance(rot, bool) or not isinstance(rot, int) or rot % 90 != 0:
+            raise ValueError(f"sheet layout {lid!r} placement #{i} rotation_deg must be a multiple of 90")
+        for coord in ("x", "y"):
+            v = p[coord]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise ValueError(f"sheet layout {lid!r} placement #{i} {coord} must be a finite number")
+        for sz in ("width_in", "height_in"):
+            v = p[sz]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0:
+                raise ValueError(f"sheet layout {lid!r} placement #{i} {sz} must be a positive finite number")
+        for rc in ("row", "col"):
+            if rc in p and (isinstance(p[rc], bool) or not isinstance(p[rc], int) or p[rc] < 0):
+                raise ValueError(f"sheet layout {lid!r} placement #{i} {rc} must be a non-negative integer")
+    return copy.deepcopy(sl)
 
 
 def _refuse_group_cycles(groups: list[Group]) -> None:
@@ -382,6 +443,31 @@ def acknowledge(d: DesignState, ref: str, keys: list[str]) -> DesignState:
     return update_part(d, old.id, old.params.model_copy(update={"acknowledged": acks}))
 
 
+def set_sheet_layout(d: DesignState | None, spec: dict[str, Any]) -> DesignState:
+    """Store (or replace for the same part set) a committed multi-up sheet layout on the design."""
+    if d is None:
+        raise ValueError("no design yet; create a part before committing a sheet layout")
+    clean = _validate_sheet_layout(spec)
+    lid = clean["id"]
+    part_id_set = set(clean["part_ids"])
+    known_parts = {p.id for p in d.parts}
+    if any(pid not in known_parts for pid in part_id_set):
+        raise ValueError("sheet layout references unknown part(s)")
+    # Replace an existing layout for the same set of parts (regardless of order) or same id.
+    kept = [sl for sl in d.sheet_layouts if sl.get("id") != lid and set(sl.get("part_ids") or ()) != part_id_set]
+    kept.append(clean)
+    return replace(d, sheet_layouts=tuple(kept))
+
+
+def remove_sheet_layout(d: DesignState | None, layout_id: str) -> DesignState:
+    if d is None:
+        raise ValueError("no design yet")
+    kept = tuple(sl for sl in d.sheet_layouts if sl.get("id") != layout_id)
+    if len(kept) == len(d.sheet_layouts):
+        raise ValueError(f"no sheet layout {layout_id!r} on this design")
+    return replace(d, sheet_layouts=kept)
+
+
 def _acks(state: DesignState | None) -> dict[str, set[str]]:
     if state is None:
         return {}
@@ -429,6 +515,7 @@ class DesignStore:
         self._by_session: dict[str, DesignState] = {}
         self._done: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
         self._built: OrderedDict[str, _Built] = OrderedDict()
+        self._built_layouts: OrderedDict[str, Any] = OrderedDict()
         self._seq: dict[str, int] = {}  # each session's commit count; it never goes back
         self._emit = emit
 
@@ -488,7 +575,8 @@ class DesignStore:
             # A legacy id unique to this design, part and commit (the UI keys its status by it).
             built["id"] = f"{state.id}.{p.id}.{state.seq}"
             parts.append({**built, "part_id": p.id, "label": p.label, "quantity": p.quantity, "piece_no": p.piece_no})
-        design_checks = self._design_checks(state)
+        sheet_layouts_payload, layout_checks = self._resolve_layouts(state)
+        design_checks = self._design_checks(state, layout_checks=layout_checks)
         statuses = [c for part in parts for c in part["checks"]] + [c.to_dict() for c in design_checks]
         result = {
             **parts[0],
@@ -509,9 +597,75 @@ class DesignStore:
             "design_checks": [c.to_dict() for c in design_checks],
             "overall": overall([CheckResult(c["id"], c["status"], c["message"]) for c in statuses]),
         }
+        if sheet_layouts_payload:
+            result["sheet_layouts"] = sheet_layouts_payload
         return result
 
-    def _design_checks(self, state: DesignState) -> list[CheckResult]:
+    def _build_layout(self, state: DesignState, spec: dict[str, Any], part_ids: list[str]) -> Any:
+        """Rebuild (or fetch cached) BuiltLayout keyed by layout spec + referenced parts' parameters."""
+        part_by_id = {p.id: p for p in state.parts}
+        part_keys = [(pid, json.dumps(part_by_id[pid].params.model_dump(), sort_keys=True)) for pid in part_ids]
+        key = json.dumps({"spec": spec, "parts": part_keys}, sort_keys=True)
+        with self._lock:
+            hit = self._built_layouts.get(key)
+            if hit is not None:
+                self._built_layouts.move_to_end(key)
+                return hit
+        from . import sheet_layout  # noqa: PLC0415
+
+        part_dielines = {pid: self._build(part_by_id[pid].params).dieline for pid in part_ids}
+        built = sheet_layout.rebuild_layout(spec, part_dielines)
+        with self._lock:
+            self._built_layouts[key] = built
+            while len(self._built_layouts) > 64:
+                self._built_layouts.popitem(last=False)
+        return built
+
+    def _resolve_layouts(self, state: DesignState) -> tuple[list[dict[str, Any]], list[CheckResult]]:
+        """Build each committed layout once per payload (with LRU caching), returning payloads and checks."""
+        if not state.sheet_layouts:
+            return [], []
+        known_parts = {p.id for p in state.parts}
+        payloads: list[dict[str, Any]] = []
+        checks_out: list[CheckResult] = []
+        for spec in state.sheet_layouts:
+            lid = str(spec.get("id", "sl"))
+            part_ids = list(spec.get("part_ids") or [])
+            missing = [pid for pid in part_ids if pid not in known_parts]
+            if missing:
+                stale_chk = CheckResult(
+                    f"layout_{lid}_stale",
+                    "stale",
+                    f"sheet layout {lid} references removed part(s): {', '.join(missing)}; recompute or remove it",
+                    "layout",
+                )
+                checks_out.append(stale_chk)
+                payloads.append(
+                    {
+                        **copy.deepcopy(spec),
+                        "stale": True,
+                        "overall": "fail",
+                        "checks": [stale_chk.to_dict()],
+                    }
+                )
+                continue
+            built = self._build_layout(state, spec, part_ids)
+            payloads.append(copy.deepcopy(built.to_payload()))
+            for chk in built.checks:
+                if chk.status in ("fail", "stale"):
+                    checks_out.append(
+                        CheckResult(
+                            f"layout_{lid}_{chk.id}",
+                            chk.status,
+                            f"sheet layout {lid}: {chk.message}",
+                            chk.category or "layout",
+                        )
+                    )
+        return payloads, checks_out
+
+    def _design_checks(
+        self, state: DesignState, *, layout_checks: list[CheckResult] | None = None
+    ) -> list[CheckResult]:
         out: list[CheckResult] = []
         known = state.ids()
         for lk in state.links:
@@ -528,6 +682,9 @@ class DesignStore:
         from . import fit  # partition sets, fit links and stacks (fit.py)
 
         out += fit.design_checks(state)
+        if layout_checks is None:
+            _, layout_checks = self._resolve_layouts(state)
+        out += layout_checks
         return out
 
     def _build(self, params: BoxParams) -> _Built:

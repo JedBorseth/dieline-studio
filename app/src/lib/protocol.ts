@@ -16,6 +16,7 @@ export type CheckCategory =
   | "partition"
   | "artwork"
   | "fit"
+  | "layout"
   | "machine"
   | "calibration"
   | "export";
@@ -313,6 +314,70 @@ export interface LayoutCandidate {
   sheet_usage_sqft_estimate: number;
 }
 
+export interface PressInfo {
+  name: string;
+  max_size_in: [number, number];
+  min_size_in: [number, number] | null;
+  feed: boolean;
+  skip_feed_along_in: number | null;
+  process: string;
+  die_cut: boolean | null;
+  rotations: number[];
+  feed_axis: string | null;
+}
+
+export interface SheetLayoutMargins {
+  gripper_in: number;
+  trim_top_in: number;
+  trim_left_in: number;
+  trim_right_in: number;
+  gutter_in: number;
+  min_web_in: number;
+}
+
+export interface SheetPlacement {
+  index: number;
+  part_id: string;
+  x: number;
+  y: number;
+  rotation_deg: number;
+  row: number;
+  col: number;
+  width_in: number;
+  height_in: number;
+}
+
+/** A multi-up sheet layout candidate returned by layout_sheet / sheet_layout.compute. */
+export interface SheetLayoutCandidate {
+  id: string;
+  part_ids: string[];
+  press: string | null;
+  sheet_in: { width: number; height: number };
+  sheet_area_sqft: number;
+  sheet_flute: "x" | "y";
+  margins_in: SheetLayoutMargins;
+  mode: string;
+  common_line: boolean;
+  allow_rotation: boolean;
+  rows: number;
+  cols: number;
+  ups: number;
+  yield_pct: number;
+  gross_yield_pct: number;
+  placements: SheetPlacement[];
+  shared_cut_count: number;
+  shared_cut_length_in: number;
+  overall: OverallStatus;
+  checks: CheckResult[];
+}
+
+/** A committed multi-up sheet layout stored on the design. */
+export interface SheetLayout extends SheetLayoutCandidate {
+  cf2?: string;
+  shared_cuts?: [[number, number], [number, number]][];
+  stale?: boolean;
+}
+
 /** Facts about a generated design. All lengths in inches. */
 export interface DesignSummary {
   style: string;
@@ -378,6 +443,8 @@ export interface Design {
   targets?: Partial<Record<ExportFormat, TargetReadiness>>;
   groups?: DesignGroup[];
   links?: FitLinkInfo[];
+  /** Committed multi-up die-board sheet layouts stored on the design. */
+  sheet_layouts?: SheetLayout[];
 }
 
 /** One part of a design: a box with its own id, label and quantity. */
@@ -449,6 +516,10 @@ export interface Settings {
   /** Suggested OpenRouter models; any OpenRouter model id with tools and image input works. */
   models: ModelInfo[];
   efforts: string[];
+  /** Provisional multi-up sheet layout defaults (inches). */
+  layout_gripper_in?: number;
+  layout_trim_in?: number;
+  layout_gutter_in?: number;
 }
 
 export type SearchProvider = "exa" | "tavily" | "off";
@@ -467,11 +538,12 @@ export interface EngineInfo {
   version: string;
   styles: StyleInfo[];
   boards: BoardInfo[];
+  presses?: PressInfo[];
   default_board: string;
   settings: Settings;
 }
 
-export type ExportFormat = "cf2" | "dxf";
+export type ExportFormat = "cf2" | "dxf" | "pdf";
 
 /** Engine error code for an export whose name is already taken; retry with overwrite. */
 export const EXPORT_EXISTS = -32001;
@@ -516,6 +588,7 @@ export type JobOpenResult =
       /** The design's groups and fit links, as exported, so a reopened design keeps its fit checks. */
       groups: unknown[];
       links: unknown[];
+      sheet_layouts?: unknown[];
     })
   | (JobOpenCommon & {
       mode: "exported";
@@ -605,6 +678,9 @@ export interface SettingsUpdate {
   reference_dirs?: string[];
   /** null or "" clears the stored key */
   api_key?: string | null;
+  layout_gripper_in?: number;
+  layout_trim_in?: number;
+  layout_gutter_in?: number;
 }
 
 export interface Methods {
@@ -618,6 +694,7 @@ export interface Methods {
       parts?: Pick<JobPart, "part_id" | "label" | "quantity" | "piece_no" | "params">[];
       groups?: unknown[];
       links?: unknown[];
+      sheet_layouts?: unknown[];
       params?: BoxParams;
       /** The design the designer was looking at when they asked (null: none). Refused if it changed. */
       expected?: { design_id: string; revision: number } | null;
@@ -661,6 +738,24 @@ export interface Methods {
     { session_id: string; candidate_id: string; action?: "add" | "replace_design" | "replace_set"; set_id?: string },
     Design,
   ];
+  /** The designer clicked a multi-up sheet-layout card: commit it onto the design. */
+  "sheet_layout.choose": [{ session_id: string; candidate_id: string }, Design];
+  /** Compute multi-up sheet-layout candidates from the Layout preview view. */
+  "sheet_layout.compute": [
+    {
+      session_id: string;
+      part?: string | string[];
+      press?: string;
+      sheet?: { w: number | string; h: number | string };
+      max_ups?: number;
+      allow_rotation?: boolean;
+      common_line?: boolean;
+      sheet_flute?: "x" | "y";
+    },
+    { candidates: SheetLayoutCandidate[] },
+  ];
+  /** Remove a committed multi-up sheet layout from the design. */
+  "sheet_layout.remove": [{ session_id: string; layout_id: string }, Design];
   /** The designer approved an artwork import on its chat card (the agent can't). */
   "artwork.approve_import": [{ session_id: string; import_id: string; without_unsupported?: boolean }, Design];
   /** The designer acknowledged suspicious artwork in the checks panel, on the design shown. */

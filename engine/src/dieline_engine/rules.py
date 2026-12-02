@@ -24,7 +24,11 @@ from typing import Any
 from .geometry import Arc, Dieline, Line, LineType, Segment
 
 VERIFIED, UNVERIFIED, UNSUPPORTED = "verified", "unverified", "unsupported"
-TARGETS = {"cf2": "ArtiosCAD import (CF2)", "dxf": "the sample table (DXF)"}
+TARGETS = {
+    "cf2": "ArtiosCAD import (CF2)",
+    "dxf": "the sample table (DXF)",
+    "pdf": "spec / approval sheet (PDF)",
+}
 
 # File_Box_1's dedicated perforation rule, "3/16 3/16 perf" (a shop file): 3/16 cut, 3/16 tie.
 PERF_CUT = 3 / 16
@@ -137,6 +141,8 @@ def capability(target: str, rule: RuleSpec, *, expand_perfs: bool = False) -> tu
         if rule.kind == "cut_score":
             return UNSUPPORTED, "the sample table has no colour for a cut-score / partial cut"
         return VERIFIED, "annotation isn't written"
+    if target == "pdf":
+        return VERIFIED, "drawn on approval sheet"
     raise ValueError(f"unknown export target {target!r}")
 
 

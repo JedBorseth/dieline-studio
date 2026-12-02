@@ -47,6 +47,8 @@
 
 **Progress (2026-12-02, later):** phase 5 step 3 is built: trays. The builder's `rollover`, `dust_flap`, `lock_tab` and `tuck_flap` kinds, engine-made lock slots and slits from the folded part, hinge connectivity after them, and the assembly sweep's lock motion. The spec's 12 × 8 × 3 rollover tray validates. Presets for the shop's DC_TRAY_2_ROLLOVERS (the gating reference), DC_TRAY_4_ROLLOVERS, Can_Style_Tray and COW reproduce their formulas; DC_TRAY_2_ROLLOVERS and COW also match real sample-table exports line for line apart from the designers' hand edits. All flagged not calibrated until an ArtiosCAD rebuild. Readings and differences: DESIGN-SYSTEM.md, "Builder as built". Next: glue flaps and wing locks (step 5).
 
+**Progress (2026-12-01):** multi-up die-board sheet layouts (`sheet_layout.py`, `layout_sheet` / `choose_sheet_layout`, Layout preview view, `<stem>-layout.cf2/.dxf` manifest export) and dimensioned spec/approval sheets (`spec_sheet.py`, pure-Python PDF via `pypdf` and SVG, 3D folded view integration, `<stem>-spec.pdf` export format in the agent and export bar) are built. Layout margins and gutters carry provisional notices until confirmed per press.
+
 ## Open questions
 
 - ~~Which box styles does the company use most?~~ From this year's designs: REG-GLIO-NX (RSC) by far, then REG_GLI_EXT, HSC_GL, MEATBOX wing-lock, Tube_Glued, die-cut trays, 5PW.

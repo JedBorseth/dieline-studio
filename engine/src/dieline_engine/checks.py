@@ -19,7 +19,18 @@ from .topology import Issue, Report, validate
 STATUSES = ("pass", "info", "warn", "fail", "not_applicable", "unavailable", "stale")
 
 
-CATEGORIES = ("geometry", "feature", "fold", "partition", "artwork", "fit", "machine", "calibration", "export")
+CATEGORIES = (
+    "geometry",
+    "feature",
+    "fold",
+    "partition",
+    "artwork",
+    "fit",
+    "layout",
+    "machine",
+    "calibration",
+    "export",
+)
 # What each of the engine's own checks is about, for the checks panel: actionable ones
 # (geometry, feature, fold, partition, artwork, fit) are kept apart from notices.
 CATEGORY_OF = {
@@ -38,13 +49,14 @@ CATEGORY_OF = {
     "rounding": "calibration",
     "calibration": "calibration",
 }
-# Checks named by prefix: stale links, partition pieces and sets, fit links and stacks.
+# Checks named by prefix: stale links, partition pieces and sets, fit links, stacks, builder folds, sheet layouts.
 PREFIX_CATEGORY = (
     ("link_", "geometry"),
     ("partition_", "partition"),
     ("fit_", "fit"),
     ("stack_", "fit"),
     ("builder_", "fold"),
+    ("layout_", "layout"),
 )
 
 

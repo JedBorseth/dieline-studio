@@ -35,6 +35,7 @@ from . import (
     override_tools,
     partition_tools,
     render,
+    sheet_layout_tools,
     telescope_tools,
     web,
 )
@@ -56,6 +57,7 @@ from .designstore import (
 from .features import KINDS as _FEATURE_KINDS
 from .layouts import Registry
 from .settings import Settings, SettingsStore
+from .sheet_layout import SheetLayoutRegistry
 from .styles import STYLES
 
 log = logging.getLogger(__name__)
@@ -198,6 +200,7 @@ warning checks in a sentence or two. Export only when the user asks.\
     + artwork_tools.PROMPT
     + builder_tools.PROMPT
     + override_tools.PROMPT
+    + sheet_layout_tools.PROMPT
 )
 
 
@@ -515,9 +518,11 @@ def _tools() -> list[dict[str, Any]]:
         {
             "name": "export_files",
             "description": (
-                "Write the current design to the user's export folder: CF2 for ArtiosCAD and/or DXF for "
-                "the sample table, one file per part (several parts are named <name>-<part>), plus the "
-                "job record. Refused if any part or the design fails its checks. Returns the file paths. "
+                "Write the current design to the user's export folder: CF2 for ArtiosCAD, DXF for "
+                "the sample table, and/or PDF for a dimensioned spec/approval sheet (<name>-spec.pdf), "
+                "one file per part (several parts are named <name>-<part>), plus any committed multi-up "
+                "sheet layout (<name>-layout.cf2/.dxf) and the job record. Refused if any part or the "
+                "design fails its checks. Returns the file paths. "
                 "Sample-table files that would replace others, or several at once, wait until the user "
                 "confirms the pickup in the export bar."
             ),
@@ -530,8 +535,8 @@ def _tools() -> list[dict[str, Any]]:
                     },
                     "formats": {
                         "type": "array",
-                        "items": {"type": "string", "enum": ["cf2", "dxf"]},
-                        "description": "Default ['cf2']",
+                        "items": {"type": "string", "enum": ["cf2", "dxf", "pdf"]},
+                        "description": "Default ['cf2']; 'pdf' writes a dimensioned approval sheet (<name>-spec.pdf)",
                     },
                     "replace": {
                         "type": "boolean",
@@ -728,6 +733,7 @@ def tools_for(cfg: Settings, private: bool = False) -> list[dict[str, Any]]:
         *artwork_tools.TOOLS,
         *builder_tools.TOOLS,
         *override_tools.TOOLS,
+        *sheet_layout_tools.TOOLS,
         *INSPECT_TOOLS,
         *FILE_TOOLS,
     ]
@@ -983,6 +989,7 @@ class Agent:
         self.run = uuid.uuid4().hex[:8]
         self.sessions: dict[str, Session] = {}
         self.layouts = Registry()  # product-mode layout candidates (layouts.py)
+        self.sheet_layouts = SheetLayoutRegistry()  # multi-up sheet layout candidates (sheet_layout.py)
         self.artwork_imports = artwork_tools.Imports()  # imports waiting for the designer's approval
         self._refs: tuple[tuple[str, ...], files.ReferenceFiles] | None = None
         # Guards session state and orders turn events: every event a turn emits
@@ -997,6 +1004,7 @@ class Agent:
             self.sessions.pop(session_id, None)
             self.store.forget(session_id)  # agent lock, then store lock: the order used everywhere
             self.layouts.expire_session(session_id)
+            self.sheet_layouts.expire_session(session_id)
             self.artwork_imports.expire_session(session_id)
 
     def cancel(self, session_id: str) -> None:
@@ -1042,6 +1050,24 @@ class Agent:
             self.sessions.setdefault(session_id, Session(session_id))
         return partition_tools.choose_from_card(self, session_id, candidate_id, action, set_id)
 
+    def choose_sheet_layout(self, session_id: str, candidate_id: str) -> dict[str, Any]:
+        """The designer clicked a multi-up sheet-layout candidate card."""
+        with self._lock:
+            self.sessions.setdefault(session_id, Session(session_id))
+        return sheet_layout_tools.choose_from_card(self, session_id, candidate_id)
+
+    def compute_sheet_layouts(self, session_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Compute multi-up sheet-layout candidates directly from the Layout preview view."""
+        with self._lock:
+            self.sessions.setdefault(session_id, Session(session_id))
+        return sheet_layout_tools.compute_for_ui(self, session_id, params)
+
+    def remove_sheet_layout(self, session_id: str, layout_id: str) -> dict[str, Any]:
+        """Remove a committed multi-up sheet layout from the Layout preview view."""
+        with self._lock:
+            self.sessions.setdefault(session_id, Session(session_id))
+        return sheet_layout_tools.remove_from_ui(self, session_id, layout_id)
+
     def approve_import(self, session_id: str, import_id: str, without_unsupported: bool = False) -> dict[str, Any]:
         """The designer approved an artwork import on its chat card."""
         with self._lock:
@@ -1058,12 +1084,18 @@ class Agent:
         self.emit({"type": "export.pending", **info})
 
     def set_parts(
-        self, session_id: str, parts: list[dict[str, Any]], groups: Any = (), links: Any = (), expected: Any = "any"
+        self,
+        session_id: str,
+        parts: list[dict[str, Any]],
+        groups: Any = (),
+        links: Any = (),
+        expected: Any = "any",
+        sheet_layouts: Any = (),
     ) -> dict[str, Any]:
         """A reopened job of several parts replaces the session's design, keeping the parts' ids."""
         with self._lock:
             self.sessions.setdefault(session_id, Session(session_id))
-        state = design_from_parts(parts, groups, links)
+        state = design_from_parts(parts, groups, links, sheet_layouts)
         return self.store.mutate(session_id, lambda _cur: state, expected=expected, origin="form")
 
     def _interrupted(self, s: Session) -> str | None:
@@ -1524,6 +1556,8 @@ class Agent:
             return builder_tools.dispatch(self, s, name, args, call_id)
         if name in override_tools.NAMES:
             return override_tools.dispatch(self, s, name, args, call_id)
+        if name in sheet_layout_tools.NAMES:
+            return sheet_layout_tools.dispatch(self, s, name, args, call_id)
         if name in ("create_box", "update_part", "remove_part", "set_features"):
             replay = self.store.replay(s.id, self._request_id(s, call_id) or "")
             if replay is not None:  # a retry of a call already applied: its result, nothing done twice
@@ -1775,6 +1809,7 @@ class Agent:
                 revision=snap.revision,
                 design_checks=checks,
                 structure={"groups": payload["groups"], "links": payload["links"]},
+                sheet_layouts=snap.sheet_layouts,
                 check_cancel=lambda: self._check_cancel(s),
                 on_pending=self._on_export_pending,
                 dxf_expand_perfs=expand,

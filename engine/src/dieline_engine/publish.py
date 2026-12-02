@@ -52,7 +52,7 @@ STALE_LOCK_S = 600.0
 BREAK_GUARD_STALE_S = 60.0
 LOCK_WAIT_S = 10.0
 WINDOWS_MAX_PATH = 259
-EXTENSIONS = (".cf2", ".dxf")
+EXTENSIONS = (".cf2", ".dxf", ".pdf")
 
 TXN = re.compile(r"[0-9a-f]{16}")
 SHA = re.compile(r"[0-9a-f]{64}")

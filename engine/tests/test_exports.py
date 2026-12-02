@@ -1265,7 +1265,7 @@ def test_rpc_revisions_must_be_whole_numbers_and_partition_pieces_export_with_th
     plan = server.methods["export.plan"](
         {"session_id": "s1", "design_id": held["design_id"], "revision": held["revision"], "formats": ["cf2", "dxf"]}
     )
-    assert not plan["ready"] and set(plan["formats"]) == {"cf2", "dxf"}
+    assert not plan["ready"] and set(plan["formats"]) == {"cf2", "dxf", "pdf"}
     assert all(not f["ready"] and f["blocking"] for f in plan["formats"].values())
 
 
@@ -1286,7 +1286,7 @@ def test_a_held_partition_piece_without_its_set_is_not_exported(tmp_path):
     target = {"session_id": "s1", "design_id": lone["design_id"], "revision": lone["revision"], "formats": ["cf2"]}
     plan = server.methods["export.plan"](target)
     assert not plan["ready"] and "isn't in a partition set" in plan["blocking"][0]
-    assert set(plan["formats"]) == {"cf2", "dxf"}  # both listed, even when only one was asked for
+    assert set(plan["formats"]) == {"cf2", "dxf", "pdf"}  # all formats listed, even when only one was asked for
     with pytest.raises(designs.DesignCheckFailed, match="isn't in a partition set"):
         server.methods["box.export"]({**target, "filename": "lone"})
     # The whole set, held with its box, exports.

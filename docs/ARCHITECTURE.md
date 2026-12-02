@@ -35,7 +35,7 @@ Line-delimited JSON-RPC 2.0. TypeScript types are in `app/src/lib/protocol.ts`, 
 | `box.create` | Parameters → design (CF2 text, checks, summary), without storing it |
 | `design.replace` | The form's Generate and a reopened job: a new design for the session (`designstore.py`), with an id and revision 1 |
 | `design.get` | The session's current design, or null |
-| `box.export` | Write every part's `.cf2` and/or `.dxf` (`formats`) plus the `.dieline.json` manifest, from the session's design at an exact `design_id` and `revision` (refused if it has changed since), or from `params`. Refuses an existing name with error `-32001` unless `overwrite`; a held folder lock is `-32003`, an abandoned one `-32004` (retry with `break_lock`). The result says whether the sample-table files are `published` or `pending`. `dxf_expand_perfs` writes perforations as dashed cuts (unverified, so blocked for now). |
+| `box.export` | Write every part's `.cf2`, `.dxf` and/or `-spec.pdf` (`formats`), any committed multi-up sheet layout (`<stem>-layout.cf2/.dxf`), plus the `.dieline.json` manifest, from the session's design at an exact `design_id` and `revision` (refused if it has changed since), or from `params`. Refuses an existing name with error `-32001` unless `overwrite`; a held folder lock is `-32003`, an abandoned one `-32004` (retry with `break_lock`). The result says whether the sample-table files are `published` or `pending`. `dxf_expand_perfs` writes perforations as dashed cuts (unverified, so blocked for now). |
 | `export.plan` | What an export would write (files per part, replaced files, whether the sample table needs a pickup) and whether it can, without writing; `formats` gives each format's own readiness |
 | `export.pickup` | The designer confirmed the sample table is idle: move a pending set in (`job_path`, `txn`) |
 | `export.recover` | At start: finish or undo exports a crash interrupted |
@@ -44,6 +44,9 @@ Line-delimited JSON-RPC 2.0. TypeScript types are in `app/src/lib/protocol.ts`, 
 | `chat.send` / `chat.cancel` / `chat.reset` | Start, stop or clear a chat turn; progress arrives as events |
 | `chat.set_design` | Older name for `design.replace` |
 | `layout.choose` | The designer clicked a product-mode layout card: commit that candidate (refused once it has expired) |
+| `sheet_layout.compute` | Compute ranked multi-up die-board sheet layout candidates for the Layout preview view |
+| `sheet_layout.choose` | Commit a multi-up sheet-layout candidate onto the session's design (from a chat card or Layout view) |
+| `sheet_layout.remove` | Remove a committed multi-up sheet layout from the design |
 | `artwork.approve_import` | The designer approved an artwork import on its chat card (`without_unsupported` when the file had content the importer can't read) |
 | `artwork.acknowledge` | The designer acknowledged suspicious-artwork flags in the checks panel, on the design id and revision shown; only keys the checks offer |
 | `fold.scene` | The 3D preview's fold scene for one part (`fold3d.py`): of the session's design at the id and revision shown (`part_id`, or the only part), or of `params` |
@@ -115,6 +118,12 @@ Artwork (phase 4 of [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md)): decorative cut-outs a
 - `artwork_checks.py`: one aggregated result per tooling check (bend radius from the source curvature, acute corners, short straights, thin webs), edge clearance and keep-outs, islands, and the suspicious-artwork flags the designer acknowledges.
 - `artwork_tools.py`: `set_artwork`, imports waiting for the designer, and acknowledgements.
 
+Multi-up sheet layouts & spec sheets:
+
+- `sheet_layout.py`: multi-up die-board step-and-repeat and nesting engine for any part (or compatible same-board parts) against `checks.MACHINES` or custom `{w, h}` sheets. Enforces flute alignment, computes 180° alternating row/column nesting and deduplicated common-line (shared-cut) knives, runs layout checks (overlap + `topology.validate`, dedup, margins, press fit, min web, flute, provisional calibration), ranks candidates by ups and board yield %, renders layout PNGs, and tracks per-session candidates (`SheetLayoutRegistry`).
+- `sheet_layout_tools.py`: agent tools (`layout_sheet`, `choose_sheet_layout`, `remove_sheet_layout`) and UI RPC helpers.
+- `spec_sheet.py`: dimensioned approval drawing generator per part in PDF (pure Python via `pypdf` with vector lines, cubic Bézier arcs and Base-14 fonts) and SVG, using 1/16" fraction conventions, title block (name, RL number, date, revision, uncalibrated/provisional stamps), flute arrow, features/artwork list, and an optional zero-dependency 3D `fold_scene` hook.
+
 - `rules.py`: a rule spec per operation (cut, crease with its side, perforation with cut, tie, phase and crossing policy, cut-score, pointage) and each target's capability table. Only cut and crease at 2 pt are verified in CF2, and cut and crease in the sample-table DXF; anything else blocks that target, with the reason, while the design stays drawn. The DXF can also write perforations as dashed cuts (a tie centred on each crease), a representation of its own that's unverified and goes through the topology rules.
 
 Faces: every standard carries a face map (`faces.py`), built from the same blank as the drawing: named faces with outside-view frames, assembled and material centres, reference lines, keep-out zones, and the hinge graph (directed axes, IL/OG bend offsets, fold sign and target angle; an optional folding `sequence`). HSC_GL has a `use` option (tray or lid) that changes which way is up, never the drawing.
@@ -160,7 +169,9 @@ The model's tools:
 | `link_fit(container, contained)` / `unlink_fit(link)` | Fit links between parts and groups, checked on every revision |
 | `create_stack(tiers, pads?, pad_board?, contained_in?)` | Partition sets in tiers with layer pads, checked against the box's depth |
 | `set_artwork(part?, items?, remove?, dry_run?)` | Decorative artwork by batch upsert, like set_features: library shapes, stencil or stroke text, the agent's sketch, or an import. Moving or resizing by id doesn't resend a sketch. An import is read from the reference folders as `read_file` is and waits for the designer's approval on its chat card; the agent can't approve it or acknowledge a flag. |
-| `export_files(filename?, formats?, replace?, dxf_expand_perfs?)` | Write every part's CF2 and/or DXF plus the manifest; sample-table files that need a pickup wait for the designer |
+| `export_files(filename?, formats?, replace?, dxf_expand_perfs?)` | Write every part's CF2, DXF and/or spec sheet PDF (`<stem>-spec.pdf`), plus any committed multi-up layout (`<stem>-layout.cf2/.dxf`) and the manifest; sample-table files that need a pickup wait for the designer |
+| `layout_sheet(part?, press?, sheet?, max_ups?, allow_rotation?, common_line?, sheet_flute?, margins?, dry_run?)` | Compute ranked multi-up die-board layout candidates as chat cards (flute-aware, 180° nesting, deduplicated shared cuts, provisional margins); draws nothing until chosen |
+| `choose_sheet_layout(candidate_id, message_id, dry_run?)` / `remove_sheet_layout(layout_id?, dry_run?)` | Commit a designer-named multi-up layout candidate onto the design (or remove one) through the revision pipeline |
 | `view_design(region?, path?, view?, fold?)` | Picture of the current design (or a reference CF2/DXF): inch ruler, score-to-score distances labelled, faces named from the face map (GL, P4 … P1), feature offsets marked edge or centre, optional zoom window (`render.py`). `view: "folded"` shows the part folded by the fold model instead (two isometric views, `fold` 0–100, a partition's assembled set) with its measured inside size (`fold3d.py`) |
 | `list_faces()` | The named faces of the current design (`faces.py`): P1–P4 with end/side roles, flaps, glue lug, lug extensions; each with a frame seen from outside the folded box, reference lines, keep-outs (glue landing, overlap bands), hinge, and the selectors that apply |
 | `get_geometry(line_type?, region?, path?)` | Exact segments and score positions, read-only (`render.py`) |
@@ -209,7 +220,7 @@ Still to check against our ArtiosCAD (see PLAN.md):
   - The rest are nominal (`boards.py` records the source).
 - Machine sizes:
   - The slotter is from its nameplate. The die presses use the sheet limits in their ArtiosCAD definitions.
-  - Flute direction, trims and multi-up layouts are not modelled.
+  - Multi-up layout trim, gripper and gutter margins (`sheet_layout.py`) are provisional defaults until confirmed per press.
 
 ## Known gaps
 
