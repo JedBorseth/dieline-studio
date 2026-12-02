@@ -583,8 +583,28 @@ def _glue_lifts(
     for h in hinges:  # lugs first: an extension hangs from its lug, so it moves with the lug's lift
         if kinds.get(h["child"]) == "lug":
             body = [t for t in landing if kinds.get(t) == "body"]
-            if body:
+            if len(body) == 1:
                 lift(h, body[0])
+            elif len(body) > 1:
+                # Multiple glue flaps (e.g. 4-corner glued tray): pick the closest parallel landing face.
+                mats = transforms(probe, 1.0, shown=True)
+                ml = mats[h["child"]]
+                own = apply_dir(ml, (0.0, 0.0, 1.0))
+                cl = outlines[h["child"]]
+                lc = apply(ml, (sum(p[0] for p in cl) / len(cl), sum(p[1] for p in cl) / len(cl), 0.0))
+                best_t, best_d = None, math.inf
+                for t in body:
+                    mt = mats[t]
+                    n = apply_dir(mt, (0.0, 0.0, sgn))
+                    if abs(abs(dot(own, n)) - 1) > 1e-6:
+                        continue
+                    ct = outlines[t]
+                    tc = apply(mt, (sum(p[0] for p in ct) / len(ct), sum(p[1] for p in ct) / len(ct), 0.0))
+                    dist = math.dist(lc, tc)
+                    if dist < best_d:
+                        best_t, best_d = t, dist
+                if best_t is not None:
+                    lift(h, best_t)
     for h in hinges:
         if kinds.get(h["child"]) != "lug_ext":
             continue
@@ -713,13 +733,30 @@ def measure(scene: dict[str, Any], requested: Any = None, expected: dict[str, An
         planes.append((n, pts[0], pts))
     spans: dict[str, float | None] = {}
     open_sides: list[str] = []
+    cal = float(scene.get("thickness", 0.0))
     for name, a in axes.items():
-        lows = [dot(p, a) for n, p, _ in planes if dot(n, a) > 0.999]
-        highs = [dot(p, a) for n, p, _ in planes if dot(n, a) < -0.999]
         every = [dot(q, a) for _, _, pts in planes for q in pts]
         if not every:
             spans[name] = None
             continue
+        mid = (min(every) + max(every)) / 2
+        lows: list[float] = []
+        highs: list[float] = []
+        for n, p, _ in planes:
+            dn = dot(n, a)
+            if dn > 0.999:
+                pos = dot(p, a)
+                if pos <= mid + 1e-6:
+                    lows.append(pos)
+                else:
+                    # 180-degree folded inner wall on the high side: its outside surface faces the interior.
+                    highs.append(pos - cal)
+            elif dn < -0.999:
+                pos = dot(p, a)
+                if pos >= mid - 1e-6:
+                    highs.append(pos)
+                else:
+                    lows.append(pos + cal)
         lo = max(lows) if lows else min(every)
         hi = min(highs) if highs else max(every)
         if not lows or not highs:

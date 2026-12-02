@@ -600,3 +600,43 @@ def test_agent_prompt_and_build_part_mailer_dispatch(tmp_path):
             {"preset": "meatbox_wl_df_1sl", "preset_params": {"L": 12, "W": 8, "D": 2}},
             "c3",
         )
+
+
+# ------------------------------------------------------------------ 3D fold preview integration
+
+
+@pytest.mark.parametrize(
+    "pid, pparams",
+    [
+        ("4cnr_gl", {"L": 20, "W": 10, "D": 2.5}),
+        ("file_box_1", {"L": 15, "W": 12, "D": 10}),
+        ("quadlock", {"L": 12, "W": 8, "D": 6}),
+        ("tuck_123", {"L": 12, "W": 8, "D": 8}),
+        ("brake_shoe_wing_locks", {"L": 10, "W": 6, "D": 3}),
+    ],
+)
+def test_presets_fold_cleanly_in_3d_fold_preview(pid, pparams):
+    from dieline_engine import render
+
+    bp = part(preset={"id": pid, "params": pparams})
+    d, _ = built(bp)
+    scene = designs.fold_scene(bp, d)
+    assert scene["kind"] == "folding" and len(scene["steps"]) > 0
+    inside = scene["measured"]["inside_in"]
+    assert all(isinstance(v, float) and v > 0 for v in inside.values()), (pid, inside)
+    if pid == "4cnr_gl":
+        lifts = {h["child"]: h.get("shown_lift", 0.0) for h in scene["hinges"] if h["child"].startswith("glue_")}
+        assert len(lifts) == 4 and all(math.isclose(v, 0.125, abs_tol=1e-4) for v in lifts.values())
+    png, _ = render.render_folded_png(scene, 1.0, pid)
+    assert png[:4] == b"\x89PNG"
+
+
+def test_wing_lock_slit_cuts_through_in_3d_fold_preview():
+    from dieline_engine import render
+
+    bp = part(_slit_wing_box())
+    d, _ = built(bp)
+    scene = designs.fold_scene(bp, d)
+    assert sum(len(f.get("holes", [])) for f in scene["faces"]) == 2
+    png, _ = render.render_folded_png(scene, 1.0, "slit")
+    assert png[:4] == b"\x89PNG"
