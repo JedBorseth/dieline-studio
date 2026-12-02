@@ -32,4 +32,5 @@ codegen-units = 16
 lto = false
 
 [target.'cfg(windows)'.dependencies]
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }

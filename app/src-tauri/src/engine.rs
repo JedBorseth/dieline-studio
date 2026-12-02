@@ -227,8 +227,30 @@ impl Engine {
     pub async fn shutdown(&self) {
         let mut slot = self.running.lock().await;
         if let Some(r) = slot.take() {
-            reap(r).await;
+            self.reap_and_fail(r).await;
         }
+    }
+
+    /// Keep the engine stopped while an operation replaces its executable.
+    #[cfg(windows)]
+    pub async fn with_engine_stopped<T>(
+        &self,
+        app: &AppHandle,
+        operation: impl std::future::Future<Output = T>,
+    ) -> T {
+        let mut slot = self.running.lock().await;
+        if let Some(r) = slot.take() {
+            let code = self.reap_and_fail(r).await;
+            let _ = app.emit(EVENT, json!({ "type": "engine.exit", "code": code }));
+        }
+        operation.await
+    }
+
+    async fn reap_and_fail(&self, running: Running) -> Option<i32> {
+        let generation = running.generation;
+        let code = reap(running).await;
+        fail_generation(&self.pending, generation, "engine was stopped").await;
+        code
     }
 }
 
