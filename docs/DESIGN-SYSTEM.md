@@ -1,6 +1,6 @@
 # Design system: features, partitions, the panel builder and artwork
 
-Status: spec, revision 5 (2026-11-25), after four rounds of Sol 6.2 and Gemini Neon review. Phases 1 (foundations), 2 (features on standards), 3 (partitions) and 4 (artwork) are built, and phase 5 steps 1 and 2 (the builder core, pads and wraps); see [Phase 2 as built](#phase-2-as-built), [Partitions as built](#partitions-as-built), [Artwork as built](#artwork-as-built) and [Builder as built](#builder-as-built) for the readings taken where this spec left a choice. For the reasons behind the engine see [CONTEXT.md](CONTEXT.md), for the code see [ARCHITECTURE.md](ARCHITECTURE.md).
+Status: spec, revision 5 (2026-11-25), after four rounds of Sol 6.2 and Gemini Neon review. Phases 1 (foundations), 2 (features on standards), 3 (partitions) and 4 (artwork) are built, and so are phase 5 steps 1 and 2 (the builder core, pads and wraps) and step 4 (overrides on standards); see [Phase 2 as built](#phase-2-as-built), [Partitions as built](#partitions-as-built), [Artwork as built](#artwork-as-built), [Builder as built](#builder-as-built) and [Overrides as built](#overrides-as-built) for the readings taken where this spec left a choice. For the reasons behind the engine see [CONTEXT.md](CONTEXT.md), for the code see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Today the app draws four R&L standards and nothing else. Designers also need handholes, vents, extra scores, partitions, pads, inserts, trays, wraps and one-off changes to a standard. About half of this year's R&L designs were drawn by hand rather than from a standard, so this is most of the work.
 
@@ -1034,7 +1034,7 @@ If regenerating fails, the as-exported snapshot is still viewable.
    - manifest exports: path ownership, stem locks, the transaction journal with roll-forward and roll-back, and the sample-table pickup
    - the selector test matrix: both panel orders, both joints, L = W, HSC_GL tray and lid, tube with no flaps, extended lug, mixed flap styles
    - CF2 full circles as two arcs, and DXF cutting order
-2. **Features on standards** (built, 2026-11-26; the import and cut fixture is still to do)
+2. **Features on standards** (built, 2026-11-26; the import and cut fixture generator is built 2026-12-02, and the codes wait on the designer running it)
    - handholes, hand flaps, vents, windows, extra scores, notches
    - perforations and tear strips, with rule specs and the capability table
    - **before** perf, reverse score or partial cut can export: an import and cut fixture covering obround and circular arcs, mirrored arcs, perf, reverse score and mixed pointage, checked in ArtiosCAD and on the sample table. Until then those targets are blocked.
@@ -1049,7 +1049,7 @@ If regenerating fails, the as-exported snapshot is still viewable.
    1. pads and inserts (no folds) (built 2026-12-02)
    2. wraps and folders (wrap chains with layer stacks), checked against a scored wrap reference (built 2026-12-02, against the 5PW standard's formulas; a real 5PW export is still to compare)
    3. trays: rollovers, dust flaps, lock tabs, the assembly sweep. Checked against `DC_TRAY_2_ROLLOVERS` before it's offered.
-   4. overrides on standards
+   4. overrides on standards (built 2026-12-02; see [Overrides as built](#overrides-as-built))
    5. `glue_flap`, then `wing_lock`, each against a reference (`MEATBOX_WL_DF_1SL`)
 6. **Calibration:** compare partitions and each builder pattern with real R&L designs, and replace the provisional values.
 
@@ -1286,6 +1286,53 @@ Readings taken when adding the remaining R&L slotted-family ServerLib standards 
 - **`Tel_Body_Side_Sl` and `Tel_Lid_Side_SL` (`tel-body-side-sl`, `tel-lid-side-sl`):** side-slotted design-style telescoping tray and lid (`styles/telescope.py`), with 3/8" corner slots along the end-wall scores. `Tel_Body_Side_Sl`'s script constructs two 3 1/2" × 1 1/4" full-radius (5/8" R) obround end-wall hand slots centred on `wall_left` and `wall_right`, 2 1/2" from the open rim; `hand_slots` defaults to `"standard"` (drawing both slots as closed cut holes and flagging the blank for die-cutting presses) and accepts `"none"` for solid end walls or trays too shallow/narrow (`wall_depth <= 3 3/4"` or `width <= 3 1/2"`). `base` (body) and `top` (lid) use box-side reference names only (`front_edge`, `back_edge`, `left_edge`, `right_edge`) per the geometry contract; walls (`wall_front`, `wall_back`, `wall_left`, `wall_right`) carry `body_panels` / `walls` / `end_panels` / `side_panels` selectors and `corner_flaps` (`corner_*`), with corner-flap `glue_landing` keep-outs inside the side walls.
 - **Telescope pair sizing (`telescope.py`, `telescope_tools.py`, `fit.py`):** both body and lid corner flaps fold inside the width-bounding side walls (`wall_front`/`wall_back`), leaving end walls single-thickness. Body outside is `(L + 2*CAL) x (W + 3*CAL) x (D + CAL)`. Lid top `(L_lid + 3*CAL) x (W_lid + 5*CAL)` minus 1*CAL bend loss gives `(L_lid + 2*CAL)` along length and `(W_lid + 4*CAL)` between side walls, minus `2*CAL` for the lid's own inside corner flaps = flap-consistent clear inside `(L_lid + 2*CAL) x (W_lid + 2*CAL) x (D_lid + IL)`. `create_telescope` solves `inside lid = outside body + clearance` on both axes (`L_lid = L + 2*(CAL_b - CAL_l) + clearance`, `W_lid = W + 3*CAL_b - 2*CAL_l + clearance`; on matching boards `L + clearance` and `W + CAL + clearance`, default 1/8" provisional; supports `side_slotted` and `hsc` variants and mixed boards), creates a `telescoping` group and a `FitLink(lid -> body)`, and checks slip fit on every revision. On telescoping links, depth warns only when lid inside depth exceeds base outside height (partial and full telescope skirts do not trigger a false "lid won't close" warning).
 - **Calibration:** all five standards carry `calibrated: False` and emit the calibration notice until confirmed by an ArtiosCAD rebuild.
+
+## Overrides as built
+
+Where "Changes to a standard" left a choice open, the safer reading was taken:
+
+**Engine**
+
+- Overrides work on the face map and the outline, not on a style's formulas: the outline is one closed loop, and each override replaces the run of it between two points the face map gives (a flap's hinge corners, a panel's top corners). So any slotted style whose face map names body panels, flaps (with `panel` and `end`) and a glue lug gets overrides without code of its own. Every summary value (blank size, rule lengths, flap depths per panel, body heights, lug height) is worked out again from the result.
+- Overrides name one face id each, never a selector, so conflicts are per face. They're applied in a fixed order whatever the list order: flap depths and profiles, then removed flaps (including the flap a cut-down takes), then every cut-down at once as one skyline, so neighbouring cut-downs share their score correctly.
+- **Compatibility** is decided on the faces each override writes: the face itself, plus the panel's top flap for a cut-down. `flap_depth` + `flap_profile` on one flap combine; any other overlap is refused, naming the earlier override. Two cut-downs on neighbouring panels don't conflict: the score between them runs up to the lower of the two.
+- Each override records what it **reads** and **writes** (`face:`, `edge:`, `hinge:`, `glue:` entries) in its record.
+
+**The overrides**
+
+- `flap_depth` is hinge to tip, in the part's units, as an expression (`W/2 + 1`).
+- `flap_profile: rounded(radius)` rounds both tip corners; `tapered(angle_deg)` leans both sides in from the hinge to the tip (the slot widens toward the tip), up to 45°. Either must leave at least 1/4" of straight tip (provisional), so the middle stays notchable. A tapered flap's left and right reference lines become datums (they aren't edges any more).
+- `remove_flap`: the hinge and the slot bottoms beside it become one cut along the body score.
+- `cut_down` acts on the panel's **top on the folded box** (an HSC tray's top is its open edge, so nothing is removed there). `remaining_height` is the panel's height from its bottom score (or open edge) after the cut. At least 1/2" must stay (provisional).
+  - **Straight**: the panel's top flap goes, its top drops, and the neighbouring scores' exposed spans are cut. At P1's free edge the cut runs straight to the edge.
+  - **U-cut**: the panel's top flap goes too (a display opening can't be closed over); the shoulders stay full height, so the side scores and the glue lug are untouched. The U's inside corners are rounded, 1/4" by default (provisional; `corner_radius: 0` for square). The face gains `u_bottom`, `u_left` and `u_right` reference lines.
+- **Glue lug**: cutting P4 down straight trims the lug to P4's new height with the standard end (half a slot past the glue score, then the 1/4" taper), on REG_GLI_EXT too once its upper extension is removed. A lug too short for its two tapers makes the override stale; under 2" warns.
+- **Landing**: a straight cut of P1 below the lug's top, a U-cut whose free-edge shoulder is narrower than the lug, or removing P1's top flap while REG_GLI_EXT's upper extension remains, warns that the lug has nothing to land on.
+
+**Checks**
+
+- A stale override (its face isn't there after a style change, or a resize left no room) isn't applied, fails as `stale` and blocks export. A tool call that adds or changes one that can't be applied is refused instead.
+- The flap checks run on flaps an override changed: won't fold flat (depth > the inside span it folds across − CAL), under 1", and on a `regular` row, opposite flaps that now overlap. The overlap and covered keep-outs of a changed row are worked out again from each flap's own depth.
+- `flap_closure_<end>` is `not_applicable` once a flap of that row is removed; a check that needs the inside size and can't find it is `unavailable`.
+- The calibration note becomes "modified from <standard> (the overrides)" and always warns, even on a calibrated standard.
+
+**Dependent features and artwork**
+
+- After the overrides, every feature and artwork item is placed again. A reference that's **gone** (`P2.top_score` after a cut-down) makes it stale with the placement's own reason. A reference whose **kind changed** or that the override cut into (P1's side score next to a cut-down P2, a tapered flap's sides, a U-cut panel's top) makes it stale naming the override. A reference that only **moved** (a deeper flap's free edge, a lower open edge) isn't stale: it follows, as on a resize. `centred` follows the face.
+- Placing it again (`set_features` with its id, even unchanged) records which overrides were behind its references (`bound_refs`), and it's live again. Removing the override later changes the edge back, so it goes stale again until placed again.
+- A stale feature is drawn as a ghost where it was, even when its reference is gone: it's drafted on the standard as it was before the overrides, for the ghost only.
+
+**Labelling and tools**
+
+- The design name gets " modified (<each override in words>)", the summary has `modified_from`, and the job record keeps the overrides in the part's parameters and their records (with reads and writes) in its summary.
+- `set_overrides(part, items, remove, dry_run)` and `overrides` on `create_box` (applied before the features, so features in the same call are placed on the changed shape) and on `update_part` (`{items, remove}`, alongside a resize and feature changes).
+- The UI lists overrides above the features list, with what each removed; a removed flap shows as "—" in the flap rows.
+
+**The import and cut fixture (phase 2)**
+
+- `fixture.write` writes `dieline-import-fixture.cf2`, `.dxf` and the checklist ([IMPORT-FIXTURE.md](IMPORT-FIXTURE.md)) into the export folder's `import-fixture` folder. The CF2 carries the candidate codes (perforation 3, partial cut 4, reverse crease as a plain crease, a 3 pt cut); the DXF carries only known colours, with the perforation as 3/16 dashes, and leaves out the reverse crease and partial cut (no table colour is known, and an unknown colour might be cut).
+- The codes come from ArtiosCAD, not from guessing: the designer retypes the test lines in ArtiosCAD, exports, and `fixture.read_back` lists each item's codes, pointages and arc direction flags (CF2) or entity types, layers and colours (DXF), matched by position.
+- Confirmed codes go in `Settings.rule_codes` (`verified: false` by default). Recording one doesn't unblock an export: the writers and the capability table change in their own reviewed change once real codes exist.
 
 ## Open questions
 
