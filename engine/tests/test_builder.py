@@ -485,3 +485,41 @@ def test_build_part_through_the_agent(tmp_path):
         "wing_lock",
         "tuck_flap",
     }
+
+
+def test_5pw_keeps_the_standards_length_check():
+    c = {x.id: x for x in checks_for(part(preset={"id": "5pw", "params": {"L": 8, "W": 10, "D": 6}}))}
+    assert c["length_width"].status == "fail" and "greater than width & depth" in c["length_width"].message
+
+
+def test_reliefs_and_rounded_ends_export_and_read_back(tmp_path):
+    from dieline_engine import exports
+
+    s = copy.deepcopy(TRAY)
+    s["attach"].append({"to": "wall_back", "edge": "free", "name": "lid", "depth": "W", "profile": {"rounded": "1/2"}})
+    s["corners"] = [
+        {"between": ["wall_back", "wall_left"], "type": "relief", "size": "1/4"},
+        {"between": ["wall_front", "wall_right"], "type": "relief", "shape": "V", "size": "1/4"},
+    ]
+    out = exports.export_design([exports.ExportPart("p1", "tray", part(s))], tmp_path, "tray", ["cf2", "dxf"])
+    assert {f["format"] for f in out["files"]} == {"cf2", "dxf"}
+
+
+def test_a_layer_on_a_shared_crease_line_gets_no_allowance_and_says_so():
+    """A flap folding inside a wall from the same crease line can't be stacked apart by the model."""
+    s = {
+        "flute": "y",
+        "dims": {"L": 10, "W": 6, "D": 3},
+        "root": {"name": "base", "w": "L", "h": "W", "dims": "inside"},
+        "attach": [
+            {"to": "base", "edge": "back", "name": "wall_back", "depth": "D"},
+            {"to": "base", "edge": "front", "name": "wall_front", "depth": "D"},
+            {"to": "base", "edge": "left", "name": "end", "depth": "D"},
+            {"to": "wall_back", "edge": "right", "name": "flap", "depth": "4"},
+        ],
+        "sequence": ["wall_back", "flap", "end", "wall_front"],
+    }
+    d, p = built(part(s))
+    c = {x.id: x for x in checks_for(part(s))}
+    assert any(z == "flap" for _p, _e, z in p.unseparated)
+    assert c["builder_layers"].status == "warn" and "flap" in c["builder_layers"].message

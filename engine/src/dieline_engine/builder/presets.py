@@ -57,6 +57,8 @@ class Preset:
     # (inputs) -> [(panel, dim, expression in the structure's names, what it is)]: the sizes the inputs
     # stand for, measured inside the folded part.
     targets: Callable[[dict[str, Any]], list[tuple[str, str, str, str]]] = lambda v: []
+    # (inputs as resolved values in inches, keyed by input id) -> a failed check's message, or None.
+    rule: Callable[[dict[str, float]], str | None] = lambda v: None
     standard: str | None = None  # the shop standard it replicates
     calibrated: bool = False
     notes: tuple[str, ...] = field(default=())
@@ -307,6 +309,11 @@ register(
         ),
         _5pw,
         _wrap_targets,
+        rule=lambda v: (
+            None
+            if v["L"] > v["W"] and v["L"] > v["D"]
+            else "Length must be greater than width & depth (the 5PW standard's own check)"
+        ),
         standard="5PW",
         notes=(
             "formulas copied from the 5PW standard's construction script; not yet verified by an ArtiosCAD rebuild",

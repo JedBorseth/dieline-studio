@@ -373,6 +373,14 @@ def checks(part: BuiltPart) -> list[CheckResult]:
         from .presets import PRESETS  # noqa: PLC0415
 
         p = PRESETS.get(preset["id"])
+        if p is not None:
+            dims = {k: v * st.k for k, v in _dims(st).items()}
+            why = p.rule(dims) if all(k in dims for k in ("L", "W", "D")) else None
+            out.append(
+                CheckResult("length_width", "fail", why)
+                if why
+                else CheckResult("length_width", "pass", f"preset {p.id}'s own checks pass")
+            )
         if p and p.standard:
             out.append(
                 CheckResult(
