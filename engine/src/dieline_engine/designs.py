@@ -118,8 +118,8 @@ def check_acks(v: Any) -> list[str]:
 
 
 def drop_empty(out: dict[str, Any]) -> dict[str, Any]:
-    """A part without features, artwork or acknowledgements reads exactly as before."""
-    for k in ("features", "artwork", "acknowledged"):
+    """A part without features, overrides, artwork or acknowledgements reads exactly as before."""
+    for k in ("features", "overrides", "artwork", "acknowledged"):
         if not out.get(k):
             out.pop(k, None)
     return out
@@ -144,6 +144,17 @@ class BoxParams(BaseModel):
     @classmethod
     def _features(cls, v: Any) -> list[dict[str, Any]]:
         return check_features(v)
+
+    # Changes to the standard (overrides.py): flap depth and profile, removed flaps, cut-downs; each
+    # names a face and has a stable engine-made id (o1, o2, ...). Applied before the features.
+    overrides: list[dict[str, Any]] = Field(default_factory=list, description="Overrides (see set_overrides)")
+
+    @field_validator("overrides", mode="before")
+    @classmethod
+    def _overrides(cls, v: Any) -> list[dict[str, Any]]:
+        from .overrides import normalize_list  # noqa: PLC0415
+
+        return normalize_list(v)
 
     # Artwork (artwork.py): cut-outs and lettering placed on one face, each with a stable id (a1, a2, ...).
     artwork: list[dict[str, Any]] = Field(default_factory=list, description="Artwork (see set_artwork)")
@@ -193,6 +204,10 @@ def build(params: BoxParams | PartParams) -> Dieline:
         d = builder.build(params)
     else:
         d = get_style(params.style).make(params.dims_in(), board, params.options)
+    if getattr(params, "overrides", None):
+        from . import overrides  # noqa: PLC0415
+
+        overrides.apply(d, params.overrides, params, board)
     if params.features:
         from . import features  # noqa: PLC0415
 
@@ -323,6 +338,8 @@ def create_box(params: Any) -> dict:
         from . import builder  # noqa: PLC0415
 
         out["read_back"] = builder.read_back(params)
+    if d_overrides := dieline.extras.get("overrides"):
+        out["overrides"] = [r.to_dict() for r in d_overrides]  # type: ignore[union-attr]
     if getattr(params, "features", None) or getattr(params, "artwork", None):
         out["features"] = [b.to_dict() for b in dieline.extras.get("features", [])] + [
             a.to_dict() for a in dieline.extras.get("artwork", [])
@@ -382,6 +399,10 @@ def agent_view(design: dict) -> dict:
             }
             for f in design["features"]
         ]
+    if design.get("overrides"):
+        from .overrides import for_agent as overrides_for_agent  # noqa: PLC0415
+
+        out["overrides"] = overrides_for_agent(design["overrides"])
     targets = design.get("targets") or {}
     blocked = {fmt: t["blocking"] for fmt, t in targets.items() if not t["ready"]}
     if blocked:

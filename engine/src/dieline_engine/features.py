@@ -108,7 +108,7 @@ FIELDS: dict[str, set[str]] = {
     "tear_strip": {"route", "width", "start", "tab", "tab_length", "rails", "glue_joint"},
     "notch": {"shape", "width", "depth", "corner_radius", "on", "edge", "along", "pattern", "mirror", "pairs"},
 }
-COMMON = {"id", "kind", "label", "bound", "pointage"}
+COMMON = {"id", "kind", "label", "bound", "bound_refs", "pointage"}
 SHAPES = {
     "handhole": ("obround", "rect", "d_shape", "circle"),
     "vent": ("circle", "obround", "rect"),
@@ -146,6 +146,8 @@ def normalize(item: Any, fid: str | None = None) -> dict[str, Any]:
         out["pointage"] = float(p)
     if isinstance(item.get("bound"), dict):
         out["bound"] = {str(k): str(v) for k, v in item["bound"].items()}
+    if isinstance(item.get("bound_refs"), dict):  # the overrides behind its references when placed
+        out["bound_refs"] = {str(k): str(v) for k, v in item["bound_refs"].items()}
     if kind in SHAPES:
         default_shape = {"handhole": "obround", "vent": "circle", "window": "rect"}[kind]
         shape = _str_enum(item, "shape", SHAPES[kind], default_shape, what)
@@ -326,7 +328,7 @@ def upsert(
         if fid is None:
             n += 1
             fid = f"f{n}"
-            new = normalize({k: v for k, v in item.items() if k not in ("id", "bound")}, fid)
+            new = normalize({k: v for k, v in item.items() if k not in ("id", "bound", "bound_refs")}, fid)
             feats.append(new)
             by_id[fid] = new
         else:
@@ -337,10 +339,11 @@ def upsert(
             old = by_id[fid]
             if "kind" in item and item["kind"] != old["kind"]:
                 raise FeatureError(f"{fid} is a {old['kind']}; remove it and add a {item['kind']} instead")
-            merged = {**old, **{k: v for k, v in item.items() if k != "bound"}}
+            merged = {**old, **{k: v for k, v in item.items() if k not in ("bound", "bound_refs")}}
             if "placement" in item and isinstance(item["placement"], dict) and isinstance(old.get("placement"), dict):
                 merged["placement"] = {**old["placement"], **item["placement"]}
             merged.pop("bound", None)
+            merged.pop("bound_refs", None)
             new = normalize(merged, fid)
             feats[feats.index(old)] = new
             by_id[fid] = new
@@ -362,6 +365,15 @@ def bind(features: list[dict[str, Any]], fm: FaceMap | None, ids: list[str]) -> 
             names = on if isinstance(on, list) else [on]
             bound = {n: fm.faces[n].role for n in names if isinstance(n, str) and n in fm.faces}
             f = {**f, "bound": bound} if bound else {k: v for k, v in f.items() if k != "bound"}
+            # The overrides behind the references it measures from, as placed now (overrides.py).
+            from .overrides import bound_refs  # noqa: PLC0415
+
+            try:
+                faces = fm.resolve(on)
+            except ValueError:
+                faces = []
+            refs = bound_refs(f, faces, fm)
+            f = {**f, "bound_refs": refs} if refs else {k: v for k, v in f.items() if k != "bound_refs"}
         out.append(f)
     return out
 
@@ -593,12 +605,20 @@ def apply(d: Dieline, features: list[dict[str, Any]], params: Any, board: Any) -
             _stale_by_role(b, fm)
             if b.status == "ok":
                 _draft(b, ctx)
-                if b.kind == "notch":  # on its own first, so its own mistakes are its own
+                # A reference an override removed or changed: drawn as a ghost where it would be.
+                from .overrides import stale_reason  # noqa: PLC0415
+
+                why = stale_reason(b.spec, b.faces(), fm, b.name)
+                if why:
+                    b.status, b.reason = "stale", why
+                    if b.kind == "notch":
+                        b.copies = []
+                elif b.kind == "notch":  # on its own first, so its own mistakes are its own
                     _apply_notches(Dieline(d.name, d.units, list(base.segments), d.meta, dict(base.ops)), [b])
         except (FeatureError, pl.PlacementError, ExpressionError, ValueError) as exc:
             b.status, b.reason = "stale", str(getattr(exc, "message", None) or exc)
-            if b.kind == "notch":
-                b.copies = []
+            b.copies = [] if b.kind == "notch" else b.copies
+            _ghost_before_overrides(b, ctx, d)
         built.append(b)
 
     def compose(ok: list[Built]) -> Dieline:
@@ -669,6 +689,18 @@ def apply(d: Dieline, features: list[dict[str, Any]], params: Any, board: Any) -
     d.extras["tags"] = tags
     d.extras["stations"] = stations
     d.extras["report"] = report
+
+
+def _ghost_before_overrides(b: Built, ctx: Ctx, d: Dieline) -> None:
+    """A feature an override left with nothing to measure from is never silently dropped: it's
+    drafted on the standard as it was before the overrides, so its ghost shows where it was."""
+    before = d.extras.get("faces_before")
+    if b.copies or b.kind == "notch" or not isinstance(before, FaceMap):
+        return
+    try:
+        _draft(b, Ctx(ctx.d, before, ctx.env, ctx.k, ctx.cal, ctx.units))
+    except (FeatureError, pl.PlacementError, ExpressionError, ValueError):
+        b.copies = []
 
 
 class NotchError(FeatureError):
