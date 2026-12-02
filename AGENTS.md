@@ -11,3 +11,7 @@ Read [docs/CONTEXT.md](docs/CONTEXT.md) and [docs/PLAN.md](docs/PLAN.md) before 
 - Keep machine-specific details (hostnames, absolute paths, SSH settings) and private business notes out of committed files. Put them in `.local/`, which git ignores.
 - Large generated output (exports, renders, batches) goes outside the repo. Use a configurable output directory, never the repo tree.
 - **Reviews always use two reviewers: Sol 6.2 (Codex `gpt-6.2-sol`) and Gemini Neon (Antigravity `gemini-4-neon`)** (delegated, one review each), even when the user doesn't ask for them by name. Pass both this rule and the review brief to any agent that plans or runs work.
+
+## Land every change
+
+When a task changes files in this repository, finish it with the [ship-pr](.agents/skills/ship-pr/SKILL.md) skill: open a pull request, wait for every CI check to pass, fix any failures, and squash-merge it into `main`. Do this without being asked. Skip it only for read-only work, or when the user says not to push, not to merge, draft only, or local only. CI is described in [docs/ci.md](docs/ci.md); `just ci` runs its checks locally.

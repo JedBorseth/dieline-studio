@@ -42,7 +42,11 @@ pub struct EngineError {
 
 impl EngineError {
     fn new(message: impl Into<String>) -> Self {
-        Self { code: -32000, message: message.into(), data: None }
+        Self {
+            code: -32000,
+            message: message.into(),
+            data: None,
+        }
     }
 }
 
@@ -109,9 +113,12 @@ impl Engine {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| EngineError::new(format!("could not start engine `{}`: {e}", program.display())))?;
+        let mut child = cmd.spawn().map_err(|e| {
+            EngineError::new(format!(
+                "could not start engine `{}`: {e}",
+                program.display()
+            ))
+        })?;
 
         let tree = ProcessTree::adopt(&child);
         let stdin = child.stdin.take().expect("piped stdin");
@@ -155,7 +162,12 @@ impl Engine {
             drop(slot);
         });
 
-        Ok(Running { stdin, child, tree, generation })
+        Ok(Running {
+            stdin,
+            child,
+            tree,
+            generation,
+        })
     }
 
     pub async fn request(&self, app: &AppHandle, method: String, params: Value) -> Reply {
@@ -203,7 +215,9 @@ impl Engine {
             Ok(Err(_)) => Err(EngineError::new("engine dropped the request")),
             Err(_) => {
                 self.pending.lock().await.remove(&id);
-                Err(EngineError::new(format!("engine did not answer `{method}` in time")))
+                Err(EngineError::new(format!(
+                    "engine did not answer `{method}` in time"
+                )))
             }
         }
     }
@@ -221,7 +235,12 @@ impl Engine {
 /// Close the engine's stdin so it can exit cleanly, wait briefly, then kill
 /// the whole process tree. Dropping `Running` also closes the job handle.
 async fn reap(r: Running) -> Option<i32> {
-    let Running { stdin, mut child, tree, .. } = r;
+    let Running {
+        stdin,
+        mut child,
+        tree,
+        ..
+    } = r;
     drop(stdin);
     let code = match timeout(EXIT_GRACE, child.wait()).await {
         Ok(status) => status.ok().and_then(|s| s.code()),
@@ -241,7 +260,11 @@ async fn reap(r: Running) -> Option<i32> {
 
 async fn fail_generation(pending: &Pending, generation: u64, message: &str) {
     let mut map = pending.lock().await;
-    let ids: Vec<u64> = map.iter().filter(|(_, (g, _))| *g == generation).map(|(id, _)| *id).collect();
+    let ids: Vec<u64> = map
+        .iter()
+        .filter(|(_, (g, _))| *g == generation)
+        .map(|(id, _)| *id)
+        .collect();
     for id in ids {
         if let Some((_, tx)) = map.remove(&id) {
             let _ = tx.send(Err(EngineError::new(message)));
@@ -259,7 +282,11 @@ async fn route(app: &AppHandle, pending: &Pending, line: &str) {
             let reply = match msg.get("error") {
                 Some(err) => Err(EngineError {
                     code: err.get("code").and_then(Value::as_i64).unwrap_or(-32000),
-                    message: err.get("message").and_then(Value::as_str).unwrap_or("engine error").to_string(),
+                    message: err
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("engine error")
+                        .to_string(),
                     data: err.get("data").cloned(),
                 }),
                 None => Ok(msg.get("result").cloned().unwrap_or(Value::Null)),
@@ -277,8 +304,11 @@ async fn route(app: &AppHandle, pending: &Pending, line: &str) {
 /// 3. debug builds: `uv run` against the repo's engine project.
 fn engine_command() -> Result<(PathBuf, Vec<String>, Option<PathBuf>), EngineError> {
     if let Ok(raw) = std::env::var("DIELINE_ENGINE_CMD") {
-        let parts: Vec<String> = serde_json::from_str(&raw)
-            .map_err(|e| EngineError::new(format!("DIELINE_ENGINE_CMD must be a JSON array of strings: {e}")))?;
+        let parts: Vec<String> = serde_json::from_str(&raw).map_err(|e| {
+            EngineError::new(format!(
+                "DIELINE_ENGINE_CMD must be a JSON array of strings: {e}"
+            ))
+        })?;
         let (program, args) = parts
             .split_first()
             .ok_or_else(|| EngineError::new("DIELINE_ENGINE_CMD is empty"))?;
@@ -295,8 +325,14 @@ fn engine_command() -> Result<(PathBuf, Vec<String>, Option<PathBuf>), EngineErr
         return Ok((PathBuf::from("uv"), args, None));
     }
     let exe = std::env::current_exe().map_err(|e| EngineError::new(e.to_string()))?;
-    let dir = exe.parent().ok_or_else(|| EngineError::new("no executable directory"))?;
-    let name = if cfg!(windows) { "dieline-engine.exe" } else { "dieline-engine" };
+    let dir = exe
+        .parent()
+        .ok_or_else(|| EngineError::new("no executable directory"))?;
+    let name = if cfg!(windows) {
+        "dieline-engine.exe"
+    } else {
+        "dieline-engine"
+    };
     let path = dir.join(name);
     if !path.is_file() {
         return Err(EngineError::new(format!(
@@ -314,5 +350,7 @@ pub async fn engine_request(
     method: String,
     params: Option<Value>,
 ) -> Result<Value, EngineError> {
-    engine.request(&app, method, params.unwrap_or_else(|| json!({}))).await
+    engine
+        .request(&app, method, params.unwrap_or_else(|| json!({})))
+        .await
 }
