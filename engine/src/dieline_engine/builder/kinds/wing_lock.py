@@ -50,7 +50,7 @@ class WingLock(Kind):
     role = "wing_lock"
     face_kind = "flap"
     needs_depth = False
-    requires_sequence = True
+    needs_sequence = True
 
     def parse(self, raw: dict[str, Any], node: Node, pc: Any) -> None:
         name = node.name
@@ -216,7 +216,7 @@ class WingLock(Kind):
     def checks(self, part: Any) -> list[CheckResult]:
         out: list[CheckResult] = []
         min_bend = 3 / 16 if part.board.cal >= 3 / 16 - 1e-6 else 1 / 8
-        for lk in part.locks:
+        for lk in part.wing_locks:
             if lk.get("kind") != self.name:
                 continue
             out.append(CheckResult(f"builder_lock_{lk['panel']}", lk["status"], lk["message"]))
@@ -305,7 +305,7 @@ def _finish_cavity(part: Any, node: Node, mates: dict[str, Any]) -> None:
         msg = f"{node.name} -> {target}: " + "; ".join(reasons)
 
     part.constraints.append(Constraint("lock", node.name, mate, f"{node.name} catches in {target} ({status})"))
-    part.locks.append(
+    part.wing_locks.append(
         {
             "kind": "wing_lock",
             "panel": node.name,
@@ -450,7 +450,7 @@ def _finish_slit(part: Any, node: Node, mates: dict[str, Any]) -> None:
         msg = f"{node.name} -> slit on {mate}: {reason}"
 
     part.constraints.append(Constraint("lock", node.name, mate, f"{node.name} catches in slit on {mate} ({status})"))
-    part.locks.append(
+    part.wing_locks.append(
         {
             "kind": "wing_lock",
             "panel": node.name,

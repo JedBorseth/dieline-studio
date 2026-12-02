@@ -1,4 +1,4 @@
-"""Shop-standard presets built with `panel`, `glue_flap` and `wing_lock`
+"""Shop-standard presets built with `panel`, `glue_flap`, `wing_lock` and the tray kinds
 (docs/DESIGN-SYSTEM.md, "Panel builder" phase 5 step 5).
 
 Each preset re-expresses an R&L ArtiosCAD ServerLib standard's formulas as a
@@ -7,15 +7,13 @@ model reports any difference between the standard's allowances and the builder's
 generic rules. Every preset is flagged `calibrated=False` until verified by an
 ArtiosCAD rebuild or calibrated sample-table export.
 
-Ready now (panel + glue_flap + wing_lock):
+All 7 Phase 5.5 shop-standard presets are live:
 - `4cnr_gl`               (4CNR-GL: four-corner glued tray)
 - `file_box_1`            (File_Box_1: banker's / file box)
 - `quadlock`              (QUADLOCK: 6-panel glued carton with integral divider)
 - `tuck_123`              (TUCK_123: 1-2-3 bottom, tuck-top folding carton)
 - `brake_shoe_wing_locks` (Brake_Shoe_Wing_Locks: wing-lock mailer)
-
-Formulas ready, waiting for `dust_flap`/`tuck_flap`/`rollover`/`lock_tab`:
-- `meatbox_wl_df_1sl`     (MEATBOX_WL_DF_1SL: wing-lock + dust-flap meat box)
+- `meatbox_wl_df_1sl`     (MEATBOX_WL_DF_1SL: wing-lock + dust-flap + 1-slot rollover meat box)
 - `brake_shoe_tuck_top`   (Brake_Shoe_Tuck_Top: tuck-top brake shoe mailer)
 """
 
@@ -333,7 +331,9 @@ register(
         notes=(
             "formulas copied from File_Box_1; not yet verified by an ArtiosCAD rebuild",
             "File_Box_1 sizes the four body walls to W+4*CAL+IL, L+5*CAL, W+5*CAL, L+5*CAL to absorb "
-            "its double-walled inner liners and bottom end flaps",
+            "its double-walled inner liners and bottom end flaps; FoldModel measures P3 between the outer "
+            "walls (+4*CAL because roll_inner_2/4 step in 2*CAL+IL at the corners) and P1.h without the "
+            "P2-hinged bottom (+CAL), while the 3D fold preview measures the inner-liner cavity at L x W",
             "handholes (1 3/8 x 3 5/8), double-creased end hand flaps (3 1/2 x 1 1/4), 1/2 in thumb notches "
             "and 3/16 x 3/16 bottom-flap perfs are added as features (set_features)",
         ),
@@ -411,7 +411,7 @@ def _quadlock(v: dict[str, Any], units: str) -> dict[str, Any]:
             }
         ],
         "attach": attach,
-        "sequence": ["glue_lug", "P6", "P2", "P3", "P4", "P5"],
+        "sequence": ["glue_lug", "P6", "P5", "P4", "P3", "P2"],
     }
 
 
@@ -476,7 +476,8 @@ def _tuck_123(v: dict[str, Any], units: str, board: Any = None) -> dict[str, Any
     - P1 = W + IL, P2 = L + CAL, P3 = W + CAL, P4 = L + CAL, DP = D + CAL.
     - Glue lug G = 1.5 if (D >= 12 or CAL >= 3/16) else 1.25, 1/4 in taper, inside seam on P1.
     - Bottom 1-2-3 flaps: BF = min(L/2 - 1/16, W/2 + IL + BLP) on P1/P3, W/2 + IL + BLP on P2 (rounded 1/2) & P4.
-    - Top: dust/minor flaps TF = L/2 - 1 on P1/P3 (5 deg taper), lid LP = W + IL on P4, rounded tuck panel.
+    - Top: dust/minor flaps TF = max(L/2 - 1, 1/2) on P1/P3 (5 deg taper; 1/2 in floor guards tiny L <= 2
+      above the script's raw L/2 - 1), lid LP = W + IL on P4, rounded tuck panel.
     """
     g_expr = _glue_lug_expr(v["D"], units, board)
     return {
@@ -625,8 +626,10 @@ register(
         notes=(
             "formulas copied from TUCK_123; not yet verified by an ArtiosCAD rebuild",
             "P1 is W + IL (half a caliper shorter than P3 = W + CAL) to clear the inside glue seam",
+            "top minor flaps use TF = max(L/2 - 1, 1/2) (a 1/2 in safety floor above the script's raw L/2 - 1 "
+            "for very small L <= 2)",
             "1-2-3 interlocking bottom shoulder cuts, the lid's IL step-up, the 2 in friction-lock slit and "
-            "front thumb notch are simplified to plain flap envelopes until tuck_flap lands",
+            "front thumb notch are simplified to plain flap envelopes until confirmed by a TUCK_123 rebuild",
         ),
     )
 )
@@ -801,15 +804,20 @@ register(
         standard="Brake_Shoe_Wing_Locks",
         notes=(
             "formulas copied from Brake_Shoe_Wing_Locks; not yet verified by an ArtiosCAD rebuild",
-            "BF and BF1 are computed exactly (ArtiosCAD rounds them to 1/16)",
+            "BF and BF1 are computed exactly (ArtiosCAD rounds them to 1/16); wall_front is L + 3*CAL - IL "
+            "per the script (stepping in CAL + IL each side from L + 5*CAL + IL, vs L + 4*CAL - IL on "
+            "Brake_Shoe_Tuck_Top which steps in IL from L + 4*CAL + IL)",
+            "FoldModel measures bottom.w as its raw score L + 5*CAL + 3*IL (+5*CAL + 3*IL) because side_left "
+            "and side_right hinge off wall_back rather than bottom; the 3D fold preview measures between the "
+            "inner rollover walls (L - IL on 32 B KR)",
             "wing locks reproduce the exact radius-D cam arc, CAL+IL setback and WR small-radius shoulder "
-            "seating inside the rollover side cavities; rollover base lock tabs/slots await lock_tab",
+            "seating inside the rollover side cavities",
         ),
     )
 )
 
 
-# ------------------------------------------------------------------ 6 & 7. Waiting on tuck_flap / dust_flap
+# ------------------------------------------------------------------ 6 & 7. MEATBOX_WL_DF_1SL & Brake_Shoe_Tuck_Top
 
 
 def meatbox_formulas(L: float, W: float, D: float, b: Board, sl: float = 2.0, wr: float = 0.5) -> dict[str, float]:
@@ -860,17 +868,56 @@ def _meatbox_wl_df_1sl(v: dict[str, Any], units: str) -> dict[str, Any]:
         "root": {"name": "bottom", "w": "L + 7*CAL + IL", "h": "W + CAL", "dims": "score"},
         "attach": [
             {"to": "bottom", "edge": "front", "name": "wall_front", "depth": "D"},
-            {"to": "wall_front", "edge": "left", "name": "dust_front_left", "kind": "dust_flap", "length": "TF"},
-            {"to": "wall_front", "edge": "right", "name": "dust_front_right", "kind": "dust_flap", "length": "TF"},
+            {
+                "to": "wall_front",
+                "edge": "left",
+                "name": "dust_front_left",
+                "kind": "dust_flap",
+                "length": "TF",
+                "inset": "CAL + IL",
+                "setback": "1/4in",
+                "taper": 10,
+            },
+            {
+                "to": "wall_front",
+                "edge": "right",
+                "name": "dust_front_right",
+                "kind": "dust_flap",
+                "length": "TF",
+                "inset": "CAL + IL",
+                "setback": "1/4in",
+                "taper": 10,
+            },
             {"to": "bottom", "edge": "back", "name": "wall_back", "depth": "D + CAL"},
-            {"to": "wall_back", "edge": "left", "name": "dust_back_right", "kind": "dust_flap", "length": "TF"},
-            {"to": "wall_back", "edge": "right", "name": "dust_back_left", "kind": "dust_flap", "length": "TF"},
+            {
+                "to": "wall_back",
+                "edge": "left",
+                "name": "dust_back_right",
+                "kind": "dust_flap",
+                "span": {"from": "hinge", "offset": 0, "length": "D"},
+                "length": "TF",
+                "inset": "IL",
+                "setback": "1/4in",
+                "taper": 10,
+            },
+            {
+                "to": "wall_back",
+                "edge": "right",
+                "name": "dust_back_left",
+                "kind": "dust_flap",
+                "span": {"from": "hinge", "offset": 0, "length": "D"},
+                "length": "TF",
+                "inset": "IL",
+                "setback": "1/4in",
+                "taper": 10,
+            },
             {"to": "bottom", "edge": "left", "name": "wall_left", "depth": "D + IL"},
             {
                 "to": "wall_left",
                 "edge": "free",
                 "name": "roll_left",
                 "kind": "rollover",
+                "bridge": "2*CAL + IL",
                 "depth": "D",
                 "traps": ["dust_front_left", "dust_back_left"],
             },
@@ -880,7 +927,9 @@ def _meatbox_wl_df_1sl(v: dict[str, Any], units: str) -> dict[str, Any]:
                 "name": "lock_left",
                 "kind": "lock_tab",
                 "tabs": {"centred": "SL"},
+                "depth": "CAL + IL",
                 "mates": {"face": "bottom", "near": "left"},
+                "slot": {"from": "edge", "depth": "max(3*CAL, 2*CAL + IL + OG)", "clearance": 0, "corners": "square"},
             },
             {"to": "bottom", "edge": "right", "name": "wall_right", "depth": "D + IL"},
             {
@@ -888,6 +937,7 @@ def _meatbox_wl_df_1sl(v: dict[str, Any], units: str) -> dict[str, Any]:
                 "edge": "free",
                 "name": "roll_right",
                 "kind": "rollover",
+                "bridge": "2*CAL + IL",
                 "depth": "D",
                 "traps": ["dust_front_right", "dust_back_right"],
             },
@@ -897,7 +947,9 @@ def _meatbox_wl_df_1sl(v: dict[str, Any], units: str) -> dict[str, Any]:
                 "name": "lock_right",
                 "kind": "lock_tab",
                 "tabs": {"centred": "SL"},
+                "depth": "CAL + IL",
                 "mates": {"face": "bottom", "near": "right"},
+                "slot": {"from": "edge", "depth": "max(3*CAL, 2*CAL + IL + OG)", "clearance": 0, "corners": "square"},
             },
             {
                 "to": "wall_back",
@@ -957,7 +1009,8 @@ register(
         "meatbox_wl_df_1sl",
         "Meat box (wing locks + dust flaps + 1-slot rollover), R&L MEATBOX_WL_DF_1SL",
         "R&L's MEATBOX_WL_DF_1SL mailer / meat box: front and back dust flaps (TF = min(2*D+6*CAL, W/2)), "
-        "single-slot rollover end walls and front wing locks (WR = 1/2 in). Waiting for dust_flap/rollover/lock_tab.",
+        "single-slot rollover end walls (2*CAL + IL bridge, centred lock tab/slot) and front wing locks "
+        "(radius D, CAL + IL setback, Wing Lock Small Radius WR default 1/2 in).",
         "wrap",
         (
             PresetInput("L", "inside length (must be >= W and > D)"),
@@ -984,10 +1037,14 @@ register(
         ),
         standard="MEATBOX_WL_DF_1SL",
         notes=(
-            "formulas copied from MEATBOX_WL_DF_1SL and corroborated against a real sample-table DXF; "
-            "full preset is waiting for dust_flap, rollover and lock_tab",
+            "formulas copied from MEATBOX_WL_DF_1SL and corroborated against a real 32 B KR sample-table DXF "
+            "(blank size and wing geometry match to 0.0001 in); not yet verified by an ArtiosCAD rebuild",
+            "bottom length L + 7*CAL + IL absorbs two rollover cavities, dust flaps and wing locks "
+            "(measuring L + 3*IL between the inner rollover walls on 32 B KR); lock slot depth is 3*CAL "
+            "(widened to 2*CAL + IL + OG on boards where IL + OG > CAL)",
+            "lid is drawn L + 6*CAL wide to carry lid_front and its wing locks directly; the script's separate "
+            "L + CAL lid with side ears is simplified to the continuous L + 6*CAL lid envelope",
         ),
-        requires_kinds=("dust_flap", "rollover", "lock_tab"),
     )
 )
 
@@ -1100,18 +1157,19 @@ def _brake_shoe_tuck_top(v: dict[str, Any], units: str) -> dict[str, Any]:
                 "name": "tuck",
                 "kind": "tuck_flap",
                 "depth": "TF",
-                "mates": {"face": "wall_front"},
+                "shoulder": "2*CAL + IL",
+                "radius": "3/8in",
             },
         ],
         "sequence": [
             "wall_front",
             "inner_side_left",
             "inner_side_right",
+            "btm_flap_left",
+            "btm_flap_right",
             "wall_back",
             "side_left",
             "side_right",
-            "btm_flap_left",
-            "btm_flap_right",
             "roll_bridge_left",
             "roll_inner_left",
             "roll_bridge_right",
@@ -1126,8 +1184,8 @@ register(
     Preset(
         "brake_shoe_tuck_top",
         "Brake-shoe tuck-top mailer, R&L Brake_Shoe_Tuck_Top",
-        "R&L's Brake_Shoe_Tuck_Top mailer: rollover side walls, bottom flaps (BF) and a tuck-top lid "
-        "(TF default 1 1/4 in, 3/8 in radius). Waiting for tuck_flap.",
+        "R&L's Brake_Shoe_Tuck_Top mailer: rollover side walls (2*CAL bridge), bottom flaps (BF) and "
+        "a friction tuck-top lid (TF default 1 1/4 in, 2*CAL + IL shoulder, 3/8 in tip radius).",
         "wrap",
         (
             PresetInput("L", "inside length (must be >= W)"),
@@ -1143,7 +1201,13 @@ register(
             None if v["L"] >= v["W"] else "Length must be >= Width (the Brake_Shoe_Tuck_Top standard's own check)"
         ),
         standard="Brake_Shoe_Tuck_Top",
-        notes=("formulas copied from Brake_Shoe_Tuck_Top; full preset is waiting for tuck_flap",),
-        requires_kinds=("tuck_flap",),
+        notes=(
+            "formulas copied from Brake_Shoe_Tuck_Top; not yet verified by an ArtiosCAD rebuild",
+            "BF is computed exactly (ArtiosCAD rounds BF to 1/16); wall_front is L + 4*CAL - IL per the "
+            "script (vs L + 3*CAL - IL on Brake_Shoe_Wing_Locks)",
+            "FoldModel measures bottom.w as its raw score L + 4*CAL + 3*IL because side_left/right hinge off "
+            "wall_back rather than bottom; the 3D fold preview measures between the inner rollover walls "
+            "(L - IL on 32 B KR); the front-wall 1/2 in thumb notch can be added via set_features",
+        ),
     )
 )

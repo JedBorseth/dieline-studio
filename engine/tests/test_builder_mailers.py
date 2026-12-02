@@ -177,9 +177,9 @@ def test_wing_lock_slit_mode_engine_places_slot_and_exports(tmp_path):
     assert validate(d).ok
     holes = [op for op in d.ops.values() if op.kind == "hole"]
     assert {h.id for h in holes} == {"wing_slot_wing_r", "wing_slot_wing_l"}
-    assert all(lk["status"] == "pass" and lk["mode"] == "slit" for lk in p.locks)
+    assert all(lk["status"] == "pass" and lk["mode"] == "slit" for lk in p.wing_locks)
     # 32 B KR: CAL = 1/8, clearance = 1/32 each side -> 3/16 wide, square ends (3/32 < 1/8 min bend).
-    for lk in p.locks:
+    for lk in p.wing_locks:
         assert math.isclose(lk["slot_in"]["width_in"], 3 / 16)
         assert lk["slot_in"]["corner_radius_in"] == 0.0
     assert any(c.kind == "lock" and c.a == "wing_r" and c.b == "wall_right" for c in p.constraints)
@@ -188,12 +188,50 @@ def test_wing_lock_slit_mode_engine_places_slot_and_exports(tmp_path):
     assert {f["format"] for f in out["files"]} == {"cf2", "dxf"}
 
 
+def test_wing_lock_slit_transverse_crossing_cuts_angled_band_slot():
+    """Exercise wing_lock's slit transverse branch (abs(ndot) < 0.7) with a real 3D plane intersection."""
+    from dieline_engine.builder.fold import v_dot
+
+    b = get_board("32 B KR")
+    s = {
+        "units": "in",
+        "flute": "y",
+        "dims": {"L": 10, "W": 6, "D": 3},
+        "root": {"name": "base", "w": "L", "h": "W", "dims": "inside"},
+        "attach": [
+            {"to": "base", "edge": "left", "name": "wall_left", "depth": "D"},
+            {"to": "base", "edge": "right", "name": "wall_right", "depth": "D"},
+            {"to": "base", "edge": "back", "name": "wall_back", "depth": "D"},
+            {"to": "wall_back", "edge": "free", "name": "lid", "depth": "W"},
+            {"to": "lid", "edge": "free", "name": "front_tuck", "span": {"centred": "L - 2in"}, "depth": "D"},
+            {
+                "to": "front_tuck",
+                "edge": "left",
+                "name": "wing_r",
+                "kind": "wing_lock",
+                "angle": 30,
+                "small_radius": "0.5in",
+                "mates": {"face": "wall_right", "mode": "slit"},
+            },
+        ],
+        "sequence": ["wall_left", "wall_right", "wall_back", "lid", "front_tuck", "wing_r"],
+    }
+    d, p = built(part(s, board="32 B KR"))
+    assert validate(d).ok
+    ndot = v_dot(p.model.frames["wing_r"].n, p.model.frames["wall_right"].n)
+    assert abs(ndot) < 0.7
+    assert len(p.wing_locks) == 1 and p.wing_locks[0]["status"] == "pass"
+    expected_w = b.cal / math.sqrt(1.0 - ndot * ndot) + 2 / 32
+    assert math.isclose(p.wing_locks[0]["slot_in"]["width_in"], expected_w, abs_tol=1e-5)
+    assert any(op.id == "wing_slot_wing_r" and op.kind == "hole" for op in d.ops.values())
+
+
 def test_wing_lock_slit_uses_rounded_ends_on_thick_board_when_wide_enough():
     # On 48 BC KR (CAL = 5/16), slot_w = 5/16 + 1/16 = 3/8 -> r = 3/16 >= min_bend (3/16), so rounded ends!
     bp = part(_slit_wing_box(), board="48 BC KR")
     d, p = built(bp)
     assert validate(d).ok
-    for lk in p.locks:
+    for lk in p.wing_locks:
         assert lk["status"] == "pass"
         assert math.isclose(lk["slot_in"]["width_in"], 3 / 8)
         assert math.isclose(lk["slot_in"]["corner_radius_in"], 3 / 16)
@@ -202,7 +240,7 @@ def test_wing_lock_slit_uses_rounded_ends_on_thick_board_when_wide_enough():
 def test_wing_lock_refuses_missing_sequence_and_agent_coordinates():
     s = _slit_wing_box()
     del s["sequence"]
-    with pytest.raises(BuilderRefused, match="sequence is required for parts with locks"):
+    with pytest.raises(BuilderRefused, match="sequence is required for a part with wing_lock"):
         built(part(s))
 
     s2 = _slit_wing_box()
@@ -292,7 +330,7 @@ def test_wing_lock_reproduces_meatbox_sample_dxf_wing_geometry():
     assert all(math.isclose(sw, math.degrees(math.acos(0.6875 / 2.5)), abs_tol=0.02) for sw in cam_sweeps)
     small_sweeps = [math.degrees(abs(a.sweep)) for a in arcs(d) if math.isclose(a.radius, 0.5)]
     assert all(math.isclose(sw, 90.0, abs_tol=1e-4) for sw in small_sweeps)
-    assert all(lk["status"] == "pass" for lk in p.locks)
+    assert all(lk["status"] == "pass" for lk in p.wing_locks)
 
 
 # ------------------------------------------------------------------ 1. 4CNR-GL preset
@@ -424,8 +462,9 @@ def test_quadlock_matches_standard_formulas_and_slots(board, division):
     # Wrap-spine 3/8 in slots between flaps on P1..P5.
     slots = [c for c in p.flat.corners if c.type == "slot"]
     assert len(slots) == 8 and all(math.isclose(c.width, 3 / 8) for c in slots)
-    # Divider glue lug lands on P3 inside.
+    # Divider glue lug lands on P3 inside, and folding sequence clears P1 without spurious interference.
     assert p.seams[0]["status"] == "pass" and p.seams[0]["mate"] == "P3"
+    assert p.assembly.status != "interferes", p.assembly
     c = {x.id: x for x in checks_for(bp)}
     assert c["calibration"].status == "warn" and "QUADLOCK" in c["calibration"].message
 
@@ -475,17 +514,17 @@ def test_brake_shoe_wing_locks_matches_standard_formulas_and_wings(board, L, W, 
     assert math.isclose(p.st.nodes["btm_flap_left"].depth, bf1, abs_tol=1e-6)
     assert math.isclose(p.st.nodes["lid_front"].depth, D, abs_tol=1e-6)
     # Both wing locks seat in their rollover cavities and have exact R=D and WR=0.5 arcs.
-    assert len(p.locks) == 2 and all(lk["status"] == "pass" for lk in p.locks)
+    assert len(p.wing_locks) == 2 and all(lk["status"] == "pass" for lk in p.wing_locks)
     radii = sorted(round(a.radius, 4) for a in arcs(d))
     assert radii == [0.5, 0.5, D, D]
     c = {x.id: x for x in checks_for(bp)}
     assert c["calibration"].status == "warn" and "Brake_Shoe_Wing_Locks" in c["calibration"].message
 
 
-# ------------------------------------------------------------------ 6 & 7. Waiting on tuck_flap / dust_flap
+# ------------------------------------------------------------------ 6 & 7. MEATBOX_WL_DF_1SL & Brake_Shoe_Tuck_Top
 
 
-def test_meatbox_and_brake_shoe_tuck_formulas_and_waiting_refusals():
+def test_meatbox_and_brake_shoe_tuck_formulas_and_catalog_live():
     # MEATBOX_WL_DF_1SL exact match to real 32 B KR sample-table DXF (L=5.5, W=5.75, D=2.5, SL=1.75, WR=0.5).
     mb = meatbox_formulas(5.5, 5.75, 2.5, get_board("32 B KR"), sl=1.75, wr=0.5)
     assert math.isclose(mb["blank_w"], 19.4375, abs_tol=1e-6)
@@ -499,30 +538,97 @@ def test_meatbox_and_brake_shoe_tuck_formulas_and_waiting_refusals():
     assert math.isclose(bst["blank_w"], 22.6875)
     assert math.isclose(bst["blank_h"], 19.5625)
 
-    # Both presets are cleanly refused while dust_flap / tuck_flap / rollover / lock_tab are not yet registered.
-    with pytest.raises(BuilderRefused, match="waiting for dust_flap"):
-        designs.create_box(part(preset={"id": "meatbox_wl_df_1sl", "params": {"L": 12, "W": 8, "D": 2}}))
-    with pytest.raises(BuilderRefused, match="waiting for tuck_flap"):
-        designs.create_box(part(preset={"id": "brake_shoe_tuck_top", "params": {"L": 10, "W": 6, "D": 3}}))
-
     cat = {p["id"]: p for p in designs.catalog()["builder"]["presets"]}
-    assert "dust_flap" in cat["meatbox_wl_df_1sl"]["waiting_for"]
-    assert "tuck_flap" in cat["brake_shoe_tuck_top"]["waiting_for"]
+    assert not cat["meatbox_wl_df_1sl"].get("waiting_for")
+    assert not cat["brake_shoe_tuck_top"].get("waiting_for")
 
 
-@pytest.mark.xfail(reason="waiting for dust_flap/rollover/lock_tab kinds from parallel tray branch", strict=True)
-def test_meatbox_wl_df_1sl_full_preset_build():
-    bp = part(preset={"id": "meatbox_wl_df_1sl", "params": {"L": 12, "W": 8, "D": 2}})
+@pytest.mark.parametrize("board", ["32 B KR", "32 C KR", "48 BC KR"])
+@pytest.mark.parametrize("L, W, D, SL", [(10.0, 6.0, 3.0, 2.0), (14.0, 8.0, 2.5, 2.0)])
+def test_meatbox_wl_df_1sl_matches_standard_formulas_and_locks(board, L, W, D, SL):
+    b = get_board(board)
+    f = meatbox_formulas(L, W, D, b, sl=SL, wr=0.5)
+    bp = part(
+        preset={"id": "meatbox_wl_df_1sl", "params": {"L": L, "W": W, "D": D, "slot_length": SL, "wing_radius": 0.5}},
+        board=board,
+    )
     d, p = built(bp)
     assert validate(d).ok
-    assert len(p.locks) >= 2 and all(lk["status"] == "pass" for lk in p.locks)
+    w, h = d.size()
+    # Blank width (across rollovers) and height (front -> bottom -> back -> lid -> lid_front) match script to 1e-6.
+    assert math.isclose(w, f["blank_h"], abs_tol=1e-6)
+    assert math.isclose(h, f["blank_w"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["bottom"].w, f["bottom_l"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["bottom"].h, f["bottom_w"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["wall_back"].depth, f["back_wall"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["lid"].depth, f["lid"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["lid_front"].depth, f["lid_front"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["roll_left_bridge"].depth, f["roll_bridge"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["roll_left"].depth, f["roll_inner"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["dust_front_left"].depth, f["dust_flap"], abs_tol=1e-6)
+    # Single-slot rollover lock tabs + two cavity wing locks.
+    assert {lk.tab for lk in p.locks} == {"lock_left", "lock_right"}
+    for lk in p.locks:
+        assert lk.mate == "bottom" and lk.opening == "slot" and math.isclose(lk.length, SL, abs_tol=1e-6)
+    assert len(p.wing_locks) == 2 and all(lk["status"] == "pass" for lk in p.wing_locks)
+    assert p.assembly.status != "interferes"
+    c = {x.id: x for x in checks_for(bp)}
+    assert c["length_width"].status == "pass"
+    assert c["builder_lock_tab"].status == "pass"
+    # Heavy board (CAL >= 3/16 or double wall) with rollover creases along the flute warns on outer-liner cracking.
+    assert c["builder_rollover"].status == ("pass" if board == "32 B KR" else "warn")
+    assert c["calibration"].status == "warn" and "MEATBOX_WL_DF_1SL" in c["calibration"].message
 
 
-@pytest.mark.xfail(reason="waiting for tuck_flap kind from parallel tray branch", strict=True)
-def test_brake_shoe_tuck_top_full_preset_build():
-    bp = part(preset={"id": "brake_shoe_tuck_top", "params": {"L": 10, "W": 6, "D": 3}})
+def test_meatbox_wl_df_1sl_reproduces_sample_table_dxf_blank_and_checks():
+    """Verify MEATBOX_WL_DF_1SL matches the real 32 B KR sample-table DXF blank (17.5625 x 19.4375 in)."""
+    bp = part(
+        preset={
+            "id": "meatbox_wl_df_1sl",
+            "params": {"L": 5.5, "W": 5.75, "D": 2.5, "slot_length": 1.75, "wing_radius": 0.5},
+        },
+        board="32 B KR",
+    )
     d, p = built(bp)
     assert validate(d).ok
+    w, h = d.size()
+    assert math.isclose(w, 17.5625, abs_tol=1e-6)
+    assert math.isclose(h, 19.4375, abs_tol=1e-6)
+    # Standard's own L >= W check fails when L=5.5 < W=5.75, and D < L & W check fails when D >= W.
+    assert {x.id: x for x in checks_for(bp)}["length_width"].status == "fail"
+    bad_d = part(preset={"id": "meatbox_wl_df_1sl", "params": {"L": 10, "W": 6, "D": 6}})
+    assert {x.id: x for x in checks_for(bad_d)}["length_width"].status == "fail"
+
+
+@pytest.mark.parametrize("board", ["32 B KR", "32 C KR", "48 BC KR"])
+@pytest.mark.parametrize("L, W, D", [(10.0, 6.0, 3.0), (14.0, 8.0, 2.5)])
+def test_brake_shoe_tuck_top_matches_standard_formulas_and_tuck(board, L, W, D):
+    b = get_board(board)
+    f = brake_shoe_tuck_formulas(L, W, D, b, sl=1.5, tf=1.25)
+    bp = part(
+        preset={"id": "brake_shoe_tuck_top", "params": {"L": L, "W": W, "D": D, "slot_length": 1.5, "tuck_flap": 1.25}},
+        board=board,
+    )
+    d, p = built(bp)
+    assert validate(d).ok
+    w, h = d.size()
+    assert math.isclose(w, f["blank_w"], abs_tol=1e-6)
+    assert math.isclose(h, f["blank_h"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["bottom"].w, f["bottom_w"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["bottom"].h, f["bottom_h"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["wall_back"].depth, f["wall_back"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["lid"].depth, f["lid"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["tuck"].depth, f["tuck_flap"], abs_tol=1e-6)
+    assert math.isclose(p.st.nodes["btm_flap_left"].depth, f["btm_flap"], abs_tol=1e-6)
+    # Tuck flap catches against wall_front with 3/8 in tip radii and no assembly interference.
+    assert any(lk.tab == "tuck" and lk.mate == "wall_front" for lk in p.locks)
+    assert p.assembly.status == "final"
+    radii = sorted(round(a.radius, 4) for a in arcs(d))
+    assert radii == [0.375, 0.375]
+    c = {x.id: x for x in checks_for(bp)}
+    assert c["length_width"].status == "pass"
+    assert c["builder_tuck_flap"].status == "pass"
+    assert c["calibration"].status == "warn" and "Brake_Shoe_Tuck_Top" in c["calibration"].message
 
 
 # ------------------------------------------------------------------ export round-trip
@@ -536,6 +642,8 @@ def test_brake_shoe_tuck_top_full_preset_build():
         ("quadlock", {"L": 12, "W": 8, "D": 6}),
         ("tuck_123", {"L": 12, "W": 8, "D": 8}),
         ("brake_shoe_wing_locks", {"L": 10, "W": 6, "D": 3}),
+        ("meatbox_wl_df_1sl", {"L": 10, "W": 6, "D": 3}),
+        ("brake_shoe_tuck_top", {"L": 10, "W": 6, "D": 3}),
     ],
 )
 def test_presets_export_cf2_and_dxf_and_reopen(tmp_path, pid, pparams):
@@ -561,6 +669,7 @@ def test_agent_prompt_and_build_part_mailer_dispatch(tmp_path):
     for phrase in (
         "meat box",
         "brake shoe mailer",
+        "brake shoe tuck top",
         "file box",
         "tuck carton",
         "4-corner tray",
@@ -593,42 +702,99 @@ def test_agent_prompt_and_build_part_mailer_dispatch(tmp_path):
     )
     assert "locks: wing_right in side_right/roll_inner_right cavity (pass)" in out2["read_back"]
 
-    with pytest.raises(ValueError, match="refused, nothing changed: preset 'meatbox_wl_df_1sl'.*waiting for"):
-        ag._dispatch(
-            t,
-            "build_part",
-            {"preset": "meatbox_wl_df_1sl", "preset_params": {"L": 12, "W": 8, "D": 2}},
-            "c3",
-        )
+    out3 = ag._dispatch(
+        t,
+        "build_part",
+        {"preset": "meatbox_wl_df_1sl", "preset_params": {"L": 10, "W": 6, "D": 3}, "label": "meatbox"},
+        "c3",
+    )
+    assert (
+        "lock_left into" in out3["read_back"]
+        and "wing_right in wall_right/roll_right cavity (pass)" in out3["read_back"]
+    )
+    assert out3["_image"][:4] == b"\x89PNG"
+
+    out4 = ag._dispatch(
+        t,
+        "build_part",
+        {"preset": "brake_shoe_tuck_top", "preset_params": {"L": 10, "W": 6, "D": 3}, "label": "tuck_mailer"},
+        "c4",
+    )
+    assert "tuck tucks in against wall_front" in out4["read_back"] and out4["_image"][:4] == b"\x89PNG"
 
 
 # ------------------------------------------------------------------ 3D fold preview integration
 
 
 @pytest.mark.parametrize(
-    "pid, pparams",
+    "pid, pparams, expect_upright, expect_inside, expect_open",
     [
-        ("4cnr_gl", {"L": 20, "W": 10, "D": 2.5}),
-        ("file_box_1", {"L": 15, "W": 12, "D": 10}),
-        ("quadlock", {"L": 12, "W": 8, "D": 6}),
-        ("tuck_123", {"L": 12, "W": 8, "D": 8}),
-        ("brake_shoe_wing_locks", {"L": 10, "W": 6, "D": 3}),
+        ("4cnr_gl", {"L": 20, "W": 10, "D": 2.5}, False, {"length": 20.0, "width": 10.125, "depth": 2.5}, ["up"]),
+        ("file_box_1", {"L": 15, "W": 12, "D": 10}, True, {"length": 15.0, "width": 12.0, "depth": 10.0625}, []),
+        (
+            "quadlock",
+            {"L": 12, "W": 8, "D": 6, "division": "length"},
+            True,
+            {"length": 12.0, "width": 8.0, "depth": 6.1875},
+            [],
+        ),
+        (
+            "quadlock",
+            {"L": 12, "W": 8, "D": 6, "division": "width"},
+            True,
+            {"length": 12.0, "width": 8.0, "depth": 6.1875},
+            [],
+        ),
+        ("tuck_123", {"L": 12, "W": 8, "D": 8}, True, {"length": 12.0, "width": 7.9375, "depth": 8.0}, []),
+        (
+            "brake_shoe_wing_locks",
+            {"L": 10, "W": 6, "D": 3},
+            False,
+            {"length": 9.9375, "width": 6.0, "depth": 2.875},
+            [],
+        ),
+        (
+            "meatbox_wl_df_1sl",
+            {"L": 10, "W": 6, "D": 3},
+            False,
+            {"length": 10.1875, "width": 6.0, "depth": 2.9375},
+            [],
+        ),
+        (
+            "brake_shoe_tuck_top",
+            {"L": 10, "W": 6, "D": 3},
+            False,
+            {"length": 9.9375, "width": 5.9375, "depth": 2.875},
+            [],
+        ),
     ],
 )
-def test_presets_fold_cleanly_in_3d_fold_preview(pid, pparams):
+def test_presets_fold_cleanly_in_3d_fold_preview(pid, pparams, expect_upright, expect_inside, expect_open):
     from dieline_engine import render
 
     bp = part(preset={"id": pid, "params": pparams})
     d, _ = built(bp)
+    assert getattr(d.faces, "upright_root", False) is expect_upright
     scene = designs.fold_scene(bp, d)
     assert scene["kind"] == "folding" and len(scene["steps"]) > 0
     inside = scene["measured"]["inside_in"]
-    assert all(isinstance(v, float) and v > 0 for v in inside.values()), (pid, inside)
+    for axis, exp in expect_inside.items():
+        assert math.isclose(inside[axis], exp, abs_tol=1e-4), (pid, axis, inside, expect_inside)
+    assert scene["measured"]["open"] == expect_open, (pid, scene["measured"]["open"])
     if pid == "4cnr_gl":
         lifts = {h["child"]: h.get("shown_lift", 0.0) for h in scene["hinges"] if h["child"].startswith("glue_")}
         assert len(lifts) == 4 and all(math.isclose(v, 0.125, abs_tol=1e-4) for v in lifts.values())
     png, _ = render.render_folded_png(scene, 1.0, pid)
     assert png[:4] == b"\x89PNG"
+
+
+def test_custom_glued_sleeve_is_upright_in_3d_fold_preview():
+    bp = part(_glued_tube("inside"))
+    d, _ = built(bp)
+    assert getattr(d.faces, "upright_root", False) is True
+    scene = designs.fold_scene(bp, d)
+    assert scene["measured"]["inside_in"] == {"length": 10.0, "width": 6.0, "depth": 8.0}
+    assert scene["measured"]["open"] == ["up"]
 
 
 def test_wing_lock_slit_cuts_through_in_3d_fold_preview():
