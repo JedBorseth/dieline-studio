@@ -9,7 +9,7 @@ How the app is put together. For the reasons behind it see [CONTEXT.md](CONTEXT.
 │                                                                             │
 │  WebView2: React UI (app/src)                                               │
 │  ┌──────────┬───────────────────────────┬─────────────────────────────────┐ │
-│  │ Sidebar  │ Chat: messages, tool      │ Preview: CF2 → SVG, layers,     │ │
+│  │ Sidebar  │ Chat: messages, tool      │ Preview: CF2 → SVG, 3D fold,    │ │
 │  │ designs  │ cards, composer           │ checks, form, open/export CF2   │ │
 │  └──────────┴─────────────┬─────────────┴──────────────┬──────────────────┘ │
 │                           │ invoke("engine_request")   │ listen("engine-event")
@@ -46,6 +46,7 @@ Line-delimited JSON-RPC 2.0. TypeScript types are in `app/src/lib/protocol.ts`, 
 | `layout.choose` | The designer clicked a product-mode layout card: commit that candidate (refused once it has expired) |
 | `artwork.approve_import` | The designer approved an artwork import on its chat card (`without_unsupported` when the file had content the importer can't read) |
 | `artwork.acknowledge` | The designer acknowledged suspicious-artwork flags in the checks panel, on the design id and revision shown; only keys the checks offer |
+| `fold.scene` | The 3D preview's fold scene for one part (`fold3d.py`): of the session's design at the id and revision shown (`part_id`, or the only part), or of `params` |
 
 Notifications use method `event` with a `type`: `engine.ready`, `chat.text`, `chat.thinking`, `chat.tool_start`, `chat.tool_result`, `chat.error`, `chat.turn_end` and `design`. The shell adds `engine.exit`.
 
@@ -93,7 +94,9 @@ Artwork (phase 4 of [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md)): decorative cut-outs a
 
 - `rules.py`: a rule spec per operation (cut, crease with its side, perforation with cut, tie, phase and crossing policy, cut-score, pointage) and each target's capability table. Only cut and crease at 2 pt are verified in CF2, and cut and crease in the sample-table DXF; anything else blocks that target, with the reason, while the design stays drawn. The DXF can also write perforations as dashed cuts (a tie centred on each crease), a representation of its own that's unverified and goes through the topology rules.
 
-Faces: every standard carries a face map (`faces.py`), built from the same blank as the drawing: named faces with outside-view frames, assembled and material centres, reference lines, keep-out zones, and the hinge graph (directed axes, IL/OG bend offsets). HSC_GL has a `use` option (tray or lid) that changes which way is up, never the drawing.
+Faces: every standard carries a face map (`faces.py`), built from the same blank as the drawing: named faces with outside-view frames, assembled and material centres, reference lines, keep-out zones, and the hinge graph (directed axes, IL/OG bend offsets, fold sign and target angle; an optional folding `sequence`). HSC_GL has a `use` option (tray or lid) that changes which way is up, never the drawing.
+
+3D fold preview (`fold3d.py`): the face map as a scene for the preview's 3D view and the agent's folded picture. Each face's outline (holes from features and artwork), the hinge tree with each hinge's pivot (IL into the board from the surface the fold compresses), axis, sign and target angle, the folding order, the board's caliper, and the folded inside size measured between opposite inside surfaces. For a standard, that's set against the reading its own formulas predict under rigid folds, so each difference from the request is explained as the standard's allowance or flagged. A partition piece adds its assembled set from the set's plan. The app folds it with `app/src/lib/fold.ts` (the same transforms, tested) and draws it with three.js in `Fold3DView.tsx`, a lazy chunk; `render.render_folded_png` draws two isometric views for the agent. Visualisation only: no collision or fit checks.
 
 Checks:
 
@@ -133,7 +136,7 @@ The model's tools:
 | `create_stack(tiers, pads?, pad_board?, contained_in?)` | Partition sets in tiers with layer pads, checked against the box's depth |
 | `set_artwork(part?, items?, remove?, dry_run?)` | Decorative artwork by batch upsert, like set_features: library shapes, stencil or stroke text, the agent's sketch, or an import. Moving or resizing by id doesn't resend a sketch. An import is read from the reference folders as `read_file` is and waits for the designer's approval on its chat card; the agent can't approve it or acknowledge a flag. |
 | `export_files(filename?, formats?, replace?, dxf_expand_perfs?)` | Write every part's CF2 and/or DXF plus the manifest; sample-table files that need a pickup wait for the designer |
-| `view_design(region?, path?)` | Picture of the current design (or a reference CF2/DXF): inch ruler, score-to-score distances labelled, faces named from the face map (GL, P4 … P1), feature offsets marked edge or centre, optional zoom window (`render.py`) |
+| `view_design(region?, path?, view?, fold?)` | Picture of the current design (or a reference CF2/DXF): inch ruler, score-to-score distances labelled, faces named from the face map (GL, P4 … P1), feature offsets marked edge or centre, optional zoom window (`render.py`). `view: "folded"` shows the part folded by the fold model instead (two isometric views, `fold` 0–100, a partition's assembled set) with its measured inside size (`fold3d.py`) |
 | `list_faces()` | The named faces of the current design (`faces.py`): P1–P4 with end/side roles, flaps, glue lug, lug extensions; each with a frame seen from outside the folded box, reference lines, keep-outs (glue landing, overlap bands), hinge, and the selectors that apply |
 | `get_geometry(line_type?, region?, path?)` | Exact segments and score positions, read-only (`render.py`) |
 | `search_files(query, extensions?)` | Read-only search of the reference folders (default: the work OneDrive folder synced on the PC). It matches words in paths, and inside ArtiosCAD descriptions for files already on the PC (`files.py`). |

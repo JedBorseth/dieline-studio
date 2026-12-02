@@ -116,6 +116,17 @@ never write them. If something looks wrong, say so plainly; don't paper over \
 it. Before saying a design is done, state what you checked: the inside \
 L x W x D and options against the request, the checks, and the measured \
 value of any size the user specified.
+To see the box shape itself, call view_design with view "folded": the part \
+folded up by the engine's fold model (fold: 0-100 to see it part-way), with \
+the folded inside size it measured. Use it after building anything new or \
+unusual (a modified standard, a builder part, cut-outs) to confirm the shape \
+matches the request: which panels are where, flaps closing, holes on the \
+faces meant. When you report it, say it's the fold model's reading (rigid \
+folds, provisional), give its measured inside size next to the requested \
+one, and never treat it as a fit or collision check. Its measured.readings \
+explain each difference from the request: one marked explained is the \
+standard's own allowance under rigid folds (say so in those words, not as \
+an error); one not explained is worth raising with the user.
 
 ## Designs and parts
 A design can hold several parts (a base and its lid, a box and an insert). \
@@ -537,11 +548,26 @@ INSPECT_TOOLS: list[dict[str, Any]] = [
             "Look at the current design as an image: cuts black, creases blue dashed, a ruler in design units, "
             "and the distances between scores labelled. Pass a region to zoom in on a detail (a slot, the "
             "glue lug, a flap corner). create_box already returns a full view; use this to look closer or "
-            "to see a CF2/DXF reference file."
+            "to see a CF2/DXF reference file. view: 'folded' instead shows the part folded up by the engine's "
+            "fold model (two isometric views, outside kraft, inside light, holes cut through, faces labelled; "
+            "a partition piece shows its whole assembled set) with the folded inside size it measured: use it "
+            "to confirm the shape you built is the box that was asked for. fold: how far folded, 0-100 "
+            "(default 100), in the part's folding order: its own sequence when it has one (a builder part), "
+            "otherwise the body first, then each end's inner and outer flaps."
         ),
         "input_schema": {
             "type": "object",
-            "properties": {"region": REGION, "path": PATH, "part": PART_ARG},
+            "properties": {
+                "region": REGION,
+                "path": PATH,
+                "part": PART_ARG,
+                "view": {
+                    "type": "string",
+                    "enum": ["flat", "folded"],
+                    "description": "flat (default): the dieline; folded: the part folded in 3D",
+                },
+                "fold": {"type": "number", "minimum": 0, "maximum": 100, "description": "folded view: percent folded"},
+            },
             "additionalProperties": False,
         },
     },
@@ -1367,6 +1393,48 @@ class Agent:
         out["view"], out["_image"] = info, png
         return out
 
+    def _folded_view(self, s: Turn, args: dict[str, Any]) -> dict[str, Any]:
+        """view_design with view 'folded': the part folded by the fold model (fold3d.py), as a picture,
+        with the inside size it measured and the design's facts, like the flat view."""
+        if args.get("view") != "folded":
+            raise ValueError("view must be 'flat' or 'folded'")
+        if args.get("path") is not None or args.get("region") is not None:
+            raise ValueError("the folded view is of the current design, whole: leave out path and region")
+        fold = args.get("fold", 100)
+        if isinstance(fold, bool) or not isinstance(fold, (int, float)) or not 0 <= fold <= 100:
+            raise ValueError("fold must be a number from 0 to 100")
+        cur = self._read(s)
+        part = cur.part(_part_arg(args))
+        scene = designs.fold_scene(part.params, self.store.dieline(cur, part.id))
+        title = f"{part.label} ({part.id}) x{part.quantity}"
+        png, info = render.render_folded_png(scene, fold / 100, title)
+        built = self.store.payload(cur)
+        part_payload = next(p for p in built["parts"] if p["part_id"] == part.id)
+        folded = {
+            "kind": scene["kind"],
+            "measured": scene["measured"],
+            # Each difference from the request, said plainly (explained: the standard's own allowance).
+            "readings": [r["text"] for r in scene["measured"].get("readings", [])],
+            "fold_steps": len(scene["steps"]),
+            "notes": scene["notes"]
+            + ["fold model: rigid folds about IL from each score; a picture to confirm the shape, not a fit check"],
+        }
+        out = {
+            "view": info,
+            "_image": png,
+            "folded": folded,
+            "design": {
+                "design_id": cur.id,
+                "revision": cur.revision,
+                "design_overall": built["overall"],
+                "parts": [{"part": p.id, "label": p.label, "quantity": p.quantity} for p in cur.parts],
+                "part": part.id,
+                **designs.agent_view(part_payload),
+            },
+        }
+        self._bind_read(s, cur)
+        return out
+
     def _read(self, s: Turn):
         """The design to read. The turn rebinds to it only once the read has succeeded
         (`_bind_read`), so a failed read never unlocks changes to a design it didn't show."""
@@ -1512,6 +1580,8 @@ class Agent:
                 "revision": cur.revision,
                 **designs.face_map(part.params),
             }
+        if name == "view_design" and args.get("view", "flat") != "flat":
+            return self._folded_view(s, args)
         if name in ("view_design", "get_geometry"):
             region = render.Region.parse(args.get("region"))
             if args.get("path") is not None:

@@ -16,7 +16,7 @@ import {
   SquareDashedIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { type Cf2Doc, type LineKind, parseCf2 } from "../lib/cf2";
 import { EngineError, request, subscribe } from "../lib/engine";
@@ -67,6 +67,9 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/select";
 import { Spinner } from "./ui/spinner";
+
+// The 3D fold preview and three.js load only when the designer first opens the 3D view.
+const Fold3DView = lazy(() => import("./Fold3DView"));
 
 interface Props {
   width: number;
@@ -139,6 +142,12 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
   const [status, setStatus] = useState<Status | null>(null);
   const [notesDismissed, setNotesDismissed] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  // 2D dieline or 3D fold preview; remembered on this machine.
+  const [view, setViewState] = useState<"2d" | "3d">(() => (loadString("preview.view", "2d") === "3d" ? "3d" : "2d"));
+  const setView = (v: "2d" | "3d") => {
+    setViewState(v);
+    saveString("preview.view", v);
+  };
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const exportingRef = useRef(false);
@@ -264,6 +273,9 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
       : (fileShown?.name ?? source.name)
     : "Preview";
   const present = new Set(doc?.primitives.map((p) => p.type));
+  // 3D needs the engine's face map, so only a design (not a raw CF2 or an as-exported job) folds.
+  const can3d = source?.kind === "design" && !!shown;
+  const show3d = can3d && view === "3d";
 
   /** Show a design made outside the chat, and make it the chat's current design too. */
   /** Show a design made outside the chat. The chat's current design is switched
@@ -740,7 +752,17 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
       )}
 
       <div className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
-        {doc ? (
+        {show3d && design && shown ? (
+          <Suspense
+            fallback={
+              <div className="absolute inset-0 flex items-center justify-center gap-2 text-muted-foreground text-sm">
+                <Spinner /> Loading 3D…
+              </div>
+            }
+          >
+            <Fold3DView sessionId={sessionId} design={design} part={shown} />
+          </Suspense>
+        ) : doc ? (
           <DielineCanvas
             doc={doc}
             visible={visible}
@@ -775,7 +797,31 @@ export function PreviewPane({ width, source, info, sessionId, sessionDesign, onP
             )}
           </div>
         )}
-        {doc && (
+        {can3d && (
+          <div
+            role="tablist"
+            aria-label="View"
+            className="absolute top-3 right-3 flex gap-0.5 rounded-lg border bg-popover/90 p-0.5 text-xs shadow-sm backdrop-blur-sm"
+          >
+            {(["2d", "3d"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={(v === "3d") === show3d}
+                title={v === "3d" ? "Fold it up in 3D" : "The flat dieline"}
+                onClick={() => setView(v)}
+                className={cn(
+                  "rounded-md px-2 py-0.5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  (v === "3d") === show3d ? "bg-accent" : "text-muted-foreground hover:bg-accent/50",
+                )}
+              >
+                {v.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        )}
+        {doc && !show3d && (
           <div className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-popover/90 py-1 pr-1 pl-2.5 text-xs shadow-sm backdrop-blur-sm">
             {KINDS.filter((k) => present.has(k)).map((k) => (
               <Label key={k} className="h-6 cursor-pointer gap-1.5 font-normal text-xs sm:text-xs">

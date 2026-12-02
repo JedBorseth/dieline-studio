@@ -299,6 +299,14 @@ def face_map(params: Any, full: bool = False) -> dict:
     return d.faces.to_dict() if full else d.faces.agent_view()  # type: ignore[attr-defined]
 
 
+def fold_scene(params: Any, d: Dieline | None = None) -> dict:
+    """The 3D fold preview's scene for one part (fold3d.py): faces, hinges, the folding order,
+    board caliper and the measured folded inside size. Built from the face map, never from an agent."""
+    from . import fold3d  # noqa: PLC0415
+
+    return fold3d.fold_scene(params, d if d is not None else build(params))
+
+
 def agent_view(design: dict) -> dict:
     """What the model sees about a design: facts and checks, never geometry."""
     from .artwork import for_agent  # noqa: PLC0415

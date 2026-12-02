@@ -70,6 +70,7 @@ class Server:
             "layout.choose": self._layout_choose,
             "artwork.approve_import": self._approve_import,
             "artwork.acknowledge": self._acknowledge,
+            "fold.scene": self._fold_scene,
             "chat.cancel": lambda p: self.agent.cancel(_str(p, "session_id")) or {"ok": True},
             "chat.reset": lambda p: self.agent.reset(_str(p, "session_id")) or {"ok": True},
         }
@@ -323,6 +324,20 @@ class Server:
         if not _is_int(rev):
             raise RpcError(INVALID_PARAMS, "revision must be the revision shown")
         return self.agent.acknowledge(_str(p, "session_id"), (_str(p, "design_id"), rev), _str(p, "part_id"), keys)
+
+    def _fold_scene(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The 3D preview's fold scene for one part: of the session's design at the id and
+        revision shown (part_id, or the only part), or of a part's parameters."""
+        if "design_id" in p:
+            if not _is_int(p.get("revision")):
+                raise RpcError(INVALID_PARAMS, "revision must be the revision shown (a whole number)")
+            snap = self.store.snapshot(_str(p, "session_id"), _str(p, "design_id"), p.get("revision"))
+            ref = p.get("part_id")
+            if ref is not None and not isinstance(ref, str):
+                raise RpcError(INVALID_PARAMS, "part_id must be a string")
+            part = snap.part(ref)
+            return designs.fold_scene(part.params, self.store.dieline(snap, part.id))
+        return designs.fold_scene(designs.parse_params(p.get("params") or {}))
 
     def _chat_send(self, p: dict[str, Any]) -> dict[str, Any]:
         self.agent.start_turn(_str(p, "session_id"), _str(p, "text"))
