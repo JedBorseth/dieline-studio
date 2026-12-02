@@ -163,6 +163,13 @@ def _place_child(n: Node, parent: Placed, insets: list[float], mitres: list[bool
             f"{length:.4g} in score to score (the span runs {s0:.4g} to {s1:.4g} in from its "
             f"{EDGE_ENDS[ends][0]} end)"
         )
+    if parent.node.profile.kind == "rounded" and n.edge in ("free", "left", "right") and (
+        (n.edge == "free" and (s0 < 1e-6 or s1 > length - 1e-6)) or (n.edge != "free" and s1 > length - 1e-6)
+    ):
+        raise BuilderRefused(
+            f"{n.name} would run into {parent.node.name}'s rounded corner, where its hinge would meet the curve "
+            "tangentially (a sliver the die can't make); give it a span that stops short of the corners"
+        )
     u = g.unit(g.sub(b, a))
     S0, S1 = g.add(a, g.mul(u, max(s0, 0.0))), g.add(a, g.mul(u, min(s1, length)))
     # Outward: away from the parent's middle.
@@ -198,9 +205,28 @@ def place(st: Structure, insets: dict[str, list[float]] | None = None, mitres: d
 # ------------------------------------------------------------------ corners
 
 
+def _shared_edges(placed: dict[str, Placed]) -> None:
+    """Attachments on one edge may share it only where their spans don't overlap."""
+    kids = [p for p in placed.values() if p.hinge is not None]
+    for i, A in enumerate(kids):
+        for B in kids[i + 1 :]:
+            if (A.node.parent, A.node.edge) != (B.node.parent, B.node.edge):
+                continue
+            a0, a1 = A.hinge  # type: ignore[misc]
+            u = g.unit(g.sub(a1, a0))
+            ia = sorted((0.0, g.dot(g.sub(a1, a0), u)))
+            ib = sorted(g.dot(g.sub(q, a0), u) for q in B.hinge)  # type: ignore[union-attr]
+            if min(ia[1], ib[1]) - max(ia[0], ib[0]) > 1e-6:
+                raise BuilderRefused(
+                    f"{A.node.name} and {B.node.name} overlap on {A.node.parent}'s {A.node.edge} edge; attachments "
+                    "can share an edge only where their spans don't overlap"
+                )
+
+
 def neighbours(st: Structure, placed: dict[str, Placed]) -> list[Neighbours]:
     """Pairs of attachments whose hinges meet end to end: along one line (both on the same side),
     or at their common parent's corner."""
+    _shared_edges(placed)
     out: list[Neighbours] = []
     kids = [p for p in placed.values() if p.hinge is not None]
     for i, A in enumerate(kids):
