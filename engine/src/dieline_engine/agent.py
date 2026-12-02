@@ -104,7 +104,7 @@ isn't given; don't silently swap boards.
   - hsc-gl: half slotted container (one flap row and one open edge; use option says tray, flaps at the bottom, or lid).
   - tube-glued: glued four-panel sleeve/tube (no flaps).
   - tel-body-side-sl and tel-lid-side-sl: side-slotted telescoping tray (base) and matching lid (open-top tray / open-bottom cover with 4 walls and 4 corner flaps). For a telescope pair ("telescope / lid and base"), prefer create_telescope so the lid is sized from the body's outside envelope plus clearance with a fit link and fit check.
-  Pads, inserts, wraps, folders and simple trays that no style covers come from the panel builder (build_part, below). If the user asks for a construction neither covers (mailers, trays with locks or rollovers, tucks), say so plainly and suggest building it in ArtiosCAD; don't approximate it with another style.
+  Pads, inserts, wraps, folders and die-cut trays (rollovers, dust flaps, lock tabs, tucks, the shop's DC tray standards) that no style covers come from the panel builder (build_part, below). If the user asks for a construction neither covers (glued mailers, wing locks), say so plainly and suggest building it in ArtiosCAD; don't approximate it with another style.
 - Design numbers look like RL26-0771 (R&L) or FD26-0123 (Fusion Dies). Use the \
 design number as the export file name when the user gives one.
 

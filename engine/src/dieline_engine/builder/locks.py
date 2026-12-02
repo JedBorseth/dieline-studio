@@ -297,6 +297,13 @@ def draw(part: Any, locks: list[Lock]) -> None:
         for b in holes[i + 1 :]:
             if a.mate == b.mate and g.convex_overlap(a.poly, b.poly, tol=1e-6):
                 raise BuilderRefused(f"the slots for {a.tab} and {b.tab} overlap on {a.mate}")
+    slits = [lk for lk in locks if lk.opening == "slit"]
+    for i, a in enumerate(slits):
+        for b in slits[i + 1 :]:
+            if a.mate == b.mate and _polylines_meet(a.poly, b.poly):
+                raise BuilderRefused(
+                    f"the slits for {a.tab} and {b.tab} meet on {a.mate}; make {a.mate} wider or the locks smaller"
+                )
     for lk in locks:
         if lk.opening == "slot":
             _slot(part, d, lk)
@@ -307,6 +314,21 @@ def draw(part: Any, locks: list[Lock]) -> None:
             for p, q in zip(lk.flat, lk.flat[1:]):
                 d.add_line(p, q, LineType.CUT, op)
     connected(part)
+
+
+def _polylines_meet(p: list[g.Pt], q: list[g.Pt], tol: float = 1e-6) -> bool:
+    for a, b in zip(p, p[1:]):
+        for c, e in zip(q, q[1:]):
+            d1, d2 = g.cross(g.sub(b, a), g.sub(c, a)), g.cross(g.sub(b, a), g.sub(e, a))
+            d3, d4 = g.cross(g.sub(e, c), g.sub(a, c)), g.cross(g.sub(e, c), g.sub(b, c))
+            if (d1 * d2 <= tol) and (d3 * d4 <= tol):
+                ab, ce = (
+                    (min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])),
+                    (min(c[0], e[0]), max(c[0], e[0]), min(c[1], e[1]), max(c[1], e[1])),
+                )
+                if ab[0] <= ce[1] + tol and ce[0] <= ab[1] + tol and ab[2] <= ce[3] + tol and ce[2] <= ab[3] + tol:
+                    return True
+    return False
 
 
 def _slot(part: Any, d: Any, lk: Lock) -> None:

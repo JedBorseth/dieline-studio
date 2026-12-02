@@ -1279,6 +1279,16 @@ function BuilderSummaryRows({ design }: { design: Design }) {
   }
   if (s.folds.length) rows.push(["Folds", s.folds.map((f) => `${f.panel} ${f.angle}°`).join(" · ")]);
   rows.push(["Assembly", s.assembly.message]);
+  for (const lk of s.locks ?? []) {
+    const how = { fits: "seats", flex: "needs flex", final: "final pose only" }[lk.status as string] ?? lk.status;
+    const what =
+      lk.opening === "slot"
+        ? `slot ${fmtIn(lk.width_in ?? 0)} × ${fmtIn(lk.length_in ?? 0)} in ${lk.mate}, ${fmtIn(lk.from_edge_in ?? 0)} from its ${lk.near} edge`
+        : lk.opening === "slit"
+          ? `slit ${fmtIn(lk.length_in ?? 0)} in ${lk.mate}`
+          : `tucks against ${lk.mate || "nothing"}`;
+    rows.push([lk.tab, `${what} · ${how}`]);
+  }
   rows.push(["Blank", `${fmtIn(s.blank_in.width)} × ${fmtIn(s.blank_in.height)}`]);
   if (s.rule_length_in)
     rows.push(["Rule", `cut ${s.rule_length_in.cut.toFixed(1)} in · crease ${s.rule_length_in.crease.toFixed(1)} in`]);

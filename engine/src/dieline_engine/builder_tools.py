@@ -24,7 +24,8 @@ TOOLS: list[dict[str, Any]] = [
         "name": "build_part",
         "description": (
             "The panel builder, for one-off parts no style covers: pads, layer pads and slip sheets, wraps and "
-            "folders, trays without locks. Send a structure (a root panel and the panels attached to its edges, "
+            "folders, die-cut trays with rollovers, dust flaps, lock tabs and tucks (and the shop's tray "
+            "standards as presets). Send a structure (a root panel and the panels attached to its edges, "
             "with depths, folds and corners), or a preset and its inputs (list_options lists the presets, kinds, "
             "corners and limits). The engine turns the requested sizes into score-to-score sizes with the board's "
             "allowances, draws the blank, folds it in 3D to measure what it really is, and checks it. Never put "
@@ -41,13 +42,20 @@ TOOLS: list[dict[str, Any]] = [
                         "params: {name: length}, root: {name, w (box left-right), h (box front-back), dims: "
                         "inside|outside|score (required: what the numbers measure)}, attach: [{to, edge (root: "
                         "front|back|left|right; a panel: free|left|right as seen from outside with its free edge "
-                        "up), name, kind (panel), span (full | {centred: length} | {from: end, offset, length}), "
-                        "depth, fold (crease|reverse_crease), angle (0-90, default 90), dims (to override the "
-                        "root's), profile (square | {tapered: deg or [left, right]} | {rounded: radius})}], chains: "
+                        "up), name, kind (panel | rollover | dust_flap | lock_tab | tuck_flap), span (full | {centred: "
+                        "length} | {from: end, offset, length}), depth, fold (crease|reverse_crease), angle (0-90, "
+                        "default 90), dims (to override the root's), profile (square | {tapered: deg or [left, "
+                        "right]} | {rounded: radius}); rollover (on a wall's free edge): depth (optional; rests on "
+                        "the base), traps [dust flaps], bridge; dust_flap (a wall's left|right edge): length, taper "
+                        "(10), inset (IL), setback; lock_tab (a free edge): tabs ({pair: {inset, length}} | "
+                        "{centred: length} | [{from, offset, length}]), mates {face, near}, depth (CAL+IL), "
+                        "shoulder (45); tuck_flap (a free edge): depth, catch (friction|lock|slit), shoulder, radius, "
+                        "mates (slit)}], chains: "
                         "[{to, edge, panels: [{name, depth}, ...]}] (a wrap: each panel on the previous one's free "
                         "edge), corners: [{between: [a, b], type: slot|relief|mitre|none, width, shape: radius|V, "
                         "size}], sequence: [folding order]}. Lengths may be expressions of L, W, D, params and "
-                        "CAL, IL, OG."
+                        "CAL, IL, OG. A part with lock tabs needs sequence; naming a rollover in it folds its bridge "
+                        "then its inner wall."
                     ),
                 },
                 "preset": {"type": "string", "enum": list(PRESETS), "description": "A preset instead of a structure"},
@@ -86,13 +94,14 @@ PROMPT = """
 ## Panel builder (build_part)
 For parts no style covers, build them from panels with build_part: pads, layer \
 pads and slip sheets (no folds; holes and notches as features), wraps and folders \
-(a chain of panels round the product, with end flaps), simple trays. Locks, \
-rollovers, dust flaps, glue flaps, wing locks and tucks are not supported yet: \
-say so rather than approximating them. Prefer a preset when one fits \
-(list_options shows builder.presets: pad, layer_pad, five_panel_wrap, and 5pw, \
-the shop's 5PW standard). For a five-panel wrap use 5pw, the shop's standard, \
-unless the user asks for the generic rules (five_panel_wrap) or a construction \
-5pw doesn't cover. Otherwise send a structure: a root panel (the base, \
+(a chain of panels round the product, with end flaps), die-cut trays. Glue \
+flaps and wing locks are not supported yet: say so rather than approximating \
+them. Prefer a preset when one fits (list_options shows builder.presets: pad, \
+layer_pad, five_panel_wrap, 5pw, and the shop's tray standards: \
+dc_tray_2_rollovers, dc_tray_4_rollovers, can_style_tray, cow). For a \
+five-panel wrap use 5pw, the shop's standard, unless the user asks for the \
+generic rules (five_panel_wrap) or a construction 5pw doesn't cover. Otherwise \
+send a structure: a root panel (the base, \
 measured with the box's sides: w left-right, h front-back) and panels attached \
 to named edges with a depth, fold and angle. Say whether the numbers are \
 inside, outside or score sizes (root.dims, overridable per panel); the engine \
@@ -109,7 +118,41 @@ the allowances are provisional (the tool result's read_back has these). A \
 builder part takes features and artwork like a standard (set_features, \
 set_artwork, list_faces); their distances may use the structure's L, W, D and \
 params. To change it, call build_part again with action \
-replace_part; update_part can only relabel it or change its quantity."""
+replace_part; update_part can only relabel it or change its quantity.
+
+### Trays
+- A shop tray standard first: dc_tray_2_rollovers (rollovers on two opposite \
+walls, tuck flaps on the others, lock tabs into slots; rollovers: end or side), \
+dc_tray_4_rollovers (rolled on all four walls), can_style_tray (corner locks, no \
+glue), cow (a cover: side panels with major flaps over the top, end panels with \
+tucks). Their inputs are inside L x W x D (L >= W) plus the standard's slot, \
+tuck and lock variables; ask when the user hasn't said end or side rollovers. A \
+preset draws the standard's own formulas, flagged not calibrated.
+- A custom structure only when no standard fits (a rollover on one wall, odd \
+spans, a tuck lid). Walls on the base; a rollover on a wall's free edge (it \
+makes <name>_bridge and the inner wall <name>, which rests on the base); \
+dust_flap on a wall's left or right edge (one wall owns each corner; its \
+mating wall laps the corner); list every dust flap folding inside a rollover in \
+its traps; lock_tab on the inner wall's free edge with mates {face: base, near: \
+<the wall's edge>}; tuck_flap on a lid's free edge. Give a sequence: walls with \
+dust flaps first, then their flaps, then the rolled walls, rollovers and locks. \
+The engine makes every slot and slit; never give slot positions.
+- Read a tray back in this order: the panels and folds in sequence, the inside \
+dimensions the fold model measured (and, for a preset, how its formulas measure \
+against the inside L x W x D), each lock (its slot or slit, where, and whether \
+it seats, needs board flex or was checked in its final pose only), the \
+assembly result, and that the allowances are provisional. A rollover lock that \
+"needs board flex" is normal: say it, don't hide it.
+- Examples. A shop tray: build_part {preset: "dc_tray_2_rollovers", \
+preset_params: {L: 12, W: 8, D: 3, rollovers: "end"}, board: "32 B KR"}. A custom \
+tray rolled at the back: root {name: base, w: L, h: W, dims: inside}; attach \
+wall_left, wall_right, wall_back (depth D); {to: wall_back, edge: free, name: \
+roll_back, kind: rollover, traps: [dust_left_back, dust_right_back]}; {to: \
+wall_left, edge: left, name: dust_left_back, kind: dust_flap, length: "W/2 - \
+1/4"} and the right one on wall_right's right edge; {to: roll_back, edge: free, \
+name: locks_back, kind: lock_tab, tabs: {pair: {inset: 1, length: 2}}, mates: \
+{face: base, near: back}}; sequence [wall_left, dust_left_back, wall_right, \
+dust_right_back, wall_back, roll_back, locks_back]."""
 
 
 def _str(args: dict[str, Any], key: str) -> str | None:
