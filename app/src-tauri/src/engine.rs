@@ -102,7 +102,9 @@ impl Engine {
     /// Call with `running` held.
     fn check_active(&self) -> Result<(), EngineError> {
         match self.state.load(Ordering::SeqCst) {
-            UPDATING => Err(EngineError::new("the engine is stopped while an app update installs")),
+            UPDATING => Err(EngineError::new(
+                "the engine is stopped while an app update installs",
+            )),
             SHUTTING_DOWN => Err(EngineError::new("Dieline Studio is closing")),
             _ => Ok(()),
         }
@@ -269,7 +271,9 @@ impl Engine {
         struct Resume(Arc<AtomicU8>);
         impl Drop for Resume {
             fn drop(&mut self) {
-                let _ = self.0.compare_exchange(UPDATING, ACTIVE, Ordering::SeqCst, Ordering::SeqCst);
+                let _ =
+                    self.0
+                        .compare_exchange(UPDATING, ACTIVE, Ordering::SeqCst, Ordering::SeqCst);
             }
         }
         let _resume;

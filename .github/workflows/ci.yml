@@ -4,7 +4,10 @@ name: CI
 # and push to main, and builds the Windows installers, so anyone can download a
 # pull request's installer and try it before it merges. Every push to main
 # publishes the installers as the rolling `nightly` pre-release; a v* tag
-# publishes them as a GitHub Release. Runners are free for public repositories.
+# publishes them as a GitHub Release with signed updater artifacts and the
+# latest.json installed copies read to update themselves. Only tag builds are
+# signed, so only they can update the app. Runners are free for public
+# repositories.
 #
 # The "CI passed" job at the end is the one check branch protection needs: it
 # passes only when every other job passed, so jobs can be added, split, or
@@ -150,16 +153,75 @@ jobs:
           else
             echo "build=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
+      # Tags only: writes tauri.updater.conf.json, which turns the updater on
+      # with the repository's public key. Checks the tag, the version and the
+      # key first, so a misconfigured release fails before the build.
+      - name: Configure signed updates
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          HAS_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
+        run: |
+          $version = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "The update channel requires a stable vX.Y.Z release tag."
+          }
+          if ($env:GITHUB_REF_NAME -cne "v$version") {
+            throw "The release tag must match the Tauri app version (v$version)."
+          }
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PUBLIC_KEY)) {
+            throw "Configure the TAURI_SIGNING_PUBLIC_KEY repository variable before publishing."
+          }
+          # Catch a mis-pasted key now rather than after the full build: the variable is
+          # the base64 of a minisign public key file whose key is "Ed" + 8-byte ID + 32 bytes.
+          try {
+            $keyText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:TAURI_SIGNING_PUBLIC_KEY.Trim()))
+            $keyBytes = [Convert]::FromBase64String(($keyText -split '\r?\n')[1])
+          } catch {
+            $keyBytes = @()
+          }
+          if ($keyBytes.Length -ne 42 -or $keyBytes[0] -ne 0x45 -or $keyBytes[1] -ne 0x64) {
+            throw "TAURI_SIGNING_PUBLIC_KEY is not a Tauri updater public key; paste the whole .pub file contents."
+          }
+          if ($env:HAS_TAURI_SIGNING_PRIVATE_KEY -ne "true") {
+            throw "Configure the TAURI_SIGNING_PRIVATE_KEY repository secret before publishing."
+          }
+          @{
+            bundle = @{ createUpdaterArtifacts = $true }
+            plugins = @{
+              updater = @{
+                pubkey = $env:TAURI_SIGNING_PUBLIC_KEY.Trim()
+                endpoints = @("$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/latest/download/latest.json")
+                requireSignedVersion = $true
+              }
+            }
+          } | ConvertTo-Json -Depth 5 | Set-Content app/src-tauri/tauri.updater.conf.json
       - name: Build the installers
         if: github.event_name != 'merge_group'
         working-directory: app
-        run: pnpm tauri build --ci --config src-tauri/tauri.release.conf.json -- --profile "$CARGO_PROFILE"
+        env:
+          # The signing key reaches tag builds only.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          args=(--ci --config src-tauri/tauri.release.conf.json)
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            args+=(--config src-tauri/tauri.updater.conf.json)
+          fi
+          pnpm tauri build "${args[@]}" -- --profile "$CARGO_PROFILE"
       - name: Collect the installers
         if: github.event_name != 'merge_group'
+        env:
+          SIGNED: ${{ github.ref_type == 'tag' }}
         run: .github/scripts/collect-installers.sh dist "${{ steps.meta.outputs.build }}"
       - name: Write manifest
         if: github.event_name != 'merge_group'
         run: uv run --no-project python .github/scripts/write_manifest.py dist "${{ steps.meta.outputs.build }}"
+      # Checks both signatures (key and version) before anything is uploaded.
+      - name: Write the updater manifest
+        if: github.ref_type == 'tag'
+        run: uv run --no-project python .github/scripts/write_updater_manifest.py dist "$GITHUB_REF_NAME"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'merge_group'
         with:
@@ -173,7 +235,9 @@ jobs:
       build: ${{ steps.meta.outputs.build }}
 
   # Publishes only once every check has passed: main replaces the `nightly`
-  # pre-release, a v* tag makes a GitHub Release.
+  # pre-release, a v* tag makes a GitHub Release. A release goes up as a
+  # draft and is published only once every file is on it, so installed copies
+  # never see a latest.json whose installers are missing.
   publish:
     name: Publish
     if: >-
@@ -196,13 +260,31 @@ jobs:
       - name: Publish nightly
         if: github.ref == 'refs/heads/main'
         run: .github/scripts/publish-nightly.sh dist
-      - name: Publish release
+      - name: Refuse a published release
+        if: github.ref_type == 'tag'
+        run: |
+          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [[ "$draft" == false ]]; then
+            echo "::error::$GITHUB_REF_NAME is already published; bump the version instead." >&2
+            exit 1
+          fi
+      - name: Upload the release as a draft
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           name: Dieline Studio ${{ github.ref_name }}
           files: dist/*
+          draft: true
           generate_release_notes: true
+          fail_on_unmatched_files: true
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        run: |
+          assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+          for f in dist/*; do
+            grep -qxF "$(basename "$f")" <<<"$assets" || { echo "::error::$(basename "$f") is not on the draft release" >&2; exit 1; }
+          done
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
 
   gate:
     name: CI passed

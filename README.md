@@ -48,7 +48,7 @@ just installer        # engine → single .exe sidecar, then the NSIS + MSI inst
 
 ## Publishing app updates
 
-Windows builds from public GitHub Releases check for newer versions on launch. When an update is available, choose **Install and restart** in the sidebar. The first updater-enabled release needs to be installed manually. Local and manually triggered installer builds have updates disabled.
+Windows builds from public GitHub Releases check for newer versions on launch. When an update is available, choose **Install and restart** in the sidebar. The first updater-enabled release needs to be installed manually. Local, pull request and nightly builds have updates disabled; only tagged releases are signed.
 
 Set up [Tauri updater signing](https://v2.tauri.app/plugin/updater/#signing-updates) once. From `app/`, run `pnpm tauri signer generate -w <secure-path>`. Back up the private key and its password securely. Installed copies trust the matching public key, so keep using the same signing key for subsequent releases.
 
@@ -58,7 +58,7 @@ In the GitHub repository's **Settings → Secrets and variables → Actions**, s
 - The secret `TAURI_SIGNING_PRIVATE_KEY` to the contents of the private key.
 - The secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to the signing key password, if set.
 
-Bump the app version in `app/package.json`, `app/src-tauri/Cargo.toml`, `app/src-tauri/Cargo.lock` and `app/src-tauri/tauri.conf.json`, and update the bundled engine version in `engine/pyproject.toml` and `engine/uv.lock`. Push the matching stable `vX.Y.Z` tag. The Release workflow builds both Windows installer formats and publishes them with the signed update manifest. Use a new version when replacing a published build so installed copies can discover it.
+Bump the app version in `app/package.json`, `app/src-tauri/Cargo.toml`, `app/src-tauri/Cargo.lock` and `app/src-tauri/tauri.conf.json`, and update the bundled engine version in `engine/pyproject.toml` and `engine/uv.lock`, in a pull request. Once it merges, push the matching stable `vX.Y.Z` tag. CI builds both Windows installer formats, signs them, and publishes them with the signed update manifest ([docs/ci.md](docs/ci.md)). Use a new version when replacing a published build so installed copies can discover it.
 
 ## Docs
 

@@ -3,6 +3,8 @@
 # the build: dieline-studio-<build>-windows-x64-setup.exe and
 # dieline-studio-<build>-windows-x64.msi. Fails unless there is exactly one of
 # each, so a stale installer from a cached target directory never ships.
+# A signed build's .sig files (tags, see ci.yml) are copied beside them, and
+# SIGNED=true requires them.
 #
 # Usage: collect-installers.sh <dist dir> <build, e.g. v0.5.0 or 1a2b3c4>
 # CARGO_PROFILE names the Cargo profile the installers were built with.
@@ -24,6 +26,12 @@ one() {
     exit 1
   fi
   cp "${found[0]}" "$dist/$out"
+  if [[ -f "${found[0]}.sig" ]]; then
+    cp "${found[0]}.sig" "$dist/$out.sig"
+  elif [[ "${SIGNED:-}" == true ]]; then
+    echo "::error::${found[0]} has no .sig; the updater signing key was not used" >&2
+    exit 1
+  fi
 }
 
 one "$bundle/nsis/*-setup.exe" "dieline-studio-$build-windows-x64-setup.exe"
