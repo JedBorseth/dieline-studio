@@ -18,6 +18,7 @@ How the app is put together. For the reasons behind it see [CONTEXT.md](CONTEXT.
 │  Python sidecar: dieline-engine (engine/)                                   │
 │    rpc.py ─ designs ─ styles/ builder/ overrides features artwork ─ cf2/dxf │
 │       └─ agent.py ── HTTPS ──► OpenRouter (user's API key) ──► model provider│
+│              └─ claude_cli.py ──► user's own `claude` CLI (opt-in) ──► Claude │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -40,7 +41,7 @@ Line-delimited JSON-RPC 2.0. TypeScript types are in `app/src/lib/protocol.ts`, 
 | `export.pickup` | The designer confirmed the sample table is idle: move a pending set in (`job_path`, `txn`) |
 | `export.recover` | At start: finish or undo exports a crash interrupted |
 | `job.open` | Reopen a job record: `mode: "exported"` shows the record's own snapshot (v2), `"regenerate"` rebuilds every part with today's rules and lists what changed; both say whether the files on disk are still that set |
-| `settings.get` / `settings.update` | Model, effort, export folder, API key (write-only) |
+| `settings.get` / `settings.update` | Chat provider (OpenRouter or Claude Code CLI), models, effort, export folder, API key (write-only), Claude Code path |
 | `chat.send` / `chat.cancel` / `chat.reset` | Start, stop or clear a chat turn; progress arrives as events |
 | `chat.set_design` | Older name for `design.replace` |
 | `layout.choose` | The designer clicked a product-mode layout card: commit that candidate (refused once it has expired) |
@@ -155,6 +156,13 @@ Each check has a category; geometry, feature, fold, partition, artwork and fit a
 - **Reasoning:** streams to the UI, and `reasoning_details` are replayed unchanged on later requests.
 - **Caching:** Claude models get automatic prompt caching (`cache_control`), and a `session_id` keeps routing sticky so caches stay warm.
 
+**Claude Code CLI provider** (`claude_cli.py`, Settings → Chat provider → Claude Code). The same turn, run through the user's own installed `claude` with the Claude Agent SDK for Python, as T3 Code runs Claude:
+- **The executable:** the path in Settings, else `claude` on PATH, else `~/.local/bin/claude.exe`. Never the copy inside the SDK's wheel (PyInstaller doesn't bundle it). The CLI signs in with the user's own Claude account; the app never reads or stores those credentials.
+- **Tools:** the engine's tools as an in-process MCP server (`dieline`), each call through `Agent._call_tool` as in the OpenRouter loop, one at a time; pictures go back as image content. Claude Code's own tools, the user's settings, hooks, CLAUDE.md and MCP servers are all off (`tools=[]`, `setting_sources=[]`, `strict_mcp_config`, `permission_mode="dontAsk"`), and tool search is disabled so every tool stays loaded.
+- **Prompt:** the same system prompt, from a file in the app's cache folder (too long for a Windows command line). The CLI runs in that folder too.
+- **History:** the CLI keeps the conversation. Each turn resumes its session at the last message of the last kept turn (`resume_session_at`), so a stopped or failed turn is dropped as in the OpenRouter loop. Stop cancels the turn's task, which closes the CLI.
+- **Model and effort:** any name or alias `claude --model` takes (default `opus`); effort is passed through. A chat keeps one provider and model.
+
 The model's tools:
 
 | Tool | What it does |
@@ -190,9 +198,9 @@ The model never writes structural coordinates. It reads them to check its work; 
 - Search never follows links or junctions, and never opens cloud-only files. Reading one downloads that file only.
 - Parsers have fixed work limits: pages per read, spreadsheet rows and columns, image pixels, CF2 expansion, DXF entities.
 
-**What's sent through OpenRouter to the model's provider:**
+**What's sent through OpenRouter (or the Claude Code CLI) to the model's provider:**
 - Everything tool results contain: file paths, names, dates and sizes from searches; extracted text; coordinates; pictures.
-- These stay in the chat history and are sent again on later turns. Switching models requires a new chat. OpenRouter may route a model through different providers.
+- These stay in the chat history and are sent again on later turns. Switching models or providers requires a new chat. OpenRouter may route a model through different providers. The Claude Code CLI sends to Anthropic under the signed-in account and keeps its session transcript under `~/.claude/projects/` on the PC.
 - Searching inside ArtiosCAD descriptions happens on the PC, but the matching file paths are sent.
 
 **Web:**

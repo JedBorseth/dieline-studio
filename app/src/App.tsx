@@ -76,7 +76,12 @@ export default function App() {
     [effectivePreview, maxPreview],
   );
   const openSettings = useCallback(() => {
-    if (info) setSettingsOpen(true); // nothing to show until the engine has reported its settings
+    if (!info) return; // nothing to show until the engine has reported its settings
+    setSettingsOpen(true);
+    // Fresh read-only facts (Claude Code may have been installed since the app started).
+    request("settings.get", {})
+      .then((settings) => setInfo((prev) => (prev ? { ...prev, settings } : prev)))
+      .catch(() => {});
   }, [info]);
 
   return (

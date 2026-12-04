@@ -5,7 +5,7 @@ import { cleanPathInput, formatModelSummary, parsePathList } from "../lib/chat";
 import { request } from "../lib/engine";
 import { codesUpdate, draftsFrom } from "../lib/fixture";
 import { FixturePanel } from "./FixturePanel";
-import type { OpenRouterModel, SearchProvider, Settings, SettingsUpdate } from "../lib/protocol";
+import type { ChatProvider, OpenRouterModel, SearchProvider, Settings, SettingsUpdate } from "../lib/protocol";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import {
@@ -31,7 +31,10 @@ interface Props {
 }
 
 export function SettingsDialog({ settings, onClose, onSaved }: Props) {
+  const [chatProvider, setChatProvider] = useState<ChatProvider>(settings.provider ?? "openrouter");
   const [model, setModel] = useState(settings.model);
+  const [claudeModel, setClaudeModel] = useState(settings.claude_model ?? "opus");
+  const [claudePath, setClaudePath] = useState(settings.claude_path ?? "");
   const [effort, setEffort] = useState(settings.effort);
   const [outputDir, setOutputDir] = useState(settings.output_dir);
   const [dxfDir, setDxfDir] = useState(settings.dxf_dir ?? "");
@@ -86,6 +89,16 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
   const hasOwnKey = provider !== "off" && Boolean(settings.has_search_key?.[provider]);
   const searchKey = searchKeys[provider] ?? "";
   const effortItems = settings.efforts.map((x) => ({ value: x, label: x }));
+  const chatProviderItems = (settings.providers ?? ["openrouter", "claude_cli"]).map((p) => ({
+    value: p,
+    label: p === "claude_cli" ? "Claude Code (your Claude sign-in)" : "OpenRouter (API key)",
+  }));
+  const cli = chatProvider === "claude_cli";
+  const trimmedClaudeModel = claudeModel.trim();
+  const modelChanged =
+    chatProvider !== settings.provider ||
+    (cli ? trimmedClaudeModel !== settings.claude_model : trimmedModel !== settings.model);
+  const claudeModelLabel = settings.claude_models?.find((m) => m.id === trimmedClaudeModel)?.label;
 
   return (
     // Mounted only while open (see App), so the dialog is always open here.
@@ -97,7 +110,11 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
           onSubmit={(e) => {
             e.preventDefault();
             const update: SettingsUpdate = {
-              model: trimmedModel,
+              provider: chatProvider,
+              // Only the chosen provider's fields: the other's are hidden and may be half-edited.
+              ...(cli
+                ? { claude_model: trimmedClaudeModel, claude_path: cleanPathInput(claudePath) }
+                : { model: trimmedModel }),
               effort,
               output_dir: cleanPathInput(outputDir),
               dxf_dir: cleanPathInput(dxfDir),
@@ -107,7 +124,7 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
               layout_trim_in: Number(trimIn),
               layout_gutter_in: Number(gutterIn),
             };
-            if (apiKey.trim()) update.api_key = apiKey.trim();
+            if (!cli && apiKey.trim()) update.api_key = apiKey.trim();
             try {
               const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local date
               const codes = codesUpdate(settings.rule_codes, codeDrafts, today);
@@ -123,11 +140,53 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
           <DialogHeader>
             <DialogTitle className="text-lg">Settings</DialogTitle>
             <DialogDescription>
-              Chat model (via OpenRouter), API keys, folders, web search and the import and cut test.
+              Chat provider and model, API keys, folders, web search and the import and cut test.
             </DialogDescription>
           </DialogHeader>
 
           <DialogPanel className="space-y-5">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="settings-provider">Chat provider</Label>
+              <Select
+                items={chatProviderItems}
+                value={chatProvider}
+                onValueChange={(v) => v !== null && setChatProvider(v as ChatProvider)}
+              >
+                <SelectTrigger id="settings-provider" className="min-w-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  {chatProviderItems.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              <p className="text-muted-foreground text-xs">
+                {cli
+                  ? "Runs the Claude Code CLI installed on this PC, signed in with your own Claude account. The app never sees that sign-in; usage counts against that account."
+                  : "Any OpenRouter model with tool calling and image input, billed to your OpenRouter key."}
+              </p>
+            </div>
+
+            {cli ? (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="settings-claude-path">Claude Code executable</Label>
+                <Input
+                  id="settings-claude-path"
+                  value={claudePath}
+                  spellCheck={false}
+                  placeholder={settings.claude_cli_resolved ?? "claude on PATH"}
+                  onChange={(e) => setClaudePath(e.target.value)}
+                />
+                <p className="text-muted-foreground text-xs wrap-anywhere">
+                  {settings.claude_cli_resolved
+                    ? `Using ${settings.claude_cli_resolved}. Leave empty to find it automatically.`
+                    : "Not found. Install Claude Code, run claude once in a terminal to sign in, or give its full path here."}
+                </p>
+              </div>
+            ) : (
             <div className="flex flex-col gap-2">
               <Label htmlFor="settings-api-key">OpenRouter API key</Label>
               <Input
@@ -159,8 +218,34 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
                 )}
               </div>
             </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              {cli ? (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="settings-claude-model">Model (Claude Code)</Label>
+                  <Input
+                    id="settings-claude-model"
+                    list="settings-claude-model-list"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-describedby="settings-claude-model-help"
+                    value={claudeModel}
+                    onChange={(e) => setClaudeModel(e.target.value)}
+                  />
+                  <datalist id="settings-claude-model-list">
+                    {(settings.claude_models ?? []).map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </datalist>
+                  <p id="settings-claude-model-help" className="text-muted-foreground text-xs wrap-anywhere">
+                    {claudeModelLabel ? `${claudeModelLabel} · ` : ""}Any model name or alias claude --model accepts.
+                    {modelChanged && " Start a new chat to use the new model."}
+                  </p>
+                </div>
+              ) : (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="settings-model">Model (OpenRouter id)</Label>
                 <div className="flex items-center gap-1">
@@ -199,9 +284,10 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
                 </datalist>
                 <p id="settings-model-help" className="text-muted-foreground text-xs wrap-anywhere">
                   {formatModelSummary(chosen, models !== null, fallbackLabel)}
-                  {trimmedModel !== settings.model && " Start a new chat to use the new model."}
+                  {modelChanged && " Start a new chat to use the new model."}
                 </p>
               </div>
+              )}
               <div className="flex flex-col gap-2">
                 <Label htmlFor="settings-effort">Effort</Label>
                 <Select items={effortItems} value={effort} onValueChange={(v) => v !== null && setEffort(v)}>
@@ -313,7 +399,7 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
               />
               <p className="text-muted-foreground text-xs wrap-anywhere">
                 The chat can search and read old CADs, specs and logs here, never change them. What it reads is sent
-                through OpenRouter to the model's provider with the chat. One folder per line.{" "}
+                to the chat's model provider with the chat. One folder per line.{" "}
                 {settings.reference_dirs.length > 0
                   ? "Leave empty to use your work OneDrive synced on this PC."
                   : `Leave empty for your work OneDrive synced on this PC${

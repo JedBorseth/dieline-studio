@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -31,8 +32,47 @@ MODELS = [
     {"id": "google/gemini-4-neon", "label": "Gemini 4 Neon"},
 ]
 MODEL_ID = re.compile(r"~?[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+")
+# Chat providers: OpenRouter with the user's API key, or the user's own Claude Code CLI
+# (signed in with their Claude account; the app never handles those credentials).
+PROVIDERS = ["openrouter", "claude_cli"]
+# Suggestions for the Claude Code CLI; any model name or alias `claude --model` takes works.
+CLAUDE_MODELS = [
+    {"id": "opus", "label": "Claude Opus (latest)"},
+    {"id": "sonnet", "label": "Claude Sonnet (latest)"},
+    {"id": "claude-opus-5-5", "label": "Claude Opus 5.5"},
+    {"id": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5"},
+]
+CLAUDE_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,99}")
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SEARCH_PROVIDERS = ["exa", "tavily", "off"]
+
+
+def find_claude_cli(configured: str = "") -> str | None:
+    """The claude executable to run: the path set in Settings, else `claude` on PATH, else
+    the native installer's default location. Never the copy bundled in the SDK's wheel:
+    the user's own install is the one they keep signed in and up to date."""
+    if configured:
+        return configured if Path(configured).is_file() and not _batch_script(configured) else None
+    if os.name == "nt":
+        # As the SDK looks on Windows: only a native claude.exe (it refuses npm's claude.cmd
+        # shim), and only in absolute PATH entries (shutil.which would try the working
+        # directory first).
+        for directory in map(Path, os.environ.get("PATH", "").split(os.pathsep)):
+            exe = directory / "claude.exe"
+            if directory.is_absolute() and os.path.isfile(exe):
+                return str(exe)
+        default = Path.home() / ".local" / "bin" / "claude.exe"
+    else:
+        found = shutil.which("claude")
+        if found:
+            return found
+        default = Path.home() / ".local" / "bin" / "claude"
+    return str(default) if default.is_file() else None
+
+
+def _batch_script(path: str) -> bool:
+    """A Windows .cmd/.bat wrapper, which the SDK refuses to run."""
+    return os.name == "nt" and Path(path).suffix.lower() in (".cmd", ".bat")
 
 
 def default_output_dir() -> Path:
@@ -44,7 +84,11 @@ def default_output_dir() -> Path:
 
 @dataclass
 class Settings:
-    model: str = "anthropic/claude-opus-5.5"
+    provider: str = "openrouter"
+    model: str = "anthropic/claude-opus-5.5"  # the OpenRouter model
+    claude_model: str = "opus"  # the Claude Code CLI model (a name or alias)
+    # The claude executable; empty: `claude` on PATH, else the installer's default location.
+    claude_path: str = ""
     effort: str = "medium"
     output_dir: str = ""
     # Where DXF exports go, e.g. the designer's sample-table folder
@@ -94,6 +138,8 @@ class SettingsStore:
             # provider prefix, and web search was a plain on/off switch.
             if "model" in known and not MODEL_ID.fullmatch(str(known["model"])):
                 known.pop("model")
+            if known.get("provider", "openrouter") not in PROVIDERS:
+                known.pop("provider")
             if data.get("web_search") is False and "search_provider" not in data:
                 known["search_provider"] = "off"
             return Settings(**known)
@@ -168,6 +214,29 @@ class SettingsStore:
     def update(self, changes: dict) -> None:
         """Validate every field first, then apply all of them, so a bad value changes nothing."""
         new = replace(self.settings)
+        if "provider" in changes:
+            if changes["provider"] not in PROVIDERS:
+                raise ValueError(f"provider must be one of {', '.join(PROVIDERS)}")
+            new.provider = changes["provider"]
+        if "claude_model" in changes:
+            claude_model = str(changes["claude_model"]).strip()
+            if not CLAUDE_MODEL_ID.fullmatch(claude_model):
+                raise ValueError(f"{claude_model!r} isn't a Claude Code model name (like opus or claude-opus-5-5)")
+            new.claude_model = claude_model
+        if "claude_path" in changes:
+            path = str(changes["claude_path"] or "").strip()
+            if path and not Path(path).is_absolute():
+                raise ValueError(
+                    "the Claude Code path must be a full path, e.g. C:\\Users\\me\\.local\\bin\\claude.exe"
+                )
+            if path and _batch_script(path):
+                raise ValueError(
+                    "that's a .cmd/.bat wrapper (npm's install), which can't be run here: use the native "
+                    "claude.exe (install with: irm https://claude.ai/install.ps1 | iex)"
+                )
+            if path and not Path(path).is_file():
+                raise ValueError(f"there's no Claude Code executable at {path}")
+            new.claude_path = path
         if "model" in changes:
             model = str(changes["model"]).strip()
             if not MODEL_ID.fullmatch(model):
@@ -222,6 +291,9 @@ class SettingsStore:
     def public(self) -> dict:
         return {
             **asdict(self.settings),
+            "providers": PROVIDERS,
+            "claude_models": CLAUDE_MODELS,
+            "claude_cli_resolved": find_claude_cli(self.settings.claude_path),
             "output_dir_resolved": str(self.settings.resolved_output_dir()),
             "reference_dirs_resolved": [str(p) for p in self.settings.resolved_reference_dirs()],
             "has_api_key": bool(self.api_key()),

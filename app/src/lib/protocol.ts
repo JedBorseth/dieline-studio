@@ -494,8 +494,22 @@ export interface ModelInfo {
   label: string;
 }
 
+/** OpenRouter with the user's API key, or the user's own Claude Code CLI (their Claude sign-in). */
+export type ChatProvider = "openrouter" | "claude_cli";
+
 export interface Settings {
+  provider: ChatProvider;
+  providers: ChatProvider[];
+  /** The OpenRouter model. */
   model: string;
+  /** The Claude Code CLI model: a name or alias `claude --model` accepts. */
+  claude_model: string;
+  /** Suggested Claude Code CLI models. */
+  claude_models: ModelInfo[];
+  /** The claude executable set in Settings; empty: found on PATH or at the installer's default. */
+  claude_path: string;
+  /** The claude executable a turn would run, or null when none is found. */
+  claude_cli_resolved: string | null;
   effort: string;
   output_dir: string;
   output_dir_resolved: string;
@@ -667,7 +681,11 @@ export interface FixtureReadBack {
 
 export interface SettingsUpdate {
   rule_codes?: Record<string, Partial<RuleCode>>;
+  provider?: ChatProvider;
   model?: string;
+  claude_model?: string;
+  /** "" finds claude on PATH or at the installer's default location. */
+  claude_path?: string;
   effort?: string;
   output_dir?: string;
   dxf_dir?: string;

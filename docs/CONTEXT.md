@@ -62,7 +62,8 @@ Research summary, collected 2026-11-24 to 2026-11-25. Prices and terms change, s
 
 ## AI usage and cost
 
-- **The app calls models through OpenRouter** (decided 2026-11-25), with the user's OpenRouter API key, so any model with tool calling and image input can drive the chat: Claude, GPT, Gemini and others. The default is `anthropic/claude-opus-5.5`. It's an API key, never subscription or OAuth credentials; consumer AI subscriptions can't power a product.
+- **The app calls models through OpenRouter** (decided 2026-11-25), with the user's OpenRouter API key, so any model with tool calling and image input can drive the chat: Claude, GPT, Gemini and others. The default is `anthropic/claude-opus-5.5`. It's an API key; the app never handles subscription or OAuth credentials.
+- **Claude Code CLI as a second provider** (decided 2026-12-04): Settings can run the chat through the user's own installed `claude` instead, as T3 Code does, through the Claude Agent SDK. The CLI signs in with the user's own Claude account and holds those credentials itself; the app only starts the process. It's opt-in; OpenRouter stays the default. Usage counts against the signed-in Claude account, under that account's terms.
 - **Web search and fetch run client-side**, as in OpenCode. The search providers are Exa and Tavily: keyless (rate-limited) or with the user's own key. They work with any model.
 - **Building the app** with Claude Code on a subscription is fine.
 - **Cost:** low, because the model only chooses parameters, but each design now also sends a picture (about 1.5–3k input tokens). Re-measure per model once in use; OpenRouter returns the cost of every request.
