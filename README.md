@@ -4,14 +4,14 @@ An app that lets AI agents (and people) design packaging, such as corrugated box
 
 The Windows desktop app supports glued slotted boxes, extended glue lugs, half-slotted containers and sleeves. It checks geometry and manufacturing constraints. ArtiosCAD import, fold and sample-table acceptance checks are tracked in [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md).
 
-The geometry engine generates dielines from a style, dimensions and board. The chat assistant can inspect previews, measure the resulting geometry, and search read-only reference folders, including the work OneDrive synced to the PC. Public web research uses Exa or Tavily independently of the OpenRouter chat model.
+The geometry engine generates dielines from a style, dimensions and board. The chat assistant can inspect previews, measure the resulting geometry, and search read-only reference folders, including the work OneDrive synced to the PC. Public web research uses Exa or Tavily independently of the chat model.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `app/` | Desktop app: React UI (`src/`), Tauri 2 shell (`src-tauri/`) |
-| `engine/` | Python engine: styles, geometry, CF2, checks, model tool loop (OpenRouter), stdio JSON-RPC server |
+| `engine/` | Python engine: styles, geometry, CF2, checks, model tool loop (OpenRouter or the Claude Code CLI), stdio JSON-RPC server |
 | `docs/` | Context, plan, architecture |
 
 ## Developing on Windows 11
@@ -32,7 +32,7 @@ pnpm typecheck; pnpm test
 cd ..\engine; uv run pytest; uv run ruff check src tests
 ```
 
-Chat needs an OpenRouter API key, entered in **Settings** and stored in Windows Credential Manager. The **Parameters** form in the preview pane drives the same engine without a key.
+Chat needs either an OpenRouter API key, entered in **Settings** and stored in Windows Credential Manager, or the Claude Code CLI installed and signed in on the PC (choose **Claude Code** as the chat provider in Settings). The **Parameters** form in the preview pane drives the same engine without a key.
 
 Environment overrides: `DIELINE_ENGINE_CMD` (JSON array, the command that starts the engine) and `DIELINE_OUTPUT_DIR` (export folder).
 

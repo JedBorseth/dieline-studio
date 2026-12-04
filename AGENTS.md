@@ -6,7 +6,7 @@ Read [docs/CONTEXT.md](docs/CONTEXT.md) and [docs/PLAN.md](docs/PLAN.md) before 
 
 - **Agents never hand-write structural coordinates.** Panels, scores, slots, flaps and allowances come only from the deterministic engine; agent-facing tools take parameters and placements. The one exception is cut-out artwork (a smiley, a logo, lettering): an agent may sketch its outline in the artwork's own local frame, which the engine places on a panel, checks and labels "agent-drawn". See [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md).
 - **Never reverse engineer, patch or bypass ArtiosCAD/CAD-X licensing.** Use only what the current license allows: importing CF2/DXF, interactive Standards, and Outputs/Reports.
-- The shipped app calls models only through an **OpenRouter API key** (any model OpenRouter serves), never subscription or OAuth credentials.
+- The shipped app calls models through an **OpenRouter API key** (any model OpenRouter serves), or through the **Claude Code CLI** the user installed and signed in to themselves (opt-in, chosen in Settings). The app never reads, stores or forwards subscription or OAuth credentials; only the user's own `claude` process holds them.
 - Every new box style needs: allowance rules, geometry and manufacturing checks, and a comparison against an ArtiosCAD reference when one exists.
 - Keep machine-specific details (hostnames, absolute paths, SSH settings) and private business notes out of committed files. Put them in `.local/`, which git ignores.
 - Large generated output (exports, renders, batches) goes outside the repo. Use a configurable output directory, never the repo tree.

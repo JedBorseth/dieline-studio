@@ -91,7 +91,11 @@ export function ChatPanel({
     onSend(text);
   };
 
-  const modelLabel = settings?.models.find((m) => m.id === settings.model)?.label ?? settings?.model;
+  const cli = settings?.provider === "claude_cli";
+  const modelLabel = cli
+    ? `${settings?.claude_models?.find((m) => m.id === settings.claude_model)?.label ?? settings?.claude_model} · Claude Code`
+    : (settings?.models.find((m) => m.id === settings.model)?.label ?? settings?.model);
+  const needsSetup = settings && (cli ? !settings.claude_cli_resolved : !settings.has_api_key);
 
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
@@ -114,13 +118,15 @@ export function ChatPanel({
               </AlertDescription>
             </Alert>
           )}
-          {settings && !settings.has_api_key && (
+          {needsSetup && (
             <Alert variant="info" controlAlignment="first-line">
               <KeyRoundIcon />
               <AlertDescription className="block">
-                Chat needs an OpenRouter API key.{" "}
+                {cli
+                  ? "Chat needs Claude Code installed and signed in on this PC (run claude once in a terminal)."
+                  : "Chat needs an OpenRouter API key."}{" "}
                 <InlineButton className="text-primary [--inline-button-text-align:start] [--inline-button-white-space:normal]" onClick={onOpenSettings}>
-                  Add one in Settings
+                  {cli ? "Check Settings" : "Add one in Settings"}
                 </InlineButton>
                 . The parameter form in the preview pane works without one.
               </AlertDescription>

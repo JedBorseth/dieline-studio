@@ -2,7 +2,9 @@
 
 Runs a manual streaming tool loop on OpenRouter's OpenAI-compatible chat
 completions API, so any model OpenRouter serves (Claude, GPT, Gemini, ...) can
-drive it, and text and reasoning stream straight into the UI. The model's only
+drive it, and text and reasoning stream straight into the UI. Settings can
+instead run turns through the user's own Claude Code CLI (claude_cli.py), with
+the same tools and prompt. The model's only
 way to affect geometry is `create_box`, whose inputs are parameters; it never
 writes coordinates. It can look at and measure what the engine drew
 (view_design, get_geometry), search and read the shop's reference files
@@ -56,7 +58,7 @@ from .designstore import (
 )
 from .features import KINDS as _FEATURE_KINDS
 from .layouts import Registry
-from .settings import Settings, SettingsStore
+from .settings import Settings, SettingsStore, find_claude_cli
 from .sheet_layout import SheetLayoutRegistry
 from .styles import STYLES
 
@@ -756,6 +758,11 @@ def as_functions(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
 TOOLS: list[dict[str, Any]] = _tools()
 
 
+def chat_model(cfg: Settings) -> str:
+    """What produced a chat's history: a chat keeps one provider and model."""
+    return f"claude-cli:{cfg.claude_model}" if cfg.provider == "claude_cli" else cfg.model
+
+
 INTERRUPTED = "[The previous turn was interrupted; any design change it made is kept.]"
 
 
@@ -901,6 +908,10 @@ class Turn:
     cancel: threading.Event = field(default_factory=threading.Event)
     stream: Any = None  # the in-flight SDK stream, closed by cancel()
     private: bool = False  # the history holds private reference content (see tools_for)
+    # Claude Code CLI provider: the CLI's session and the last message of the last kept turn,
+    # resumed from; set by the turn when it ends well (claude_cli.py).
+    claude_session: str | None = None
+    claude_at: str | None = None
 
 
 @dataclass
@@ -912,7 +923,9 @@ class Session:
     active: Turn | None = None
     note: str | None = None  # told to the model with the next user message
     private: bool = False  # see tools_for
-    model: str | None = None  # model that produced the saved history
+    model: str | None = None  # model that produced the saved history (see chat_model)
+    claude_session: str | None = None  # see Turn
+    claude_at: str | None = None
     # The designer's messages by id (m1, m2, ...: the turn number), shown to the model as
     # "[message m3]" so choose_layout can cite the message that named a candidate.
     user_messages: dict[str, str] = field(default_factory=dict)
@@ -1129,8 +1142,10 @@ class Agent:
             if s.busy:
                 raise RuntimeError("a turn is already running in this session")
             cfg = replace(self.settings.settings)
-            if s.model is not None and s.model != cfg.model:
-                raise ValueError("The OpenRouter model changed. Start a new chat or switch back to the previous model.")
+            if s.model is not None and s.model != chat_model(cfg):
+                raise ValueError(
+                    "The chat provider or model changed. Start a new chat or switch back to the previous one."
+                )
             s.turns += 1
             cur = self.store.current(s.id)  # once: the note and the binding describe the same design
             notes = [n for n in (s.note, self._design_note(s, cur)) if n]
@@ -1144,15 +1159,24 @@ class Agent:
                 (cur.id, cur.revision) if cur else None,
                 cur.seq if cur else 0,
                 private=s.private,
+                claude_session=s.claude_session,
+                claude_at=s.claude_at,
             )
             s.active = t
-        key = self.settings.api_key()  # may be slow (OS credential store), so outside the lock
+        # Both may be slow (OS credential store, a PATH search), so outside the lock.
+        if cfg.provider == "claude_cli":
+            key = find_claude_cli(cfg.claude_path)
+            missing = (
+                "Claude Code wasn't found. Install it and run `claude` once to sign in, or set its path in Settings."
+            )
+        else:
+            key, missing = self.settings.api_key(), "No OpenRouter API key set. Add one in Settings."
         with self._lock:
             if s.active is not t:
                 return  # stopped while we were reading the key; cancel() already reported it
             if not key:
                 s.active = None
-                raise RuntimeError("No OpenRouter API key set. Add one in Settings.")
+                raise RuntimeError(missing)
         threading.Thread(target=self._run_turn, args=(s, t, key, cfg), daemon=True).start()
 
     def _emit(self, t: Turn, event: dict[str, Any]) -> None:
@@ -1163,11 +1187,17 @@ class Agent:
 
     # ------------------------------------------------------------------ loop
 
-    def _run_turn(self, s: Session, t: Turn, api_key: str, cfg: Settings) -> None:
+    def _run_turn(self, s: Session, t: Turn, credential: str, cfg: Settings) -> None:
+        """credential: the OpenRouter API key, or the claude executable for the Claude Code CLI."""
         events: list[dict[str, Any]] = []
         ok = False
         try:
-            stop_reason = self._loop(t, api_key, cfg)
+            if cfg.provider == "claude_cli":
+                from . import claude_cli  # noqa: PLC0415  # loads the SDK only when it's used
+
+                stop_reason = claude_cli.run(self, t, cfg, credential, SYSTEM_PROMPT, tools_for(cfg, t.private))
+            else:
+                stop_reason = self._loop(t, credential, cfg)
             ok = True
         except TurnCancelled:
             return  # cancel() already ended the turn
@@ -1182,7 +1212,8 @@ class Agent:
                 s.messages = t.messages
                 s.seen = t.binding
                 s.private = t.private
-                s.model = cfg.model
+                s.model = chat_model(cfg)
+                s.claude_session, s.claude_at = t.claude_session, t.claude_at
                 s.note = None  # delivered with this turn's message
             else:
                 # Its design changes are already committed (the preview shows them); the
@@ -1336,16 +1367,6 @@ class Agent:
 
         images: list[tuple[str, str, bytes]] = []
         for _, call in sorted(step.calls.items()):
-            self._check_cancel(s)
-            self._emit(
-                s,
-                {
-                    "type": "chat.tool_start",
-                    "session_id": sid,
-                    "tool_use_id": self._row_id(s, call["id"]),
-                    "name": call["name"],
-                },
-            )
             msg, image = self._run_tool(s, call)
             s.messages.append(msg)
             if image is not None:
@@ -1368,10 +1389,23 @@ class Agent:
     # ----------------------------------------------------------------- tools
 
     def _run_tool(self, s: Turn, call: dict[str, str]) -> tuple[dict[str, Any], bytes | None]:
-        name, cid = call["name"], call["id"]
+        cid = call["id"]
+        result, image, _ = self._call_tool(s, call["name"], cid, call["arguments"])
+        content = json.dumps(result)
+        if image is not None:
+            content = json.dumps({**result, "picture": "attached in the next message"})
+        return {"role": "tool", "tool_call_id": cid, "content": content}, image
+
+    def _call_tool(self, s: Turn, name: str, cid: str, arguments: str) -> tuple[dict[str, Any], bytes | None, bool]:
+        """Run one tool call and show it in the UI: (result, picture, is_error). Shared by both
+        providers' loops."""
+        self._check_cancel(s)
+        self._emit(
+            s, {"type": "chat.tool_start", "session_id": s.id, "tool_use_id": self._row_id(s, cid), "name": name}
+        )
         args: Any = None
         try:
-            args = json.loads(call["arguments"] or "{}")
+            args = json.loads(arguments or "{}")
             if not isinstance(args, dict):
                 raise ValueError("tool arguments must be a JSON object")
         except ValueError as exc:
@@ -1399,10 +1433,7 @@ class Agent:
         if image is not None:
             event["image"] = "data:image/png;base64," + files.b64(image)  # what the model saw
         self._emit(s, event)
-        content = json.dumps(result)
-        if image is not None:
-            content = json.dumps({**result, "picture": "attached in the next message"})
-        return {"role": "tool", "tool_call_id": cid, "content": content}, image
+        return result, image, is_error
 
     def _row_id(self, s: Turn, call_id: str) -> str:
         return f"{self.run}:{s.number}:{s.step}:{call_id}"
