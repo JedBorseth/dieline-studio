@@ -912,6 +912,7 @@ class Turn:
     # resumed from; set by the turn when it ends well (claude_cli.py).
     claude_session: str | None = None
     claude_at: str | None = None
+    claude_fork: bool = False  # the last turn was dropped: branch the CLI session (claude_cli.options)
 
 
 @dataclass
@@ -926,6 +927,7 @@ class Session:
     model: str | None = None  # model that produced the saved history (see chat_model)
     claude_session: str | None = None  # see Turn
     claude_at: str | None = None
+    claude_fork: bool = False
     # The designer's messages by id (m1, m2, ...: the turn number), shown to the model as
     # "[message m3]" so choose_layout can cite the message that named a candidate.
     user_messages: dict[str, str] = field(default_factory=dict)
@@ -1033,6 +1035,7 @@ class Agent:
                 t.cancel.set()
                 s.active = None
             s.note = self._interrupted(s)
+            s.claude_fork = True  # its CLI may still be writing the session
             self.emit({"type": "chat.turn_end", "session_id": session_id, "stop_reason": "cancelled"})
             stream = t.stream
         if stream is not None:
@@ -1161,6 +1164,7 @@ class Agent:
                 private=s.private,
                 claude_session=s.claude_session,
                 claude_at=s.claude_at,
+                claude_fork=s.claude_fork,
             )
             s.active = t
         # Both may be slow (OS credential store, a PATH search), so outside the lock.
@@ -1213,12 +1217,13 @@ class Agent:
                 s.seen = t.binding
                 s.private = t.private
                 s.model = chat_model(cfg)
-                s.claude_session, s.claude_at = t.claude_session, t.claude_at
+                s.claude_session, s.claude_at, s.claude_fork = t.claude_session, t.claude_at, False
                 s.note = None  # delivered with this turn's message
             else:
                 # Its design changes are already committed (the preview shows them); the
                 # model is told next turn, since the turn that made them is gone.
                 s.note = self._interrupted(s)
+                s.claude_fork = True  # its CLI may still be writing the session
             s.active = None
             for event in events:
                 self.emit(event)

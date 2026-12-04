@@ -52,12 +52,27 @@ def find_claude_cli(configured: str = "") -> str | None:
     the native installer's default location. Never the copy bundled in the SDK's wheel:
     the user's own install is the one they keep signed in and up to date."""
     if configured:
-        return configured if Path(configured).is_file() else None
-    found = shutil.which("claude")
-    if found:
-        return found
-    default = Path.home() / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude")
+        return configured if Path(configured).is_file() and not _batch_script(configured) else None
+    if os.name == "nt":
+        # As the SDK looks on Windows: only a native claude.exe (it refuses npm's claude.cmd
+        # shim), and only in absolute PATH entries (shutil.which would try the working
+        # directory first).
+        for directory in map(Path, os.environ.get("PATH", "").split(os.pathsep)):
+            exe = directory / "claude.exe"
+            if directory.is_absolute() and os.path.isfile(exe):
+                return str(exe)
+        default = Path.home() / ".local" / "bin" / "claude.exe"
+    else:
+        found = shutil.which("claude")
+        if found:
+            return found
+        default = Path.home() / ".local" / "bin" / "claude"
     return str(default) if default.is_file() else None
+
+
+def _batch_script(path: str) -> bool:
+    """A Windows .cmd/.bat wrapper, which the SDK refuses to run."""
+    return os.name == "nt" and Path(path).suffix.lower() in (".cmd", ".bat")
 
 
 def default_output_dir() -> Path:
@@ -214,6 +229,13 @@ class SettingsStore:
                 raise ValueError(
                     "the Claude Code path must be a full path, e.g. C:\\Users\\me\\.local\\bin\\claude.exe"
                 )
+            if path and _batch_script(path):
+                raise ValueError(
+                    "that's a .cmd/.bat wrapper (npm's install), which can't be run here: use the native "
+                    "claude.exe (install with: irm https://claude.ai/install.ps1 | iex)"
+                )
+            if path and not Path(path).is_file():
+                raise ValueError(f"there's no Claude Code executable at {path}")
             new.claude_path = path
         if "model" in changes:
             model = str(changes["model"]).strip()

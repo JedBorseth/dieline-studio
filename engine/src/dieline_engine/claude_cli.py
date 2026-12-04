@@ -19,14 +19,18 @@ import asyncio
 import hashlib
 import json
 import uuid
+from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import anyio
 import platformdirs
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    ClaudeSDKError,
     CLINotFoundError,
     ResultMessage,
     StreamEvent,
@@ -46,6 +50,9 @@ PREFIX = f"mcp__{SERVER}__"
 MAX_STEPS = 12  # model calls per user turn, as in the OpenRouter loop
 # Tool results with a picture or a full geometry listing are large; keep them inline.
 MAX_RESULT_CHARS = 500_000
+# One stdout line of the CLI can carry a whole tool result (a reference photo as base64), twice.
+MAX_LINE_BYTES = 32 * 1024 * 1024
+STDERR_LINES, STDERR_CHARS = 20, 4000
 ENV = {
     # Every dieline tool stays loaded (never deferred behind a tool search).
     "ENABLE_TOOL_SEARCH": "false",
@@ -114,7 +121,9 @@ def make_tools(agent: Agent, t: Turn, specs: list[dict[str, Any]]) -> list[Any]:
     ]
 
 
-def options(cfg: Settings, cli: str, system_prompt: str, tools: list[Any], t: Turn) -> ClaudeAgentOptions:
+def options(
+    cfg: Settings, cli: str, system_prompt: str, tools: list[Any], t: Turn, stderr: Callable[[str], None]
+) -> ClaudeAgentOptions:
     names = [PREFIX + x.name for x in tools]
     return ClaudeAgentOptions(
         cli_path=cli,
@@ -128,24 +137,31 @@ def options(cfg: Settings, cli: str, system_prompt: str, tools: list[Any], t: Tu
         allowed_tools=names,
         permission_mode="dontAsk",  # anything not allowed above is denied, never asked
         setting_sources=[],  # not the user's settings, hooks or CLAUDE.md
+        skills=[],  # nor their skills
+        verbatim_prompts=True,  # an @path in a message is text, never a file the CLI attaches
         max_turns=MAX_STEPS,
         include_partial_messages=True,
         resume=t.claude_session,
         resume_session_at=t.claude_at if t.claude_session else None,
+        # After a dropped turn its CLI may still be closing on the session file: branch to a new one.
+        fork_session=bool(t.claude_session and t.claude_fork),
+        max_buffer_size=MAX_LINE_BYTES,
+        stderr=stderr,
         env=ENV,
         client_app="dieline-studio",
     )
 
 
 class Handle:
-    """Lets Agent.cancel stop a turn from another thread: cancelling the task closes the CLI."""
+    """Lets Agent.cancel stop a turn from another thread. It cancels an anyio scope, not the task,
+    so the SDK's shielded teardown still terminates the CLI process."""
 
-    def __init__(self, loop: asyncio.AbstractEventLoop, task: asyncio.Task[Any]) -> None:
-        self.loop, self.task = loop, task
+    def __init__(self, loop: asyncio.AbstractEventLoop, scope: anyio.CancelScope) -> None:
+        self.loop, self.scope = loop, scope
 
     def close(self) -> None:
         try:
-            self.loop.call_soon_threadsafe(self.task.cancel)
+            self.loop.call_soon_threadsafe(self.scope.cancel)
         except RuntimeError:  # the loop has already finished
             pass
 
@@ -163,11 +179,12 @@ def run(
     from .agent import TurnCancelled, TurnDiscarded  # noqa: PLC0415
 
     prompt = t.messages[-1]["content"]
+    errors: deque[str] = deque(maxlen=STDERR_LINES)  # the CLI's last stderr lines, for a failure
 
     async def main() -> str:
         tools = make_tools(agent, t, specs)
         last: str | None = None
-        async with ClaudeSDKClient(options(cfg, cli, system_prompt, tools, t)) as client:
+        async with ClaudeSDKClient(options(cfg, cli, system_prompt, tools, t, errors.append)) as client:
             await client.query(prompt)
             async for msg in client.receive_response():
                 agent._check_cancel(t)
@@ -188,32 +205,44 @@ def run(
                     if last is None:
                         raise TurnDiscarded("Claude Code ended the turn without a reply.")
                     t.claude_session, t.claude_at = msg.session_id, last
-                    return "max_tokens" if msg.stop_reason == "max_tokens" else "end_turn"
+                    if msg.stop_reason == "max_tokens":
+                        agent._emit(
+                            t,
+                            {
+                                "type": "chat.error",
+                                "session_id": t.id,
+                                "message": "The reply was cut off at the length limit. Start a new design to continue.",
+                            },
+                        )
+                        return "max_tokens"
+                    return "end_turn"
         raise TurnDiscarded("Claude Code exited before the turn finished.")
 
     async def guarded() -> str:
-        task = asyncio.current_task()
-        assert task is not None
-        handle = Handle(asyncio.get_running_loop(), task)
-        with agent._lock:
-            if t.cancel.is_set():
-                raise TurnCancelled()
-            t.stream = handle
-        try:
-            return await main()
-        except asyncio.CancelledError:
-            raise TurnCancelled() from None
-        except CLINotFoundError:
-            raise RuntimeError(
-                "Claude Code wasn't found. Install it, run `claude` once to sign in, or set its path in Settings."
-            ) from None
-        except Exception:
-            if t.cancel.is_set():
-                raise TurnCancelled() from None
-            raise
-        finally:
+        with anyio.CancelScope() as scope:
             with agent._lock:
-                t.stream = None
+                if t.cancel.is_set():
+                    raise TurnCancelled()
+                t.stream = Handle(asyncio.get_running_loop(), scope)
+            try:
+                return await main()
+            except CLINotFoundError:
+                raise RuntimeError(
+                    "Claude Code wasn't found. Install it, run `claude` once to sign in, or set its path in Settings."
+                ) from None
+            except (TurnCancelled, TurnDiscarded):
+                raise
+            except Exception as exc:
+                if t.cancel.is_set():
+                    raise TurnCancelled() from None
+                if isinstance(exc, ClaudeSDKError) and errors:
+                    tail = "\n".join(errors)[-STDERR_CHARS:]
+                    raise RuntimeError(f"{exc}\n\nClaude Code said:\n{tail}") from None
+                raise
+            finally:
+                with agent._lock:
+                    t.stream = None
+        raise TurnCancelled()  # the scope was cancelled by Stop
 
     return asyncio.run(guarded())
 

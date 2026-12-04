@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 
 import pytest
@@ -10,6 +11,7 @@ from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent
 
 from dieline_engine import agent as agent_mod
 from dieline_engine import claude_cli
+from dieline_engine import settings as settings_mod
 from dieline_engine.settings import SettingsStore
 
 BOX = {"style": "reg-glio-nx", "length": 14, "width": 8, "depth": 6, "units": "in", "board": "32 B KR"}
@@ -147,9 +149,73 @@ def test_a_failed_turn_is_dropped_and_the_next_resumes_before_it(monkeypatch, tm
     assert events[-1]["stop_reason"] == "error"
     # Its design is kept (the preview shows it) and the model hears about it next turn.
     assert s.claude_at == "a1" and "interrupted" in s.note
-    script[:] = [AssistantMessage(content=[], model="sonnet", uuid="a3"), _result()]
+    assert s.claude_fork
+    script[:] = [AssistantMessage(content=[], model="sonnet", uuid="a3"), _result(session="cli-2")]
     _turn(ag, "go on")
-    assert captured["options"].resume_session_at == "a1"
+    # Resumed before the dropped turn, on a branch: its CLI may still be closing the old session.
+    opts = captured["options"]
+    assert opts.resume == "cli-1" and opts.resume_session_at == "a1" and opts.fork_session
+    assert (s.claude_session, s.claude_at, s.claude_fork) == ("cli-2", "a3", False)
+    script[:] = [AssistantMessage(content=[], model="sonnet", uuid="a4"), _result(session="cli-2")]
+    _turn(ag, "and on")
+    assert captured["options"].resume == "cli-2" and not captured["options"].fork_session
+
+
+def test_isolation_options(monkeypatch, tmp_path):
+    ag, _, captured = _agent(
+        monkeypatch, tmp_path, [AssistantMessage(content=[], model="sonnet", uuid="a1"), _result()]
+    )
+    _turn(ag, "see @C:/secret.txt")
+    opts = captured["options"]
+    assert opts.verbatim_prompts and opts.skills == [] and opts.max_buffer_size >= 16 * 1024 * 1024
+    assert opts.stderr is not None and not opts.fork_session
+
+
+def test_thinking_streams_and_subagent_text_does_not(monkeypatch, tmp_path):
+    thinking = StreamEvent(
+        uuid="e",
+        session_id="cli-1",
+        event={"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "Hmm"}},
+    )
+    nested = _delta("from a subagent")
+    nested.parent_tool_use_id = "toolu_1"
+    script = [thinking, nested, AssistantMessage(content=[], model="sonnet", uuid="a1"), _result()]
+    ag, events, _ = _agent(monkeypatch, tmp_path, script)
+    _turn(ag)
+    assert [e["text"] for e in events if e["type"] == "chat.thinking"] == ["Hmm"]
+    assert not any(e["type"] == "chat.text" for e in events)
+
+
+def test_max_turns_discards_and_max_tokens_says_so(monkeypatch, tmp_path):
+    script = [AssistantMessage(content=[], model="sonnet", uuid="a1"), _result(subtype="error_max_turns", error=True)]
+    ag, events, _ = _agent(monkeypatch, tmp_path, script)
+    s = _turn(ag)
+    assert events[-1]["stop_reason"] == "error" and s.claude_session is None
+    assert any(e["type"] == "chat.error" and "tool steps" in e["message"] for e in events)
+    done = _result()
+    done.stop_reason = "max_tokens"
+    script[:] = [AssistantMessage(content=[], model="sonnet", uuid="a2"), done]
+    _turn(ag, "again")
+    assert events[-1]["stop_reason"] == "max_tokens" and s.claude_at == "a2"
+    assert any(e["type"] == "chat.error" and "length limit" in e["message"] for e in events)
+
+
+def test_a_cli_failure_shows_what_it_printed(monkeypatch, tmp_path):
+    ag, events, captured = _agent(monkeypatch, tmp_path, [])
+
+    class Crashing(FakeClient):
+        async def query(self, prompt):
+            captured["options"].stderr("error: unknown model 'bogus'")
+            raise claude_cli.ClaudeSDKError("Command failed with exit code 1")
+
+    def factory(options):
+        captured["options"] = options
+        return Crashing([], [])
+
+    monkeypatch.setattr(claude_cli, "ClaudeSDKClient", factory)
+    _turn(ag)
+    err = next(e for e in events if e["type"] == "chat.error")["message"]
+    assert "exit code 1" in err and "unknown model 'bogus'" in err
 
 
 def test_an_auth_error_says_how_to_sign_in(monkeypatch, tmp_path):
@@ -218,6 +284,32 @@ def test_provider_settings_are_validated(tmp_path):
     assert again.settings.provider == "claude_cli" and again.settings.claude_model == "opus[1m]"
     pub = again.public()
     assert pub["providers"] == ["openrouter", "claude_cli"] and "claude_cli_resolved" in pub
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows lookup rules")
+def test_find_claude_cli_takes_only_a_native_exe_from_absolute_path_entries(monkeypatch, tmp_path):
+    shim, native, home = tmp_path / "npm", tmp_path / "native", tmp_path / "home"
+    for d in (shim, native, home):
+        d.mkdir()
+    (shim / "claude.cmd").write_text("@echo off")
+    (native / "claude.exe").write_bytes(b"MZ")
+    monkeypatch.setattr(settings_mod.Path, "home", lambda: home)
+    monkeypatch.setenv("PATH", os.pathsep.join(["relative-dir", str(shim), str(native)]))
+    assert settings_mod.find_claude_cli() == str(native / "claude.exe")
+    monkeypatch.setenv("PATH", str(shim))
+    assert settings_mod.find_claude_cli() is None  # npm's shim alone isn't usable
+    (home / ".local" / "bin").mkdir(parents=True)
+    (home / ".local" / "bin" / "claude.exe").write_bytes(b"MZ")
+    assert settings_mod.find_claude_cli() == str(home / ".local" / "bin" / "claude.exe")
+    # A configured .cmd is refused, in Settings and at lookup.
+    assert settings_mod.find_claude_cli(str(shim / "claude.cmd")) is None
+    store = SettingsStore(tmp_path / "settings.json")
+    with pytest.raises(ValueError, match=".cmd/.bat"):
+        store.update({"claude_path": str(shim / "claude.cmd")})
+    with pytest.raises(ValueError, match="no Claude Code executable"):
+        store.update({"claude_path": str(native / "missing.exe")})
+    store.update({"claude_path": str(native / "claude.exe")})
+    assert store.public()["claude_cli_resolved"] == str(native / "claude.exe")
 
 
 def test_an_unknown_provider_in_the_file_falls_back(tmp_path):

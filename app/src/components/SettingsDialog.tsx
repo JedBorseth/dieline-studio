@@ -111,9 +111,10 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
             e.preventDefault();
             const update: SettingsUpdate = {
               provider: chatProvider,
-              model: trimmedModel,
-              claude_model: claudeModel.trim(),
-              claude_path: cleanPathInput(claudePath),
+              // Only the chosen provider's fields: the other's are hidden and may be half-edited.
+              ...(cli
+                ? { claude_model: trimmedClaudeModel, claude_path: cleanPathInput(claudePath) }
+                : { model: trimmedModel }),
               effort,
               output_dir: cleanPathInput(outputDir),
               dxf_dir: cleanPathInput(dxfDir),
@@ -123,7 +124,7 @@ export function SettingsDialog({ settings, onClose, onSaved }: Props) {
               layout_trim_in: Number(trimIn),
               layout_gutter_in: Number(gutterIn),
             };
-            if (apiKey.trim()) update.api_key = apiKey.trim();
+            if (!cli && apiKey.trim()) update.api_key = apiKey.trim();
             try {
               const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local date
               const codes = codesUpdate(settings.rule_codes, codeDrafts, today);
